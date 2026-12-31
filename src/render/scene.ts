@@ -1,11 +1,16 @@
 import * as THREE from 'three';
-import type { BirdState } from '../sim/flight';
+import type { Building } from '../sim/city';
+import { MAX_TURN_RATE, type BirdState } from '../sim/flight';
+import { CAMERA_NEAR, createChaseCamera } from './chase-camera';
 
-const BLOCK = 30;
-const BLOCKS_PER_SIDE = 14;
+/** Roll in the tightest turn, in radians. */
+const MAX_BANK = 0.7;
 
-/** Placeholder world: a grid of blocks and a cone for the bird. */
-export function createView(container: HTMLElement) {
+/** Placeholder world: plain boxes for the buildings and a cone with wings for the bird. */
+export function createView(
+  container: HTMLElement,
+  buildings: readonly Building[],
+): (state: BirdState, frameSeconds: number) => void {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   container.append(renderer.domElement);
 
@@ -21,32 +26,25 @@ export function createView(container: HTMLElement) {
   ground.rotation.x = -Math.PI / 2;
   scene.add(ground);
 
-  const buildings = new THREE.InstancedMesh(
+  const boxes = new THREE.InstancedMesh(
     new THREE.BoxGeometry(1, 1, 1),
     new THREE.MeshLambertMaterial(),
-    BLOCKS_PER_SIDE ** 2,
+    buildings.length,
   );
   const matrix = new THREE.Matrix4();
   const color = new THREE.Color();
-  for (let i = 0; i < buildings.count; i++) {
-    const column = i % BLOCKS_PER_SIDE;
-    const row = Math.floor(i / BLOCKS_PER_SIDE);
-    const height = 8 + ((i * 37) % 23);
-    matrix.makeScale(16, height, 16);
-    // Half a block off centre leaves a street along the start direction.
-    matrix.setPosition((column - BLOCKS_PER_SIDE / 2 + 0.5) * BLOCK, height / 2, (row - BLOCKS_PER_SIDE / 2 + 0.5) * BLOCK);
-    buildings.setMatrixAt(i, matrix);
-    buildings.setColorAt(i, color.setHSL(0.05 + ((i * 13) % 10) / 100, 0.4, 0.6));
-  }
-  scene.add(buildings);
+  buildings.forEach(({ x, z, width, depth, height }, i) => {
+    matrix.makeScale(width, height, depth);
+    matrix.setPosition(x, height / 2, z);
+    boxes.setMatrixAt(i, matrix);
+    boxes.setColorAt(i, color.setHSL(0.05 + ((i * 13) % 10) / 100, 0.4, 0.6));
+  });
+  scene.add(boxes);
 
-  const body = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2, 8), new THREE.MeshLambertMaterial({ color: 0x2fae4a }));
-  body.rotation.x = -Math.PI / 2;
-  const bird = new THREE.Group();
-  bird.add(body);
+  const bird = createBird();
   scene.add(bird);
 
-  const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 600);
+  const camera = new THREE.PerspectiveCamera(65, 1, CAMERA_NEAR, 600);
   const resize = () => {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -56,11 +54,29 @@ export function createView(container: HTMLElement) {
   window.addEventListener('resize', resize);
   resize();
 
-  return (state: BirdState) => {
+  const follow = createChaseCamera(buildings);
+
+  return (state, frameSeconds) => {
     bird.position.set(state.x, state.y, state.z);
-    bird.rotation.y = -state.yaw;
-    camera.position.set(state.x - Math.sin(state.yaw) * 8, state.y + 3, state.z + Math.cos(state.yaw) * 8);
-    camera.lookAt(bird.position);
+    bird.rotation.set(state.pitch, -state.yaw, (-state.turnRate / MAX_TURN_RATE) * MAX_BANK);
+    const { position, target } = follow(state, frameSeconds);
+    camera.position.set(position.x, position.y, position.z);
+    camera.lookAt(target.x, target.y, target.z);
     renderer.render(scene, camera);
   };
+}
+
+/** Placeholder in the real size of a nanday conure: 0.30 m long with a 0.40 m wingspan. Faces -Z. */
+function createBird(): THREE.Group {
+  const body = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.3, 8), new THREE.MeshLambertMaterial({ color: 0x2fae4a }));
+  body.rotation.x = -Math.PI / 2;
+  const wings = new THREE.Mesh(
+    new THREE.BoxGeometry(0.4, 0.012, 0.1),
+    new THREE.MeshLambertMaterial({ color: 0xf2d13c }),
+  );
+  const bird = new THREE.Group();
+  // Heading first, then pitch, then bank around the body.
+  bird.rotation.order = 'YXZ';
+  bird.add(body, wings);
+  return bird;
 }
