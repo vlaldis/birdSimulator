@@ -3,6 +3,20 @@ import * as THREE from 'three';
 export type Point = readonly [x: number, y: number, z: number];
 export type Rect = readonly [left: number, bottom: number, right: number, top: number];
 
+/** The directions a wall can face, counter-clockwise seen from below, in the order used by the building designs. */
+export const SIDES = [
+  { axis: 'z', direction: -1, angle: Math.PI },
+  { axis: 'x', direction: 1, angle: Math.PI / 2 },
+  { axis: 'z', direction: 1, angle: 0 },
+  { axis: 'x', direction: -1, angle: -Math.PI / 2 },
+] as const;
+
+/** A mesh that draws only the directions the camera can see. */
+export interface SidedGeometry {
+  readonly geometry: THREE.BufferGeometry;
+  update(camera: THREE.Vector3): void;
+}
+
 /** Which colour of the building multiplies the colour of a vertex. */
 export const TINT = { none: 0, wall: 1, accent: 2, glass: 3 } as const;
 export type Tint = (typeof TINT)[keyof typeof TINT];
@@ -37,15 +51,26 @@ export class MeshBuilder {
   private readonly normals: number[] = [];
   private readonly colors: number[] = [];
   private readonly tints: number[] = [];
+  /** Per quad: whether it is only worth drawing from close up. */
+  private readonly fine: boolean[] = [];
+  private drawingFine = false;
 
-  get triangles(): number {
-    return this.tints.length / 2;
+  get vertices(): number {
+    return this.tints.length;
+  }
+
+  /** Marks everything that `draw` adds as fine detail, which `build` puts last. */
+  asFine(draw: () => void): void {
+    this.drawingFine = true;
+    draw();
+    this.drawingFine = false;
   }
 
   /** Corners counter-clockwise seen from the front. `top` is the colour of the last two corners. */
   quad(a: Point, b: Point, c: Point, d: Point, color: THREE.Color, tint: Tint = TINT.none, top = color): void {
     normal.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     normal.cross(edge.set(c[0] - a[0], c[1] - a[1], c[2] - a[2])).normalize();
+    this.fine.push(this.drawingFine);
     [a, b, c, d].forEach((point, corner) => {
       const { r, g, b: blue } = corner < 2 ? color : top;
       this.positions.push(...point);
@@ -78,8 +103,8 @@ export class MeshBuilder {
 
   /** A block on a wall, open at the back. */
   block(rect: Rect, back: number, front: number, color: THREE.Color, tint: Tint = TINT.none): void {
-    this.frame(rect, back, rect, front, color, tint);
     this.panel(rect, front, color, tint);
+    this.asFine(() => this.frame(rect, back, rect, front, color, tint));
   }
 
   /** A closed upright box in world directions, without a bottom. */
@@ -98,7 +123,7 @@ export class MeshBuilder {
     this.quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], color, tint);
   }
 
-  /** An upright prism or cone around (x, z); a top radius of 0 makes a point. */
+  /** An upright prism or cone around (x, z); a top radius of 0 makes a point. `topColor` null leaves the top open. */
   round(
     [x, bottom, z]: Point,
     top: number,
@@ -106,7 +131,7 @@ export class MeshBuilder {
     topRadius: number,
     sides: number,
     color: THREE.Color,
-    topColor = color,
+    topColor: THREE.Color | null = color,
   ): void {
     const at = (side: number, distance: number, y: number): Point => {
       const angle = (side / sides) * Math.PI * 2;
@@ -114,13 +139,14 @@ export class MeshBuilder {
     };
     for (let i = 0; i < sides; i++) {
       this.quad(at(i, radius, bottom), at(i + 1, radius, bottom), at(i + 1, topRadius, top), at(i, topRadius, top), color);
-      if (topRadius > 0) this.quad([x, top, z], at(i, topRadius, top), at(i + 1, topRadius, top), [x, top, z], topColor);
+      if (topRadius > 0 && topColor) this.quad([x, top, z], at(i, topRadius, top), at(i + 1, topRadius, top), [x, top, z], topColor);
     }
   }
 
   /** Adds a placed copy of another shape in its final colours. */
   add(part: MeshBuilder, matrix: THREE.Matrix4, paint: Paint): void {
     normalMatrix.getNormalMatrix(matrix);
+    this.fine.push(...part.fine);
     for (let i = 0; i < part.tints.length; i++) {
       position.fromArray(part.positions, i * 3).applyMatrix4(matrix);
       normal.fromArray(part.normals, i * 3).applyMatrix3(normalMatrix).normalize();
@@ -136,12 +162,79 @@ export class MeshBuilder {
     }
   }
 
+  /** The triangles of one quad; corners that fall together leave only one. */
+  private addTriangles(quad: number, index: number[]): void {
+    const corner = quad * 4;
+    const same = (a: number, b: number) =>
+      [0, 1, 2].every((axis) => this.positions[(corner + a) * 3 + axis] === this.positions[(corner + b) * 3 + axis]);
+    index.push(corner, corner + 1, corner + 2);
+    if (!same(2, 3) && !same(3, 0)) index.push(corner, corner + 2, corner + 3);
+  }
+
+  /** `userData.coarseCount` is the length of the index without the fine detail. */
   build(): THREE.BufferGeometry {
+    const index: number[] = [];
+    this.fine.forEach((fine, quad) => {
+      if (!fine) this.addTriangles(quad, index);
+    });
+    const coarseCount = index.length;
+    this.fine.forEach((fine, quad) => {
+      if (fine) this.addTriangles(quad, index);
+    });
+    const geometry = this.buildVertices(index);
+    geometry.userData['coarseCount'] = coarseCount;
+    return geometry;
+  }
+
+  /** Sorts the faces by direction, so that those facing away from the camera can be left out. */
+  buildSided(): SidedGeometry {
+    const other: number[] = [];
+    const up: number[] = [];
+    const sides: number[][] = [[], [], [], []];
+    const limits = [Infinity, Infinity, Infinity, Infinity];
+    let lowest = Infinity;
+    this.fine.forEach((_, quad) => {
+      const [x, y, z] = [0, 1, 2].map((axis) => this.normals[quad * 12 + axis]!) as [number, number, number];
+      const side = [-z, x, z, -x].findIndex((along) => along > 0.999);
+      if (side >= 0) {
+        const { axis, direction } = SIDES[side]!;
+        const plane = this.positions[quad * 12 + (axis === 'x' ? 0 : 2)]! * direction;
+        limits[side] = Math.min(limits[side]!, plane);
+        this.addTriangles(quad, sides[side]!);
+      } else if (y > 0.999) {
+        lowest = Math.min(lowest, this.positions[quad * 12 + 1]!);
+        this.addTriangles(quad, up);
+      } else {
+        this.addTriangles(quad, other);
+      }
+    });
+    const base = [...other, ...up];
+    // Visible sides are always next to each other, so one block for every first side covers all cases in one draw.
+    const index = SIDES.flatMap((_, first) => [...base, ...SIDES.flatMap((_, i) => sides[(first + i) % 4]!)]);
+    const geometry = this.buildVertices(index);
+    const block = index.length / 4;
+
+    return {
+      geometry,
+      update(camera) {
+        const facing = (side: number) => {
+          const { axis, direction } = SIDES[side % 4]!;
+          return camera[axis] * direction > limits[side % 4]!;
+        };
+        let first = 0;
+        while (first < 4 && !(facing(first) && !facing(first + 3))) first++;
+        // Either all sides are visible or none.
+        const start = first < 4 ? first : 0;
+        let count = base.length;
+        for (let i = 0; i < 4 && facing(start + i); i++) count += sides[(start + i) % 4]!.length;
+        const skipped = other.length === 0 && camera.y < lowest ? up.length : 0;
+        geometry.setDrawRange(start * block + skipped, count - skipped);
+      },
+    };
+  }
+
+  private buildVertices(index: readonly number[]): THREE.BufferGeometry {
     const count = this.tints.length;
-    const index = new Uint32Array(this.triangles * 3);
-    for (let quad = 0; quad < count / 4; quad++) {
-      index.set([0, 1, 2, 0, 2, 3].map((corner) => quad * 4 + corner), quad * 6);
-    }
     // Small types: a whole city of this is large.
     const normals = new Int8Array(count * 4);
     const colors = new Uint16Array(count * 4).fill(65535);
@@ -152,7 +245,7 @@ export class MeshBuilder {
       }
     }
     const geometry = new THREE.BufferGeometry();
-    geometry.setIndex(new THREE.BufferAttribute(index, 1));
+    geometry.setIndex(new THREE.BufferAttribute(count < 65536 ? new Uint16Array(index) : new Uint32Array(index), 1));
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 4, true));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4, true));

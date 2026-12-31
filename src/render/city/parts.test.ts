@@ -13,7 +13,7 @@ import {
   SIGN,
   STOREY_HEIGHT,
 } from './parts';
-import { SHOP_NAMES } from './style';
+import { SHOPS } from './style';
 
 /** The camera keeps 0.1 m from walls, so nothing may stick out further than this. */
 const MAX_LEDGE = 0.06;
@@ -48,7 +48,7 @@ describe('facade parts', () => {
     expect(max.z).toBeLessThanOrEqual(MAX_LEDGE + ROUNDING);
   });
 
-  it.each(SHOP_NAMES)('fits the name %s on the sign', (name) => {
+  it.each(SHOPS)('fits the name $name on the sign', ({ name }) => {
     const { min, max } = boundsOf(createSignText(name));
     expect(min.x).toBeGreaterThan(SIGN[0]);
     expect(max.x).toBeLessThan(SIGN[2]);

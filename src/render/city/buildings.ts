@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Building } from '../../sim/city';
 import type { BuildingDesign, RoofUnitKind } from '../../sim/city-design';
-import { CURTAIN, MeshBuilder, shade, TINT, type Paint, type Rect } from './mesh-builder';
+import { CURTAIN, MeshBuilder, shade, SIDES, TINT, type Paint, type Rect } from './mesh-builder';
 import {
   BAY_WIDTH,
   CORNER_WIDTH,
@@ -10,12 +10,18 @@ import {
   createCorner,
   createCornice,
   createDoor,
+  createGoods,
   createRoofUnit,
   createShop,
   createSignText,
   DISPLAY,
   GLASS,
   GLASS_TOP,
+  GOODS,
+  GOODS_COLORS,
+  GOODS_PLACES,
+  GOODS_WIDTH,
+  PLAIN_ROOF_UNITS,
   GROUND_HEIGHT,
   grown,
   LEDGE,
@@ -24,10 +30,12 @@ import {
   STOREY_HEIGHT,
   SURROUND,
   TRIM,
+  WHITE_STRIPES,
   WINDOWS,
+  type Goods,
 } from './parts';
-import { addCoping, addPlainRoof, addRoof } from './roof';
-import { noise, SHOP_COLORS, SHOP_NAMES, styleOf, type BuildingStyle } from './style';
+import { addCoping, addPlainRoof, addRoof, addRoofMarks } from './roof';
+import { noise, SHOP_COLORS, SHOPS, styleOf, type BuildingStyle } from './style';
 
 export interface CityBuildings {
   readonly object: THREE.Object3D;
@@ -40,13 +48,13 @@ const CHUNK_SIZE = 60;
 export const NEAR_DISTANCE = 45;
 /** Detail stays until the camera is this much further, so that it does not switch back and forth. */
 const HYSTERESIS = 6;
+/** Edges of a few centimetres, thinner than a pixel from further away, are drawn within this distance. */
+export const FINE_DISTANCE = 28;
 /** Shadows are cast by boxes hidden behind the deepest recess of the facades. */
 export const CASTER_INSET = 0.36;
 const WHITE = new THREE.Color(0xffffff);
-/** Rotation of the walls facing -Z, +X, +Z and -X. */
-const SIDE_ANGLES = [Math.PI, Math.PI / 2, 0, -Math.PI / 2] as const;
 
-type PartKind = 'bay0' | 'bay1' | 'shop0' | 'shop1' | 'corner';
+type PartKind = 'bay0' | 'bay1' | 'shop0' | 'shop1' | 'corner' | Goods;
 /** Parts of all walls of a chunk that lie in one plane. Hidden while the camera is behind it. */
 interface Facade {
   readonly object: THREE.Object3D;
@@ -55,6 +63,12 @@ interface Facade {
   readonly direction: 1 | -1;
   /** Position of the plane on the axis, times the direction. */
   readonly distance: number;
+}
+/** One version of a chunk. */
+interface Level {
+  readonly object: THREE.Object3D;
+  /** Leaves out what the camera cannot see. */
+  update(camera: THREE.Vector3): void;
 }
 interface Placement {
   matrix: THREE.Matrix4;
@@ -77,7 +91,7 @@ function add<K, V>(lists: Map<K, V[]>, key: K, value: V): void {
 /** Calls `visit` for every bay of one floor. */
 function forEachBay({ building, baysPerSide }: BuildingDesign, y: number, scaleY: number, visit: (bay: Bay) => void): void {
   const { x, z, width, depth } = building;
-  SIDE_ANGLES.forEach((angle, side) => {
+  SIDES.forEach(({ angle }, side) => {
     const alongX = side % 2 === 0;
     const wall = alongX ? width : depth;
     const bayWidth = wall / baysPerSide;
@@ -104,7 +118,7 @@ function curtainAt(seed: number, floor: number, side: number, index: number): nu
 const shopAt = (seed: number, side: number, index: number) => ({
   kind: noise(seed, side, index + 50) < 0.5 ? (0 as const) : (1 as const),
   color: SHOP_COLORS[(Math.floor(noise(seed, side) * 100) + index * 3) % SHOP_COLORS.length]!,
-  name: SHOP_NAMES[(Math.floor(noise(seed, side, 1) * 100) + index * 5) % SHOP_NAMES.length]!,
+  ...SHOPS[(Math.floor(noise(seed, side, 1) * 100) + index * 5) % SHOPS.length]!,
 });
 
 export function createBuildings(designs: readonly BuildingDesign[], nearDistance = NEAR_DISTANCE): CityBuildings {
@@ -125,24 +139,21 @@ export function createBuildings(designs: readonly BuildingDesign[], nearDistance
       bounds.expandByPoint(new THREE.Vector3(x - width / 2, 0, z - depth / 2));
       bounds.expandByPoint(new THREE.Vector3(x + width / 2, top, z + depth / 2));
     }
-    const { near, facades } = factory.createNear(chunk, bounds.getBoundingSphere(new THREE.Sphere()));
+    const near = factory.createNear(chunk);
     const far = factory.createFar(chunk);
-    near.visible = false;
-    object.add(near, far);
-    return { bounds, near, far, facades };
+    near.object.visible = false;
+    object.add(near.object, far.object);
+    return { bounds, near, far };
   });
 
   return {
     object,
     update(camera) {
-      for (const { bounds, near, far, facades } of levels) {
-        near.visible = bounds.distanceToPoint(camera) < nearDistance + (near.visible ? HYSTERESIS : 0);
-        far.visible = !near.visible;
-        if (near.visible) {
-          for (const { object: walls, axis, direction, distance } of facades) {
-            walls.visible = camera[axis] * direction > distance - LEDGE;
-          }
-        }
+      for (const { bounds, near, far } of levels) {
+        const reach = nearDistance + (near.object.visible ? HYSTERESIS : 0);
+        near.object.visible = bounds.distanceToPoint(camera) < reach;
+        far.object.visible = !near.object.visible;
+        (near.object.visible ? near : far).update(camera);
       }
     },
   };
@@ -156,6 +167,7 @@ function createFactory() {
     shop0: createShop(0).build(),
     shop1: createShop(1).build(),
     corner: createCorner().build(),
+    ...(Object.fromEntries(GOODS.map((goods) => [goods, createGoods(goods).build()])) as Record<Goods, THREE.BufferGeometry>),
   };
   const door = createDoor();
   const units: Record<RoofUnitKind, MeshBuilder> = {
@@ -163,18 +175,17 @@ function createFactory() {
     aircon: createRoofUnit('aircon'),
     vent: createRoofUnit('vent'),
   };
-  const signs = new Map(SHOP_NAMES.map((name) => [name, createSignText(name)]));
+  const signs = new Map(SHOPS.map(({ name }) => [name, createSignText(name)]));
   const partMaterial = createPartMaterial();
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   const farMaterial = createLayeredMaterial();
 
   /** One instanced mesh per kind of repeated part, and one mesh for everything else. */
-  function createNear(chunk: readonly BuildingDesign[], sphere: THREE.Sphere) {
-    const near = new THREE.Group();
+  function createNear(chunk: readonly BuildingDesign[]): Level {
+    const object = new THREE.Group();
     const facades = new Map<string, { facade: Facade; placements: Map<PartKind, Placement[]> }>();
     const place = (building: Building, side: number, kind: PartKind, placement: Placement) => {
-      const axis = side % 2 === 0 ? 'z' : 'x';
-      const direction = side === 1 || side === 2 ? 1 : -1;
+      const { axis, direction } = SIDES[side]!;
       const distance = building[axis] * direction + (axis === 'z' ? building.depth : building.width) / 2;
       const key = `${side} ${distance}`;
       let wall = facades.get(key);
@@ -184,7 +195,8 @@ function createFactory() {
       }
       add(wall.placements, kind, placement);
     };
-    const corners: Placement[] = [];
+    /** Parts that belong to no single wall, or cost too little to be hidden with it. */
+    const loose = new Map<PartKind, Placement[]>();
     const rest = new MeshBuilder();
     for (const design of chunk) {
       const style = styleOf(design);
@@ -200,6 +212,9 @@ function createFactory() {
         const paint = { wall: style.ground, accent: shop.color, curtain: 0 };
         place(building, side, `shop${shop.kind}`, { matrix, paint });
         rest.add(signs.get(shop.name)!, matrix, paint);
+        for (const [x, y, z] of GOODS_PLACES[shop.kind]!) {
+          add(loose, shop.goods, { matrix: matrix.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z)), paint });
+        }
       });
       for (let floor = 0; floor < storeys; floor++) {
         const y = groundHeight + floor * storeyHeight;
@@ -207,7 +222,7 @@ function createFactory() {
           const paint = { wall: style.wall, accent: style.accent, curtain: curtainAt(seed, floor, side, index) };
           place(building, side, `bay${design.windowStyle}`, { matrix, paint });
         });
-        if (style.corners) corners.push(...cornersOf(design, y, style));
+        if (style.corners) for (const corner of cornersOf(design, y, style)) add(loose, 'corner', corner);
       }
       addTop(rest, design, style);
       addCoping(rest, building);
@@ -228,19 +243,40 @@ function createFactory() {
       }
     }
 
-    const single = new THREE.Mesh(rest.build(), material);
-    single.receiveShadow = true;
-    near.add(single);
-    if (corners.length > 0) near.add(createInstances(shapes.corner, partMaterial, corners, sphere));
-    for (const { facade, placements } of facades.values()) {
-      for (const [kind, list] of placements) facade.object.add(createInstances(shapes[kind], partMaterial, list, sphere));
-      near.add(facade.object);
-    }
-    return { near, facades: [...facades.values()].map(({ facade }) => facade) };
+    const single = rest.buildSided();
+    const mesh = new THREE.Mesh(single.geometry, material);
+    mesh.receiveShadow = true;
+    object.add(mesh);
+    const instances: Instances[] = [];
+    const addInstances = (parent: THREE.Object3D, placements: Map<PartKind, Placement[]>) => {
+      for (const [kind, list] of placements) {
+        const part = createInstances(shapes[kind], partMaterial, list);
+        parent.add(part.object);
+        instances.push(part);
+      }
+    };
+    addInstances(object, loose);
+    const walls = [...facades.values()].map(({ facade, placements }) => {
+      addInstances(facade.object, placements);
+      object.add(facade.object);
+      return facade;
+    });
+    return {
+      object,
+      update(camera) {
+        single.update(camera);
+        for (const wall of walls) {
+          wall.object.visible = camera[wall.axis] * wall.direction > wall.distance - LEDGE;
+        }
+        for (const { object: part, bounds, coarseCount } of instances) {
+          part.geometry.setDrawRange(0, bounds.distanceToPoint(camera) < FINE_DISTANCE ? Infinity : coarseCount);
+        }
+      },
+    };
   }
 
   /** Flat pictures of the same facades, with the layers that lie in one plane ordered by `lift`. */
-  function createFar(chunk: readonly BuildingDesign[]): THREE.Object3D {
+  function createFar(chunk: readonly BuildingDesign[]): Level {
     const mesh = new MeshBuilder();
     const lifts: number[] = [];
     const paint: Paint = { wall: WHITE, accent: WHITE, curtain: 0 };
@@ -254,10 +290,11 @@ function createFactory() {
       const style = styleOf(design);
       const seed = seedOf(design);
       const { building, groundHeight, storeys, storeyHeight } = design;
+      /** All bays of a wall, measured in the frame of the first one. */
+      const wallWidth = BAY_WIDTH * design.baysPerSide;
 
       forEachBay(design, 0, 1, ({ side, index, matrix }) => {
-        const wall: Rect = [0, 0, BAY_WIDTH, groundHeight];
-        addFlat(wall, style.ground, matrix, 0);
+        if (index === 0) addFlat([0, 0, wallWidth, groundHeight], style.ground, matrix, 0);
         const stretched = matrix.clone().scale(new THREE.Vector3(1, groundHeight / GROUND_HEIGHT, 1));
         if (design.ground[side * design.baysPerSide + index] === 'door') {
           addFlat([0.75, 0, 2.45, 3.3], TRIM, stretched, 1);
@@ -268,23 +305,27 @@ function createFactory() {
         addFlat([0.2, 0, 3, 3.6], shop.color, stretched, 1);
         addFlat(shop.kind === 0 ? [0.29, 0.64, 1.91, 2.83] : [0.29, 0.54, 2.91, 2.4], shade(DISPLAY, 0.6), stretched, 2);
         if (shop.kind === 0) addFlat([2.13, 0.5, 2.87, 2.8], GLASS, stretched, 2, GLASS_TOP);
-        else addFlat([0.2, 2.42, 3, 2.94], shop.color.clone().lerp(TRIM, 0.45), stretched, 2);
+        else for (const stripe of WHITE_STRIPES) addFlat(stripe, TRIM, stretched, 2);
+        for (const [x, y] of GOODS_PLACES[shop.kind]!) {
+          addFlat([x, y, x + GOODS_WIDTH, y + 0.18], GOODS_COLORS[shop.goods], stretched, 3);
+        }
         const half = shop.name.length * 0.125;
-        addFlat([1.6 - half, SIGN[1] + 0.2, 1.6 + half, SIGN[3] - 0.2], TRIM, stretched, 2);
+        addFlat([1.6 - half, SIGN[1] + 0.12, 1.6 + half, SIGN[3] - 0.12], shop.color.clone().lerp(TRIM, 0.5), stretched, 2);
       });
 
-      // One wall from the ground floor to the roof, seen as five equal strips.
       const { opening, panes, accents } = WINDOWS[design.windowStyle]!;
       const upper = building.height - groundHeight;
       forEachBay(design, groundHeight, 1, ({ side, index, matrix }) => {
-        addFlat([0, 0, BAY_WIDTH, upper], style.wall, matrix, 0);
-        addFlat([0, upper - CORNICE_HEIGHT, BAY_WIDTH, upper], shade(TRIM, 0.95), matrix, 1);
+        if (index === 0) {
+          addFlat([0, 0, wallWidth, upper], style.wall, matrix, 0);
+          addFlat([0, upper - CORNICE_HEIGHT, wallWidth, upper], shade(TRIM, 0.95), matrix, 1);
+        }
         for (let floor = 0; floor < storeys; floor++) {
           const storey = matrix
             .clone()
             .multiply(new THREE.Matrix4().makeTranslation(0, floor * storeyHeight, 0))
             .scale(new THREE.Vector3(1, storeyHeight / STOREY_HEIGHT, 1));
-          addFlat([0, 0, BAY_WIDTH, 0.12], TRIM, storey, 1);
+          if (index === 0) addFlat([0, 0, wallWidth, 0.12], TRIM, storey, 1);
           for (const rect of accents) addFlat(rect, shade(style.accent, 0.88), storey, 1);
           addFlat(grown(opening, SURROUND), TRIM, storey, 1);
           const curtain = curtainAt(seed, floor, side, index);
@@ -306,21 +347,28 @@ function createFactory() {
 
       addCoping(mesh, building);
       addPlainRoof(mesh, building, style.roof);
+      while (lifts.length < mesh.vertices) lifts.push(0);
+      addRoofMarks(mesh, design, style.roof, seed);
+      // The units are lifted like the marks, which would show through them in the distance otherwise.
       for (const { kind, box } of design.roof) {
-        const color = kind === 'chimney' ? new THREE.Color(0xb9614a) : new THREE.Color(0xd2d5d2);
-        mesh.box(
-          [box.x - box.width / 2, building.height, box.z - box.depth / 2],
-          [box.x + box.width / 2, box.height, box.z + box.depth / 2],
-          color,
-        );
+        const { body, cap, capFrom, capTo } = PLAIN_ROOF_UNITS[kind];
+        const rise = box.height - building.height;
+        const addBox = (color: THREE.Color, from: number, to: number) =>
+          mesh.box(
+            [box.x - box.width / 2, building.height + from * rise, box.z - box.depth / 2],
+            [box.x + box.width / 2, building.height + to * rise, box.z + box.depth / 2],
+            color,
+          );
+        addBox(body, 0, capFrom);
+        addBox(cap, capFrom, capTo);
       }
-      while (lifts.length < mesh.triangles * 2) lifts.push(0);
+      while (lifts.length < mesh.vertices) lifts.push(1);
     }
-    const geometry = mesh.build();
-    geometry.setAttribute('lift', new THREE.BufferAttribute(new Uint8Array(lifts), 1));
-    const object = new THREE.Mesh(geometry, farMaterial);
+    const sided = mesh.buildSided();
+    sided.geometry.setAttribute('lift', new THREE.BufferAttribute(new Uint8Array(lifts), 1));
+    const object = new THREE.Mesh(sided.geometry, farMaterial);
     object.receiveShadow = true;
-    return object;
+    return { object, update: sided.update };
   }
 
   return { createNear, createFar };
@@ -347,7 +395,7 @@ function cornersOf({ building, storeyHeight }: BuildingDesign, y: number, style:
 function addTop(mesh: MeshBuilder, design: BuildingDesign, style: BuildingStyle): void {
   const { x, z, width, depth, height } = design.building;
   const bandBottom = design.groundHeight + design.storeys * design.storeyHeight;
-  SIDE_ANGLES.forEach((angle, side) => {
+  SIDES.forEach(({ angle }, side) => {
     const alongX = side % 2 === 0;
     const wall = alongX ? width : depth;
     const matrix = new THREE.Matrix4()
@@ -361,12 +409,18 @@ function addTop(mesh: MeshBuilder, design: BuildingDesign, style: BuildingStyle)
   });
 }
 
+interface Instances {
+  readonly object: THREE.InstancedMesh;
+  readonly bounds: THREE.Box3;
+  /** Length of the index without the fine detail. */
+  readonly coarseCount: number;
+}
+
 function createInstances(
   shape: THREE.BufferGeometry,
   material: THREE.Material,
   placements: readonly Placement[],
-  sphere: THREE.Sphere,
-): THREE.InstancedMesh {
+): Instances {
   // Shares the vertices with the other chunks and adds its own colours.
   const geometry = new THREE.BufferGeometry();
   geometry.setIndex(shape.index);
@@ -374,7 +428,11 @@ function createInstances(
   const walls = new Float32Array(placements.length * 3);
   const accents = new Float32Array(placements.length * 4);
   const mesh = new THREE.InstancedMesh(geometry, material, placements.length);
+  const bounds = new THREE.Box3();
+  const box = new THREE.Box3();
+  shape.computeBoundingBox();
   placements.forEach(({ matrix, paint }, i) => {
+    bounds.union(box.copy(shape.boundingBox!).applyMatrix4(matrix));
     mesh.setMatrixAt(i, matrix);
     paint.wall.toArray(walls, i * 3);
     paint.accent.toArray(accents, i * 4);
@@ -382,9 +440,9 @@ function createInstances(
   });
   geometry.setAttribute('wallColor', new THREE.InstancedBufferAttribute(walls, 3));
   geometry.setAttribute('accentColor', new THREE.InstancedBufferAttribute(accents, 4));
-  mesh.boundingSphere = sphere;
+  mesh.boundingSphere = bounds.getBoundingSphere(new THREE.Sphere());
   mesh.receiveShadow = true;
-  return mesh;
+  return { object: mesh, bounds, coarseCount: shape.userData['coarseCount'] as number };
 }
 
 /** Colours the vertices of instanced parts by their tint, like `MeshBuilder.add` does for single parts. */

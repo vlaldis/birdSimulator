@@ -1,5 +1,6 @@
 import { Color } from 'three';
 import { NEIGHBOUR_STYLES, type BuildingDesign } from '../../sim/city-design';
+import type { Goods } from './parts';
 
 export type RoofStyle = 'terrace' | 'garden' | 'deck';
 
@@ -29,9 +30,22 @@ const STONES = colors(0xe6d9c2, 0xcdbfae);
 const ROOFS: readonly RoofStyle[] = ['terrace', 'garden', 'deck'];
 
 export const SHOP_COLORS = colors(0xc9473a, 0x2c7a6b, 0x2f5f9a, 0xe08a2c, 0x7d4a86, 0x3c8a4a, 0xb83b66, 0x2b8ca3);
-export const SHOP_NAMES = [
-  'CAFE', 'DELI', 'TOAST', 'SHOES', 'HATS', 'TEA', 'PIES', 'SEEDS', 'FISH', 'TOOLS', 'OATS', 'SALAD', 'SODA', 'PETS',
-] as const;
+export const SHOPS: readonly { name: string; goods: Goods }[] = [
+  { name: 'CAFE', goods: 'cups' },
+  { name: 'DELI', goods: 'loaves' },
+  { name: 'TOAST', goods: 'loaves' },
+  { name: 'SHOES', goods: 'shoes' },
+  { name: 'HATS', goods: 'hats' },
+  { name: 'TEA', goods: 'cups' },
+  { name: 'PIES', goods: 'loaves' },
+  { name: 'SEEDS', goods: 'plants' },
+  { name: 'FISH', goods: 'fish' },
+  { name: 'TOOLS', goods: 'boxes' },
+  { name: 'OATS', goods: 'boxes' },
+  { name: 'SALAD', goods: 'plants' },
+  { name: 'SODA', goods: 'boxes' },
+  { name: 'PETS', goods: 'fish' },
+];
 
 if (WALLS.length !== NEIGHBOUR_STYLES) throw new Error('Every neighbour style needs a wall colour');
 

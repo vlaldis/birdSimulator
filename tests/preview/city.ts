@@ -34,7 +34,8 @@ interface Shot {
 const COLUMNS = 2;
 const CELL = { width: 1280, height: 720 };
 const MAX_DRAW_CALLS = 200;
-const MAX_TRIANGLES = 500_000;
+/** For the city alone: a frame may have 500,000, and birds, people, trees and cars need their share. */
+const MAX_TRIANGLES = 400_000;
 
 /** The roof garden nearest to the middle of the city. */
 const garden = CITY_DESIGN.filter((design) => styleOf(design).roof === 'garden').reduce((a, b) =>

@@ -7,6 +7,8 @@ const CORNER_RADIUS = 2;
 const CORNER_SEGMENTS = 4;
 const KERB = 0.2;
 
+const TILE_SIZE = 150;
+
 const MEADOW_SIZE = 1600;
 const MEADOW_CELL = 25;
 const MEADOW_COLORS = [0x93b857, 0x9bbe5a, 0x8db254, 0xa2c35f, 0x97bb58];
@@ -85,6 +87,22 @@ class Flat {
     // After the buildings, which hide much of the ground.
     mesh.renderOrder = 1 + layer;
     return mesh;
+  }
+}
+
+/** Splits small shapes by place, so that those behind the camera are not drawn. */
+class Tiles {
+  private readonly tiles = new Map<string, Flat>();
+
+  at(x: number, z: number): Flat {
+    const key = `${Math.floor(x / TILE_SIZE)},${Math.floor(z / TILE_SIZE)}`;
+    let tile = this.tiles.get(key);
+    if (!tile) this.tiles.set(key, (tile = new Flat()));
+    return tile;
+  }
+
+  meshes(layer: number): THREE.Mesh[] {
+    return [...this.tiles.values()].map((tile) => tile.mesh(layer, null));
   }
 }
 
@@ -168,7 +186,7 @@ export function createGround(buildings: readonly Building[], street = 14): THREE
   asphalt.fill(around(street / 2), new THREE.Color(ASPHALT));
 
   const paving = new Flat();
-  const details = new Flat();
+  const details = new Tiles();
   const pavingColor = new THREE.Color(PAVING);
   const kerbColor = new THREE.Color(KERB_COLOR);
   const gutterColor = new THREE.Color(GUTTER);
@@ -176,12 +194,14 @@ export function createGround(buildings: readonly Building[], street = 14): THREE
     const grown = (by: number) =>
       roundedRectangle(x, z, width + 2 * (PAVEMENT + by), depth + 2 * (PAVEMENT + by), CORNER_RADIUS + by);
     paving.fill(grown(-KERB), pavingColor);
-    details.strip(grown(0), grown(-KERB), kerbColor);
-    details.strip(grown(KERB), grown(0), gutterColor);
+    const tile = details.at(x, z);
+    tile.strip(grown(0), grown(-KERB), kerbColor);
+    tile.strip(grown(KERB), grown(0), gutterColor);
   }
   paving.strip(around(street / 2), around(road / 2 + KERB), pavingColor);
-  details.strip(around(road / 2 + KERB), around(road / 2), kerbColor);
-  details.strip(around(road / 2), around(road / 2 - KERB), gutterColor);
+  const edge = new Flat();
+  edge.strip(around(road / 2 + KERB), around(road / 2), kerbColor);
+  edge.strip(around(road / 2), around(road / 2 - KERB), gutterColor);
 
   addRoadMarkings(details, streetsX, streetsZ, road);
 
@@ -190,20 +210,21 @@ export function createGround(buildings: readonly Building[], street = 14): THREE
     createMeadow().mesh(0, null),
     asphalt.mesh(1, createAsphaltTexture()),
     paving.mesh(2, createPavingTexture()),
-    details.mesh(3, null),
+    edge.mesh(3, null),
+    ...details.meshes(3),
   );
   return ground;
 }
 
-function addRoadMarkings(flat: Flat, streetsX: readonly number[], streetsZ: readonly number[], road: number): void {
+function addRoadMarkings(tiles: Tiles, streetsX: readonly number[], streetsZ: readonly number[], road: number): void {
   const paint = new THREE.Color(PAINT);
   const iron = new THREE.Color(IRON);
   const markStreet = (along: 'x' | 'z', across: number, stops: readonly number[], index: number) => {
     /** A rectangle given along and across the street. */
     const mark = (at: number, offset: number, length: number, width: number, color: THREE.Color) =>
       along === 'x'
-        ? flat.rect(at, across + offset, length, width, color)
-        : flat.rect(across + offset, at, width, length, color);
+        ? tiles.at(at, across).rect(at, across + offset, length, width, color)
+        : tiles.at(across, at).rect(across + offset, at, width, length, color);
 
     for (let i = 1; i < stops.length; i++) {
       const from = stops[i - 1]!;
@@ -230,7 +251,7 @@ function addRoadMarkings(flat: Flat, streetsX: readonly number[], streetsZ: read
 
       const cover = (from + to) / 2 + (noise(i, index) - 0.5) * free * 0.7;
       const [x, z] = along === 'x' ? [cover, across + road / 4] : [across + road / 4, cover];
-      flat.fill(roundedRectangle(x, z, 0.7, 0.7, 0.35), iron);
+      tiles.at(x, z).fill(roundedRectangle(x, z, 0.7, 0.7, 0.35), iron);
     }
   };
   streetsZ.forEach((z, i) => markStreet('x', z, streetsX, i));

@@ -72,7 +72,7 @@ function addWindow(part: MeshBuilder, opening: Rect, panes: number, crossbar?: n
   const front = GLASS_DEPTH + 0.05;
   const [left, bottom, right, top] = inset(opening, 0.08);
   part.frame(opening, front, [left, bottom, right, top], front, FRAME);
-  part.frame([left, bottom, right, top], front, [left, bottom, right, top], GLASS_DEPTH, FRAME, TINT.none, RECESS);
+  part.asFine(() => part.frame([left, bottom, right, top], front, [left, bottom, right, top], GLASS_DEPTH, FRAME, TINT.none, RECESS));
   const width = (right - left) / panes;
   for (let i = 0; i < panes; i++) {
     const pane: Rect = [left + i * width, bottom, left + (i + 1) * width, top];
@@ -87,12 +87,14 @@ function addWindow(part: MeshBuilder, opening: Rect, panes: number, crossbar?: n
 function addBar(part: MeshBuilder, rect: Rect, front: number): void {
   const [left, bottom, right, top] = rect;
   part.panel(rect, front, FRAME);
-  if (right - left < top - bottom) {
-    part.quad([right, bottom, front], [right, bottom, GLASS_DEPTH], [right, top, GLASS_DEPTH], [right, top, front], shade(FRAME, 0.8));
-    part.quad([left, bottom, GLASS_DEPTH], [left, bottom, front], [left, top, front], [left, top, GLASS_DEPTH], shade(FRAME, 0.8));
-  } else {
-    part.quad([left, bottom, GLASS_DEPTH], [right, bottom, GLASS_DEPTH], [right, bottom, front], [left, bottom, front], shade(FRAME, 0.6));
-  }
+  part.asFine(() => {
+    if (right - left < top - bottom) {
+      part.quad([right, bottom, front], [right, bottom, GLASS_DEPTH], [right, top, GLASS_DEPTH], [right, top, front], shade(FRAME, 0.8));
+      part.quad([left, bottom, GLASS_DEPTH], [left, bottom, front], [left, top, front], [left, top, GLASS_DEPTH], shade(FRAME, 0.8));
+    } else {
+      part.quad([left, bottom, GLASS_DEPTH], [right, bottom, GLASS_DEPTH], [right, bottom, front], [left, bottom, front], shade(FRAME, 0.6));
+    }
+  });
 }
 
 /** One storey high piece of wall with a window. */
@@ -102,14 +104,14 @@ export function createBay(style: 0 | 1): MeshBuilder {
   const surround = grown(opening, SURROUND);
   part.frame([0, 0, BAY_WIDTH, STOREY_HEIGHT], 0, surround, 0, WHITE, TINT.wall);
   // Stone around the window, then into the recess.
-  part.frame(surround, 0, surround, 0.03, TRIM);
+  part.asFine(() => part.frame(surround, 0, surround, 0.03, TRIM));
   part.frame(surround, 0.03, opening, 0.03, TRIM);
   part.frame(opening, 0.03, opening, GLASS_DEPTH + 0.05, TRIM, TINT.none, RECESS);
   part.block([surround[0] - 0.06, opening[1] - 0.12, surround[2] + 0.06, opening[1]], 0, LEDGE, TRIM);
   // Continues in the next bay, so it needs no ends.
   part.panel([0, 0, BAY_WIDTH, 0.12], 0.045, TRIM);
   part.quad([0, 0.12, 0.045], [BAY_WIDTH, 0.12, 0.045], [BAY_WIDTH, 0.12, 0], [0, 0.12, 0], TRIM);
-  part.quad([0, 0, 0], [BAY_WIDTH, 0, 0], [BAY_WIDTH, 0, 0.045], [0, 0, 0.045], TRIM);
+  part.asFine(() => part.quad([0, 0, 0], [BAY_WIDTH, 0, 0], [BAY_WIDTH, 0, 0.045], [0, 0, 0.045], TRIM));
 
   if (style === 0) {
     addWindow(part, opening, panes, 1.95);
@@ -129,36 +131,113 @@ export function createBay(style: 0 | 1): MeshBuilder {
   return part;
 }
 
-const GOODS = [0xe2553f, 0xf2b134, 0x4aa36c, 0x3f7fc1, 0xf7efe0, 0xb765a0, 0xec8a3c].map((color) => new Color(color));
+/** What a shop shows on its shelves. */
+export type Goods = 'shoes' | 'hats' | 'fish' | 'cups' | 'loaves' | 'plants' | 'boxes';
+export const GOODS: readonly Goods[] = ['shoes', 'hats', 'fish', 'cups', 'loaves', 'plants', 'boxes'];
 
-/** Coloured goods on a shelf between `left` and `right`. */
-function addGoods(part: MeshBuilder, left: number, right: number, y: number, seed: number): void {
-  let x = left + 0.06;
-  for (let i = seed; x < right - 0.2; i++) {
-    const width = 0.17 + ((i * 7) % 4) * 0.045;
-    const height = 0.22 + ((i * 5) % 3) * 0.11;
-    if (x + width > right - 0.04) break;
-    const color = GOODS[(i * 3) % GOODS.length]!;
-    const rect: Rect = [x, y, x + width, y + height];
-    part.panel(rect, DISPLAY_DEPTH + 0.16, color, TINT.none, shade(color, 0.92));
-    part.quad([x, y + height, DISPLAY_DEPTH + 0.16], [x + width, y + height, DISPLAY_DEPTH + 0.16], [x + width, y + height, DISPLAY_DEPTH], [x, y + height, DISPLAY_DEPTH], shade(color, 0.8));
-    part.quad([x + width, y, DISPLAY_DEPTH + 0.16], [x + width, y, DISPLAY_DEPTH], [x + width, y + height, DISPLAY_DEPTH], [x + width, y + height, DISPLAY_DEPTH + 0.16], shade(color, 0.7));
-    part.quad([x, y, DISPLAY_DEPTH], [x, y, DISPLAY_DEPTH + 0.16], [x, y + height, DISPLAY_DEPTH + 0.16], [x, y + height, DISPLAY_DEPTH], shade(color, 0.7));
-    x += width + 0.09;
+const [RED, YELLOW, GREEN, BLUE, CREAM, PINK, ORANGE] = [0xe2553f, 0xf2b134, 0x4aa36c, 0x3f7fc1, 0xf7efe0, 0xb765a0, 0xec8a3c].map(
+  (color) => new Color(color),
+) as [Color, Color, Color, Color, Color, Color, Color];
+const [CRUST, SILVER, LEATHER] = [0xc98442, 0x9fc3d4, 0x7a4a32].map((color) => new Color(color)) as [Color, Color, Color];
+
+/** Length of one row of goods. A window shows one or two next to each other on each shelf. */
+export const GOODS_WIDTH = 1.3;
+const GOODS_DEPTH = 0.16;
+/** Keeps labels and overlapping pieces from flickering in the surface behind them. */
+const RAISED = 0.012;
+/** What a row of goods looks like from afar. */
+export const GOODS_COLORS: Readonly<Record<Goods, Color>> = {
+  shoes: new Color(0xa86a4c),
+  hats: new Color(0xa88a70),
+  fish: new Color(0xc9a884),
+  cups: new Color(0xb9a27c),
+  loaves: new Color(0xd09a55),
+  plants: new Color(0x9a8f5a),
+  boxes: new Color(0x9a8a62),
+};
+
+/** Four things on a shelf, whose front edge is the X axis and which the wall behind it closes at -`GOODS_DEPTH`. */
+export function createGoods(goods: Goods): MeshBuilder {
+  const part = new MeshBuilder();
+  /** Corners left low, right low, right high, left high. Things have sides only from close up. */
+  const shape = (color: Color, corners: readonly [number, number][], sides: readonly number[], front = 0) => {
+    const [a, b, c, d] = corners.map(([x, y]): Point => [x, y, front]) as [Point, Point, Point, Point];
+    part.quad(a, b, c, d, shade(color, 0.9), TINT.none, color);
+    part.asFine(() => {
+      for (const side of sides) {
+        const [from, to] = [corners[side]!, corners[(side + 1) % 4]!];
+        // From the front edge backwards, seen from outside.
+        part.quad([to[0], to[1], front], [from[0], from[1], front], [from[0], from[1], -GOODS_DEPTH], [to[0], to[1], -GOODS_DEPTH], shade(color, side === 2 ? 0.85 : 0.7));
+      }
+    });
+  };
+  const box = (color: Color, x: number, y: number, width: number, height: number, sides = [1, 2, 3], front = 0) =>
+    shape(color, [[x, y], [x + width, y], [x + width, y + height], [x, y + height]], sides, front);
+
+  for (let i = 0; i < 4; i++) {
+    const x = 0.04 + i * 0.32;
+    if (goods === 'shoes') {
+      const color = [RED, LEATHER, BLUE, YELLOW][i]!;
+      shape(color, [[x, 0.03], [x + 0.27, 0.03], [x + 0.25, 0.1], [x, 0.14]], [2]);
+      box(color, x, 0.13, 0.12, i % 2 ? 0.05 : 0.17, [1, 2], RAISED);
+      box(CREAM, x, 0, 0.28, 0.03, [1]);
+    } else if (goods === 'hats') {
+      const color = [LEATHER, PINK, GREEN, CREAM][i]!;
+      box(color, x, 0.02, 0.28, 0.035, [1, 2, 3]);
+      shape(color, [[x + 0.05, 0.095], [x + 0.23, 0.095], [x + 0.2, i % 2 ? 0.2 : 0.3], [x + 0.08, i % 2 ? 0.2 : 0.3]], [1, 2, 3]);
+      box([YELLOW, CREAM, RED, BLUE][i]!, x + 0.05, 0.055, 0.18, 0.04, [], RAISED);
+    } else if (goods === 'fish') {
+      const color = i % 2 ? ORANGE : SILVER;
+      const y = 0.09 + (i % 2) * 0.05;
+      shape(color, [[x, y], [x + 0.1, y - 0.07], [x + 0.21, y], [x + 0.1, y + 0.08]], [2, 3]);
+      shape(color, [[x + 0.19, y], [x + 0.28, y - 0.06], [x + 0.28, y + 0.07], [x + 0.19, y]], [1], RAISED);
+    } else if (goods === 'cups') {
+      const color = [CREAM, BLUE, YELLOW, RED][i]!;
+      const height = i === 1 ? 0.26 : 0.15;
+      shape(color, [[x + 0.04, 0], [x + 0.17, 0], [x + 0.2, height], [x + 0.01, height]], [1, 2, 3]);
+      box(color, x + 0.19, height * 0.35, 0.06, height * 0.45, [2]);
+    } else if (goods === 'loaves') {
+      const height = i % 2 ? 0.12 : 0.17;
+      shape(CRUST, [[x, 0], [x + 0.28, 0], [x + 0.22, height], [x + 0.06, height]], [1, 2, 3]);
+      shape(shade(YELLOW, 1.05), [[x + 0.1, height * 0.55], [x + 0.15, height * 0.45], [x + 0.19, height * 0.9], [x + 0.14, height]], [], RAISED);
+    } else if (goods === 'plants') {
+      shape(POT, [[x + 0.06, 0], [x + 0.18, 0], [x + 0.21, 0.12], [x + 0.03, 0.12]], [1, 3]);
+      shape(GREEN, [[x + 0.06, 0.12], [x + 0.18, 0.12], [x + 0.26, 0.24], [x - 0.02, 0.24]], [1, 3]);
+      shape(i % 2 ? GREEN : [RED, PINK, PINK, YELLOW][i]!, [[x - 0.02, 0.24], [x + 0.26, 0.24], [x + 0.16, 0.36], [x + 0.08, 0.36]], [1, 2, 3]);
+    } else {
+      const height = [0.22, 0.33, 0.17, 0.28][i]!;
+      box([RED, BLUE, YELLOW, GREEN][i]!, x, 0, 0.25, height);
+      box(CREAM, x + 0.04, height * 0.35, 0.17, height * 0.3, [], RAISED);
+    }
   }
+  return part;
 }
 
-/** A lit shop window with goods, set back behind a frame in the accent colour. */
-function addDisplay(part: MeshBuilder, opening: Rect, seed: number): void {
-  const window = inset(opening, 0.09);
-  const [left, bottom, right, top] = window;
+/** The shop windows of the two kinds, inside their frames. */
+const DISPLAYS: readonly Rect[] = [
+  [0.29, 0.64, 1.91, 2.83],
+  [0.29, 0.54, 2.91, 2.83],
+];
+const shelfHeight = ([, bottom, , top]: Rect) => (bottom + top) / 2;
+
+/** Where the rows of goods stand in a shop: their left ends on both shelves. */
+export const GOODS_PLACES: readonly (readonly Point[])[] = DISPLAYS.map((window) => {
+  const rows = Math.floor((window[2] - window[0]) / GOODS_WIDTH);
+  const gap = (window[2] - window[0] - rows * GOODS_WIDTH) / (rows + 1);
+  return [window[1], shelfHeight(window)].flatMap((y) =>
+    Array.from({ length: rows }, (_, i): Point => [window[0] + gap + i * (GOODS_WIDTH + gap), y, DISPLAY_DEPTH + GOODS_DEPTH]),
+  );
+});
+
+/** A lit shop window with a shelf, set back behind a frame in the accent colour. */
+function addDisplay(part: MeshBuilder, window: Rect): void {
+  const opening = grown(window, 0.09);
+  const [left, , right] = window;
   part.frame(opening, 0, window, 0, WHITE, TINT.accent);
   part.frame(window, 0, window, DISPLAY_DEPTH, shade(DISPLAY, 0.9), TINT.none, RECESS);
   part.panel(window, DISPLAY_DEPTH, shade(DISPLAY, 0.72), TINT.none, DISPLAY);
-  addGoods(part, left, right, bottom, seed);
-  const shelf = (bottom + top) / 2;
+  const shelf = shelfHeight(window);
   part.block([left, shelf - 0.04, right, shelf], DISPLAY_DEPTH, DISPLAY_DEPTH + 0.18, shade(TRIM, 0.85));
-  addGoods(part, left, right, shelf, seed + 3);
 }
 
 /** Where the name of a shop goes. */
@@ -174,15 +253,15 @@ export function createShop(kind: 0 | 1): MeshBuilder {
   part.block(SIGN, 0, SIGN_FRONT, WHITE, TINT.accent);
   part.block([0.12, 3.6, 3.08, 3.7], 0, LEDGE, TRIM);
   if (kind === 0) {
-    addDisplay(part, [0.2, 0.55, 2, 2.92], 0);
+    addDisplay(part, DISPLAYS[0]!);
     part.panel([0.2, 0, 2, 0.55], 0, shade(WHITE, 0.85), TINT.accent);
     part.panel([0.32, 0.12, 1.88, 0.43], 0.03, WHITE, TINT.accent);
     addGlassDoor(part, [2, 0, 3, 2.92]);
   } else {
-    addDisplay(part, [0.2, 0.45, 3, 2.92], 4);
+    addDisplay(part, DISPLAYS[1]!);
     part.panel([0.2, 0, 3, 0.45], 0, shade(WHITE, 0.85), TINT.accent);
     part.panel([0.32, 0.1, 2.88, 0.35], 0.03, WHITE, TINT.accent);
-    addBlind(part, 0.2, 3, 2.94, 2.42);
+    addBlind(part);
   }
   return part;
 }
@@ -202,13 +281,20 @@ function addGlassDoor(part: MeshBuilder, door: Rect): void {
   part.block([left + 0.05, 1.05, left + 0.1, 1.5], front, front + 0.07, BRASS);
 }
 
+const BLIND: Rect = [0.2, 2.42, 3, 2.94];
+const STRIPES = 9;
+const stripeAt = (i: number): Rect => {
+  const width = (BLIND[2] - BLIND[0]) / STRIPES;
+  return [BLIND[0] + i * width, BLIND[1], BLIND[0] + (i + 1) * width, BLIND[3]];
+};
+/** The stripes of a blind that are not in the colour of the shop. */
+export const WHITE_STRIPES: readonly Rect[] = [1, 3, 5, 7].map(stripeAt);
+
 /** Striped cloth hanging flat against the shop, with a tip under each stripe. */
-function addBlind(part: MeshBuilder, left: number, right: number, top: number, bottom: number): void {
-  const stripes = 9;
-  const width = (right - left) / stripes;
+function addBlind(part: MeshBuilder): void {
   const z = LEDGE - 0.01;
-  for (let i = 0; i < stripes; i++) {
-    const [from, to] = [left + i * width, left + (i + 1) * width];
+  for (let i = 0; i < STRIPES; i++) {
+    const [from, bottom, to, top] = stripeAt(i);
     const [color, tint] = i % 2 ? ([FRAME, TINT.none] as const) : ([WHITE, TINT.accent] as const);
     part.panel([from, bottom, to, top], z, shade(color, 0.85), tint, color);
     const tip: Point = [(from + to) / 2, bottom - 0.12, z];
@@ -324,6 +410,15 @@ export function createRoofUnit(kind: RoofUnitKind): MeshBuilder {
   }
   return part;
 }
+
+/** Roof units as two boxes for buildings seen from afar; heights are shares of the whole. */
+export const PLAIN_ROOF_UNITS: Readonly<
+  Record<RoofUnitKind, { readonly body: Color; readonly cap: Color; readonly capFrom: number; readonly capTo: number }>
+> = {
+  chimney: { body: BRICK, cap: TRIM, capFrom: 0.72, capTo: 0.82 },
+  aircon: { body: LIGHT_METAL, cap: shade(CABLE, 0.6), capFrom: 0.94, capTo: 1 },
+  vent: { body: CABLE, cap: LIGHT_METAL, capFrom: 0.6, capTo: 0.85 },
+};
 
 /** Strokes of the letters used by the shop names, on a grid 3 wide and 5 high, as [left, bottom, right, top]. */
 const LETTERS: Readonly<Record<string, readonly Rect[]>> = {

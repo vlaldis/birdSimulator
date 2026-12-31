@@ -10,15 +10,16 @@ const CELLS = 15;
 const BOARDS_PER_ROOF = 50;
 
 const colors = (...values: number[]) => values.map((value) => new Color(value));
-const SLABS = colors(0xd9c3a2, 0xcfb695, 0xe0ccad, 0xc9b08f);
+/** The first colour covers half of the fields; from afar the others are drawn over it. */
+const SLABS = colors(0xd7c0a0, 0xe0cbac, 0xcdb594);
 const BOARDS = colors(0xb98757, 0xc3915f, 0xaf7e50, 0xbd8b5c);
-const GRASS = colors(0x8bb052, 0x96ba5a, 0x82a64c);
+const GRASS = colors(0x8cb153, 0x96ba5a, 0x83a74d);
 const LEAVES = colors(0x5f9a48, 0x74ab50, 0x4d8a4a);
 const FLOWERS = colors(0xe8604c, 0xf3c23c, 0xf5efe6, 0xc56bb0);
-/** Close to the average of each roof, for buildings seen from afar. */
+/** The main colour of each roof, for buildings seen from afar. */
 export const ROOF_COLORS: Readonly<Record<RoofStyle, Color>> = {
-  terrace: new Color(0xd2ba99),
-  garden: new Color(0x95ae5b),
+  terrace: SLABS[0]!,
+  garden: GRASS[0]!,
   deck: new Color(0xb88656),
 };
 
@@ -66,32 +67,84 @@ function addDeck(mesh: MeshBuilder, { x, z, width, depth, height }: Building, se
 }
 
 /** A flat floor of small fields. Only plants stand on it, because the bird passes through everything drawn here. */
-export function addRoof(mesh: MeshBuilder, { building, roof }: BuildingDesign, style: RoofStyle, seed: number): void {
+export function addRoof(mesh: MeshBuilder, design: BuildingDesign, style: RoofStyle, seed: number): void {
+  const { building } = design;
   if (style === 'deck') {
     addDeck(mesh, building, seed);
     return;
   }
-  const { x, z, width, depth, height } = building;
+  forEachField(design, seed, ({ x0, z0, x1, z1, chance, plantChance, isPath, isFree }) => {
+    const { height } = building;
+    if (style === 'terrace' && isFree && chance < SKYLIGHTS) {
+      addSkylight(mesh, x0, z0, x1, z1, height);
+    } else if (style === 'terrace' || isPath) {
+      mesh.floor(x0, z0, x1, z1, height, pickField(SLABS, plantChance));
+    } else {
+      mesh.floor(x0, z0, x1, z1, height, pickField(GRASS, plantChance));
+      if (isFree && chance > BARE) addPlant(mesh, (x0 + x1) / 2, height, (z0 + z1) / 2, plantChance);
+    }
+  });
+}
+
+const pickField = (options: readonly Color[], chance: number) =>
+  chance < 0.5 ? options[0]! : options[chance < 0.75 ? 1 : 2]!;
+
+/** Fields in other colours, skylights and plants, flat, to be drawn over the plain roof seen from afar. */
+export function addRoofMarks(mesh: MeshBuilder, design: BuildingDesign, style: RoofStyle, seed: number): void {
+  if (style === 'deck') return;
+  const { height } = design.building;
+  forEachField(design, seed, ({ x0, z0, x1, z1, chance, plantChance, isPath, isFree }) => {
+    const isSkylight = style === 'terrace' && isFree && chance < SKYLIGHTS;
+    if (isSkylight) {
+      mesh.floor(x0 + 0.08, z0 + 0.08, x1 - 0.08, z1 - 0.08, height, GLASS);
+    } else if (style === 'garden' && !isPath && isFree && chance > BARE) {
+      const half = plantChance < 0.5 ? plantSize(plantChance) * 0.85 : 0.16;
+      const [x, z] = [(x0 + x1) / 2, (z0 + z1) / 2];
+      mesh.floor(x - half, z - half, x + half, z + half, height, shade(leafOf(plantChance), 0.9));
+    } else if (plantChance >= 0.5) {
+      mesh.floor(x0, z0, x1, z1, height, pickField(style === 'terrace' || isPath ? SLABS : GRASS, plantChance));
+    }
+  });
+}
+
+const SKYLIGHTS = 0.05;
+/** Share of the fields of a garden without a plant. */
+const BARE = 0.62;
+
+interface Field {
+  readonly x0: number;
+  readonly z0: number;
+  readonly x1: number;
+  readonly z1: number;
+  readonly chance: number;
+  readonly plantChance: number;
+  /** On one of the two paths that cross in the middle. */
+  readonly isPath: boolean;
+  /** Away from chimneys and other units. */
+  readonly isFree: boolean;
+}
+
+function forEachField({ building, roof }: BuildingDesign, seed: number, visit: (field: Field) => void): void {
+  const { x, z, width, depth } = building;
   const [west, north] = [x - width / 2 + COPING, z - depth / 2 + COPING];
   const [cellX, cellZ] = [(width - 2 * COPING) / CELLS, (depth - 2 * COPING) / CELLS];
   const middle = (CELLS - 1) / 2;
-  const isFree = (px: number, pz: number) =>
-    roof.every(({ box }) => Math.abs(px - box.x) > box.width / 2 + 0.35 || Math.abs(pz - box.z) > box.depth / 2 + 0.35);
-
   for (let row = 0; row < CELLS; row++) {
     for (let column = 0; column < CELLS; column++) {
-      const chance = noise(column, row, seed);
       const [x0, z0] = [west + column * cellX, north + row * cellZ];
-      const [x1, z1] = [x0 + cellX, z0 + cellZ];
-      const free = isFree((x0 + x1) / 2, (z0 + z1) / 2);
-      if (style === 'terrace' && free && chance < 0.05) {
-        addSkylight(mesh, x0, z0, x1, z1, height);
-      } else if (style === 'terrace' || row === middle || column === middle) {
-        mesh.floor(x0, z0, x1, z1, height, pickBy(SLABS, chance));
-      } else {
-        mesh.floor(x0, z0, x1, z1, height, pickBy(GRASS, chance));
-        if (free && chance > 0.62) addPlant(mesh, (x0 + x1) / 2, height, (z0 + z1) / 2, noise(row, column, seed + 1));
-      }
+      const [px, pz] = [x0 + cellX / 2, z0 + cellZ / 2];
+      visit({
+        x0,
+        z0,
+        x1: x0 + cellX,
+        z1: z0 + cellZ,
+        chance: noise(column, row, seed),
+        plantChance: noise(row, column, seed + 1),
+        isPath: row === middle || column === middle,
+        isFree: roof.every(
+          ({ box }) => Math.abs(px - box.x) > box.width / 2 + 0.35 || Math.abs(pz - box.z) > box.depth / 2 + 0.35,
+        ),
+      });
     }
   }
 }
@@ -105,12 +158,15 @@ function addSkylight(mesh: MeshBuilder, x0: number, z0: number, x1: number, z1: 
   mesh.floor(x0 + rim, z0 + rim, x1 - rim, z1 - rim, y, GLASS);
 }
 
+const leafOf = (chance: number) => pickBy(LEAVES, (chance * 7) % 1);
+const plantSize = (chance: number) => 0.22 + chance * 0.3;
+
 /** A bush or a tuft of flowers, a little taller than the bird. */
 function addPlant(mesh: MeshBuilder, x: number, y: number, z: number, chance: number): void {
-  const leaf = pickBy(LEAVES, (chance * 7) % 1);
+  const leaf = leafOf(chance);
   if (chance < 0.5) {
-    const size = 0.22 + chance * 0.3;
-    mesh.round([x, y, z], y + size * 0.55, size * 0.75, size, 6, shade(leaf, 0.8));
+    const size = plantSize(chance);
+    mesh.round([x, y, z], y + size * 0.55, size * 0.75, size, 6, shade(leaf, 0.8), null);
     mesh.round([x, y + size * 0.55, z], y + size * 1.4, size, 0, 6, leaf);
     return;
   }
@@ -119,7 +175,7 @@ function addPlant(mesh: MeshBuilder, x: number, y: number, z: number, chance: nu
     const angle = i * 1.7 + chance * 9;
     const [px, pz] = [x + Math.sin(angle) * 0.22, z + Math.cos(angle) * 0.22];
     const tall = 0.14 + 0.03 * i;
-    mesh.round([px, y, pz], y + tall, 0.07, 0.015, 3, leaf);
-    mesh.round([px, y + tall, pz], y + tall + 0.05, 0.055, 0.02, 5, flower, shade(FLOWERS[1]!, 0.95));
+    mesh.round([px, y, pz], y + tall, 0.07, 0, 3, leaf);
+    mesh.round([px, y + tall - 0.02, pz], y + tall + 0.04, 0.06, 0, 5, flower);
   }
 }
