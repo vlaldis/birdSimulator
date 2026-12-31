@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createEnvironment } from '../../src/render/city/environment';
+import { createGround } from '../../src/render/city/ground';
 import { CITY } from '../../src/sim/city';
 
 declare global {
@@ -61,13 +62,6 @@ function createBoxes(): THREE.Object3D {
   return boxes;
 }
 
-function createPlainGround(): THREE.Object3D {
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), new THREE.MeshLambertMaterial({ color: 0x8b8d88 }));
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  return ground;
-}
-
 function drawSheet(): Preview {
   const sheet = document.createElement('canvas');
   sheet.width = COLUMNS * CELL.width;
@@ -79,7 +73,7 @@ function drawSheet(): Preview {
   renderer.setSize(CELL.width, CELL.height);
   const scene = new THREE.Scene();
   const environment = createEnvironment(scene, renderer);
-  scene.add(createPlainGround(), createBoxes());
+  scene.add(createGround(CITY), createBoxes());
 
   // The lens of the game camera.
   const camera = new THREE.PerspectiveCamera(65, CELL.width / CELL.height, 0.03, 600);

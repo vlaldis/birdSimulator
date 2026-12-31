@@ -37,7 +37,8 @@ export function createEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRende
   const sun = new THREE.DirectionalLight(SUN_COLOR, 3.2);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(SHADOW_MAP_SIZE);
-  sun.shadow.normalBias = 0.03;
+  // Enough for walls that the sun only grazes.
+  sun.shadow.normalBias = 0.1;
   sun.shadow.bias = -0.0003;
   const area = sun.shadow.camera;
   area.left = area.bottom = -SHADOW_AREA / 2;
