@@ -1,6 +1,6 @@
 import { createKeyboard } from './input/keyboard';
 import { createView } from './render/scene';
-import { CITY } from './sim/city';
+import { CITY, type Building } from './sim/city';
 import { blendBird, START, stepFlight, type BirdState } from './sim/flight';
 
 const STEP = 1 / 60;
@@ -9,7 +9,7 @@ const MAX_FRAME = 0.25;
 declare global {
   interface Window {
     /** Read-only view of the game state for end-to-end tests. */
-    birdSimulator: { getState: () => BirdState };
+    birdSimulator: { getState: () => BirdState; buildings: readonly Building[] };
   }
 }
 
@@ -30,11 +30,11 @@ function frame(now: number) {
   last = now;
   for (; pending >= STEP; pending -= STEP) {
     previous = bird;
-    bird = stepFlight(bird, readIntent(), STEP);
+    bird = stepFlight(bird, readIntent(), STEP, CITY);
   }
   draw(blendBird(previous, bird, pending / STEP, drawn), frameSeconds);
   requestAnimationFrame(frame);
 }
 
-window.birdSimulator = { getState: () => ({ ...bird }) };
+window.birdSimulator = { getState: () => ({ ...bird }), buildings: CITY };
 requestAnimationFrame(frame);

@@ -1,3 +1,6 @@
+import type { Building } from './city';
+import { resolveCollision, type Contact } from './collision';
+
 /** What the player wants, independent of the device. Every axis is in [-1, 1]. */
 export interface FlightIntent {
   /** Positive turns right. */
@@ -22,6 +25,8 @@ export interface BirdState {
 }
 
 export const MAX_TURN_RATE = 2;
+/** The bird collides as a sphere of this size. */
+export const BIRD_RADIUS = 0.6;
 const MAX_PITCH = 0.75;
 
 const CRUISE_SPEED = 14;
@@ -39,6 +44,15 @@ const MIN_HEIGHT = 1;
 const MAX_HEIGHT = 150;
 /** Within this distance of the ground or the ceiling the bird gradually levels out. */
 const FLARE_DISTANCE = 8;
+
+/** Hitting a building never slows the bird below this. */
+const MIN_SLIDE_SPEED = 5;
+/** How fast a wall turns the bird along itself, in rad/s. Beats the player's own turning. */
+const WALL_TURN_RATE = 4;
+/** Surfaces whose normal points up at least this much are flown over rather than turned along. */
+const ROOF_NORMAL = 0.7;
+/** Closer than this to exactly head-on, neither way along the wall is preferred. */
+const HEAD_ON_ANGLE = 0.001;
 
 /** Above the street that leads into the city. */
 export const START: Readonly<BirdState> = { x: 0, y: 20, z: 60, yaw: 0, pitch: 0, speed: CRUISE_SPEED, turnRate: 0 };
@@ -58,7 +72,42 @@ function targetSpeed(pitch: number): number {
   return CRUISE_SPEED - steepness * (steepness > 0 ? CRUISE_SPEED - MIN_SPEED : MAX_SPEED - CRUISE_SPEED);
 }
 
-export function stepFlight(bird: BirdState, intent: FlightIntent, dt: number): BirdState {
+/** Turns the heading towards the direction along the wall, by at most `maxTurn`. */
+function turnAlongWall(yaw: number, contact: Contact, turn: number, maxTurn: number): number {
+  const intoWall = Math.atan2(-contact.nx, contact.nz);
+  // Heading relative to flying straight into the wall, in (-PI, PI].
+  const offset = Math.atan2(Math.sin(yaw - intoWall), Math.cos(yaw - intoWall));
+  const remaining = Math.PI / 2 - Math.abs(offset);
+  if (remaining <= 0) return yaw;
+  const side = Math.abs(offset) < HEAD_ON_ANGLE ? turn : offset;
+  return yaw + (side < 0 ? -1 : 1) * Math.min(remaining, maxTurn);
+}
+
+/** Stops the bird at the surface it hit and lets it slide along. */
+function slide(bird: BirdState, contact: Contact, turn: number, dt: number): BirdState {
+  const { nx, ny, nz } = contact;
+  const position = { x: contact.x, y: contact.y, z: contact.z };
+  const flat = Math.cos(bird.pitch);
+  const towards = Math.sin(bird.yaw) * flat * nx + Math.sin(bird.pitch) * ny - Math.cos(bird.yaw) * flat * nz;
+  // Already leaving the surface: only the position needs correcting.
+  if (towards >= 0) return { ...bird, ...position };
+
+  const alongSurface = Math.sqrt(Math.max(0, 1 - towards ** 2));
+  return {
+    ...bird,
+    ...position,
+    speed: Math.max(bird.speed * alongSurface, Math.min(bird.speed, MIN_SLIDE_SPEED)),
+    pitch: ny > 0 ? Math.max(bird.pitch, 0) : bird.pitch,
+    yaw: ny < ROOF_NORMAL ? turnAlongWall(bird.yaw, contact, turn, WALL_TURN_RATE * dt) : bird.yaw,
+  };
+}
+
+export function stepFlight(
+  bird: BirdState,
+  intent: FlightIntent,
+  dt: number,
+  buildings: readonly Building[],
+): BirdState {
   const turnRate = ease(bird.turnRate, clamp(intent.turn, -1, 1) * MAX_TURN_RATE, TURN_RESPONSE, dt);
   const yaw = bird.yaw + turnRate * dt;
   const pitch = clamp(
@@ -68,7 +117,7 @@ export function stepFlight(bird: BirdState, intent: FlightIntent, dt: number): B
   );
   const speed = ease(bird.speed, targetSpeed(pitch), SPEED_RESPONSE, dt);
   const forward = Math.cos(pitch) * speed * dt;
-  return {
+  const moved: BirdState = {
     x: bird.x + Math.sin(yaw) * forward,
     // The flare already holds the limits; the clamp only guards against very long steps.
     y: clamp(bird.y + Math.sin(pitch) * speed * dt, MIN_HEIGHT, MAX_HEIGHT),
@@ -78,6 +127,8 @@ export function stepFlight(bird: BirdState, intent: FlightIntent, dt: number): B
     speed,
     turnRate,
   };
+  const contact = resolveCollision(moved.x, moved.y, moved.z, BIRD_RADIUS, buildings);
+  return contact ? slide(moved, contact, intent.turn, dt) : moved;
 }
 
 const mix = (a: number, b: number, alpha: number) => a * (1 - alpha) + b * alpha;
