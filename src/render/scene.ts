@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import type { Building } from '../sim/city';
-import type { BirdState } from '../sim/flight';
+import { MAX_TURN_RATE, type BirdState } from '../sim/flight';
+import { createChaseCamera } from './chase-camera';
 
-/** Placeholder world: plain boxes for the buildings and a cone for the bird. */
+/** Roll in the tightest turn, in radians. */
+const MAX_BANK = 0.7;
+
+/** Placeholder world: plain boxes for the buildings and a cone with wings for the bird. */
 export function createView(
   container: HTMLElement,
   buildings: readonly Building[],
@@ -37,10 +41,7 @@ export function createView(
   });
   scene.add(boxes);
 
-  const body = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2, 8), new THREE.MeshLambertMaterial({ color: 0x2fae4a }));
-  body.rotation.x = -Math.PI / 2;
-  const bird = new THREE.Group();
-  bird.add(body);
+  const bird = createBird();
   scene.add(bird);
 
   const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 600);
@@ -53,11 +54,29 @@ export function createView(
   window.addEventListener('resize', resize);
   resize();
 
-  return (state: BirdState) => {
+  const follow = createChaseCamera(buildings);
+
+  return (state, frameSeconds) => {
     bird.position.set(state.x, state.y, state.z);
-    bird.rotation.y = -state.yaw;
-    camera.position.set(state.x - Math.sin(state.yaw) * 8, state.y + 3, state.z + Math.cos(state.yaw) * 8);
-    camera.lookAt(bird.position);
+    bird.rotation.set(state.pitch, -state.yaw, (-state.turnRate / MAX_TURN_RATE) * MAX_BANK);
+    const { position, target } = follow(state, frameSeconds);
+    camera.position.set(position.x, position.y, position.z);
+    camera.lookAt(target.x, target.y, target.z);
     renderer.render(scene, camera);
   };
+}
+
+/** Placeholder: a cone with flat wings, about as large as the sphere used for collisions. Faces -Z. */
+function createBird(): THREE.Group {
+  const body = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.2, 8), new THREE.MeshLambertMaterial({ color: 0x2fae4a }));
+  body.rotation.x = -Math.PI / 2;
+  const wings = new THREE.Mesh(
+    new THREE.BoxGeometry(1.3, 0.04, 0.35),
+    new THREE.MeshLambertMaterial({ color: 0xf2d13c }),
+  );
+  const bird = new THREE.Group();
+  // Heading first, then pitch, then bank around the body.
+  bird.rotation.order = 'YXZ';
+  bird.add(body, wings);
+  return bird;
 }
