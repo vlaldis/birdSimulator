@@ -159,7 +159,7 @@ describe('stepFlight near buildings', () => {
   });
 
   it('slows sharply head-on, turns right along the wall and flies clear without input', () => {
-    const states = flyAt(wall, {}, LEVEL, 6);
+    const states = flyAt(wall, { z: 0.1 }, LEVEL, 6);
     const hit = states.find((bird) => touches(wall, bird))!;
     expect(hit.speed).toBeCloseTo(5);
     const last = states.at(-1)!;
@@ -190,14 +190,27 @@ describe('stepFlight near buildings', () => {
     }
   });
 
+  it('stops at the side it hits, however close to a corner or the edge of the roof', () => {
+    // Every position within one step, at top speed: more than the radius of the bird per step.
+    for (let ahead = 0; ahead < 0.4; ahead += 0.02) {
+      const from = { ...start, z: -10 + BIRD_RADIUS + ahead, speed: 22 };
+      const atCorner = flyAt(wall, { ...from, x: 19.95 }, LEVEL, 2 * STEP).at(-1)!;
+      expect(atCorner.z).toBeCloseTo(-10 + BIRD_RADIUS);
+      expect(atCorner.x).toBeLessThan(20.2);
+      const underRoof = flyAt(wall, { ...from, y: 29.95 }, LEVEL, 2 * STEP).at(-1)!;
+      expect(underRoof.z).toBeCloseTo(-10 + BIRD_RADIUS);
+      expect(underRoof.y).toBeCloseTo(29.95);
+    }
+  });
+
   it('keeps sliding while the player steers into the wall', () => {
-    const last = flyAt(wall, { x: -15, z: -9.4, yaw: Math.PI / 2 }, { turn: -1, climb: 0 }, 2).at(-1)!;
+    const last = flyAt(wall, { x: -15, z: -10 + BIRD_RADIUS, yaw: Math.PI / 2 }, { turn: -1, climb: 0 }, 2).at(-1)!;
     expect(last.yaw).toBeCloseTo(Math.PI / 2);
     expect(last.speed).toBeGreaterThan(12);
   });
 
   it('can steer away from a wall', () => {
-    const last = flyAt(wall, { x: -15, z: -9.4, yaw: Math.PI / 2 }, RIGHT, 0.5).at(-1)!;
+    const last = flyAt(wall, { x: -15, z: -10 + BIRD_RADIUS, yaw: Math.PI / 2 }, RIGHT, 0.5).at(-1)!;
     expect(last.z).toBeGreaterThan(-8);
   });
 
@@ -216,7 +229,7 @@ describe('stepFlight near buildings', () => {
     expect(flyAt(roof, landed, CLIMB, 1).at(-1)!.y).toBeGreaterThan(landed.y + 3);
   });
 
-  it.each([-0.59, -0.3, -0.001, 0, 0.001, 0.3, 0.59])('gets past the edge of a roof at %f m from its level', (offset) => {
+  it.each([-0.19, -0.1, -0.001, 0, 0.001, 0.1, 0.19])('gets past the edge of a roof at %f m from its level', (offset) => {
     const last = flyAt({ ...wall, height: 20 - offset }, {}, LEVEL, 6).at(-1)!;
     expect(distanceTo(wall, last)).toBeGreaterThan(BIRD_RADIUS);
   });

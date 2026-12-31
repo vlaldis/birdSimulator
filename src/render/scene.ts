@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Building } from '../sim/city';
 import { MAX_TURN_RATE, type BirdState } from '../sim/flight';
-import { createChaseCamera } from './chase-camera';
+import { CAMERA_NEAR, createChaseCamera } from './chase-camera';
 
 /** Roll in the tightest turn, in radians. */
 const MAX_BANK = 0.7;
@@ -44,7 +44,7 @@ export function createView(
   const bird = createBird();
   scene.add(bird);
 
-  const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 600);
+  const camera = new THREE.PerspectiveCamera(65, 1, CAMERA_NEAR, 600);
   const resize = () => {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -66,12 +66,12 @@ export function createView(
   };
 }
 
-/** Placeholder: a cone with flat wings, about as large as the sphere used for collisions. Faces -Z. */
+/** Placeholder in the real size of a nanday conure: 0.30 m long with a 0.40 m wingspan. Faces -Z. */
 function createBird(): THREE.Group {
-  const body = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.2, 8), new THREE.MeshLambertMaterial({ color: 0x2fae4a }));
+  const body = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.3, 8), new THREE.MeshLambertMaterial({ color: 0x2fae4a }));
   body.rotation.x = -Math.PI / 2;
   const wings = new THREE.Mesh(
-    new THREE.BoxGeometry(1.3, 0.04, 0.35),
+    new THREE.BoxGeometry(0.4, 0.012, 0.1),
     new THREE.MeshLambertMaterial({ color: 0xf2d13c }),
   );
   const bird = new THREE.Group();

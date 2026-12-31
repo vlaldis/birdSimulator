@@ -26,7 +26,7 @@ export interface BirdState {
 
 export const MAX_TURN_RATE = 2;
 /** The bird collides as a sphere of this size. */
-export const BIRD_RADIUS = 0.6;
+export const BIRD_RADIUS = 0.2;
 const MAX_PITCH = 0.75;
 
 const CRUISE_SPEED = 14;
@@ -83,8 +83,8 @@ function turnAlongWall(yaw: number, contact: Contact, turn: number, maxTurn: num
   return yaw + (side < 0 ? -1 : 1) * Math.min(remaining, maxTurn);
 }
 
-/** Stops the bird at the surface it hit and lets it slide along. */
-function slide(bird: BirdState, contact: Contact, turn: number, dt: number): BirdState {
+/** Stops the bird at the surface it hit and lets it slide along. `share` is the part of the step `dt` being moved. */
+function slide(bird: BirdState, contact: Contact, turn: number, dt: number, share: number): BirdState {
   const { nx, ny, nz } = contact;
   const position = { x: contact.x, y: contact.y, z: contact.z };
   const flat = Math.cos(bird.pitch);
@@ -96,10 +96,26 @@ function slide(bird: BirdState, contact: Contact, turn: number, dt: number): Bir
   return {
     ...bird,
     ...position,
-    speed: Math.max(bird.speed * alongSurface, Math.min(bird.speed, MIN_SLIDE_SPEED)),
+    // The power makes the loss over a whole step independent of the number of parts.
+    speed: Math.max(bird.speed * alongSurface ** share, Math.min(bird.speed, MIN_SLIDE_SPEED)),
     pitch: ny > 0 ? Math.max(bird.pitch, 0) : bird.pitch,
-    yaw: ny < ROOF_NORMAL ? turnAlongWall(bird.yaw, contact, turn, WALL_TURN_RATE * dt) : bird.yaw,
+    yaw: ny < ROOF_NORMAL ? turnAlongWall(bird.yaw, contact, turn, WALL_TURN_RATE * dt * share) : bird.yaw,
   };
+}
+
+/** Moves the bird along its heading for a part of the step and resolves a collision. */
+function move(bird: BirdState, turn: number, dt: number, share: number, buildings: readonly Building[]): BirdState {
+  const distance = bird.speed * dt * share;
+  const forward = Math.cos(bird.pitch) * distance;
+  const moved: BirdState = {
+    ...bird,
+    x: bird.x + Math.sin(bird.yaw) * forward,
+    // The flare already holds the limits; the clamp only guards against very long steps.
+    y: clamp(bird.y + Math.sin(bird.pitch) * distance, MIN_HEIGHT, MAX_HEIGHT),
+    z: bird.z - Math.cos(bird.yaw) * forward,
+  };
+  const contact = resolveCollision(moved.x, moved.y, moved.z, BIRD_RADIUS, buildings);
+  return contact ? slide(moved, contact, turn, dt, share) : moved;
 }
 
 export function stepFlight(
@@ -116,19 +132,11 @@ export function stepFlight(
     pitchLimit(MAX_HEIGHT - bird.y),
   );
   const speed = ease(bird.speed, targetSpeed(pitch), SPEED_RESPONSE, dt);
-  const forward = Math.cos(pitch) * speed * dt;
-  const moved: BirdState = {
-    x: bird.x + Math.sin(yaw) * forward,
-    // The flare already holds the limits; the clamp only guards against very long steps.
-    y: clamp(bird.y + Math.sin(pitch) * speed * dt, MIN_HEIGHT, MAX_HEIGHT),
-    z: bird.z - Math.cos(yaw) * forward,
-    yaw,
-    pitch,
-    speed,
-    turnRate,
-  };
-  const contact = resolveCollision(moved.x, moved.y, moved.z, BIRD_RADIUS, buildings);
-  return contact ? slide(moved, contact, intent.turn, dt) : moved;
+  // Shorter moves than the radius keep the centre of the bird out of buildings, so it always stops at the side it hits.
+  const parts = Math.floor((speed * dt) / BIRD_RADIUS) + 1;
+  let moved: BirdState = { ...bird, yaw, pitch, speed, turnRate };
+  for (let i = 0; i < parts; i++) moved = move(moved, intent.turn, dt, 1 / parts, buildings);
+  return moved;
 }
 
 const mix = (a: number, b: number, alpha: number) => a * (1 - alpha) + b * alpha;

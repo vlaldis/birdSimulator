@@ -13,23 +13,28 @@ export interface ChasePose {
   readonly target: Readonly<Point>;
 }
 
-const BEHIND = 8;
-const ABOVE = 3;
+const BEHIND = 2;
+const ABOVE = 0.7;
 /** How far ahead of the bird the camera looks, as a share of its distance behind the bird. */
 const LOOK_AHEAD = 0.5;
 /** Keeps a horizontal view direction when a wall pushes the camera right above the bird. */
-const MIN_LOOK_AHEAD = 1;
+const MIN_LOOK_AHEAD = 0.25;
 
-/** How quickly the camera catches up with the bird, per second. */
+/** How quickly the camera catches up with the bird, per second. The height lags by about 0.6 m in the fastest dive. */
 const YAW_RESPONSE = 5;
-const HEIGHT_RESPONSE = 6;
+const HEIGHT_RESPONSE = 25;
 /** How quickly the camera returns to its usual place once nothing blocks the view, per second. */
 const RETURN_RESPONSE = 2.5;
 
-/** Kept free around the camera. More than the near plane reaches, less than the radius of the bird. */
-export const CAMERA_MARGIN = 0.4;
+export const CAMERA_NEAR = 0.03;
+/**
+ * Kept free around the camera. More than the corners of the near plane reach on a 32:9 screen (0.08 m), and small
+ * enough that a bird touching the corner of a building is outside it (0.2 m / sqrt(3)).
+ */
+export const CAMERA_MARGIN = 0.1;
 /** Enough for the camera to slide along the walls of a street corner. */
 const MAX_SLIDES = 3;
+const ROUNDING = 1e-6;
 
 type Axis = keyof Point;
 
@@ -83,12 +88,15 @@ export function createChaseCamera(buildings: readonly Building[]): (bird: BirdSt
   function findHit(bird: BirdState) {
     hit.t = 1;
     for (const { x, z, width, depth, height: roof } of buildings) {
-      const halfWidth = width / 2 + CAMERA_MARGIN;
-      const halfDepth = depth / 2 + CAMERA_MARGIN;
+      const gap = Math.max(Math.abs(bird.x - x) - width / 2, Math.abs(bird.z - z) - depth / 2, bird.y - roof);
+      // Between two steps the drawn bird can cut a corner; the line to the camera must still start outside the box.
+      const margin = Math.min(CAMERA_MARGIN, gap - ROUNDING);
+      const halfWidth = width / 2 + margin;
+      const halfDepth = depth / 2 + margin;
       enter = -Infinity;
       leave = Infinity;
       clip('x', bird.x, x - halfWidth, x + halfWidth);
-      clip('y', bird.y, -CAMERA_MARGIN, roof + CAMERA_MARGIN);
+      clip('y', bird.y, -margin, roof + margin);
       clip('z', bird.z, z - halfDepth, z + halfDepth);
       if (enter < 0 || enter >= leave || enter >= hit.t) continue;
       hit.t = enter;
