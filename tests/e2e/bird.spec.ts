@@ -1,0 +1,53 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { BirdState } from '../../src/sim/flight';
+import { ignoreRealInput, playGame } from './game';
+
+/**
+ * Takes a picture and checks that the bird is in it, by the share of its own colours around the place where the camera
+ * keeps it. Navy flight feathers tell it from a green background; the city has to match neither.
+ */
+async function photographBird(page: Page, name: string) {
+  const picture = await page.screenshot({ path: test.info().outputPath(`${name}.png`) });
+  const share = await page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes]));
+    const size = Math.round(image.height * 0.24);
+    const context = new OffscreenCanvas(size, size).getContext('2d')!;
+    context.drawImage(image, (size - image.width) / 2, size / 2 - image.height * 0.57);
+    const { data } = context.getImageData(0, 0, size, size);
+    let green = 0;
+    let navy = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
+      if (g > 90 && g > 1.5 * r && g > 1.8 * b) green++;
+      if (b > 60 && b < 140 && b > 1.6 * r && b > 1.5 * g) navy++;
+    }
+    return { green: green / size ** 2, navy: navy / size ** 2 };
+  }, picture.toString('base64'));
+  expect(share.green, `green body in ${name}.png`).toBeGreaterThan(0.005);
+  expect(share.navy, `navy flight feathers in ${name}.png`).toBeGreaterThan(0.005);
+}
+
+/** Holds a key until the bird flies as expected, then takes a picture. */
+async function fly(page: Page, name: string, code: string, value: keyof BirdState, atLeast: number) {
+  await page.evaluate((code) => window.dispatchEvent(new KeyboardEvent('keydown', { code })), code);
+  await page.waitForFunction(
+    ([value, atLeast]) => window.birdSimulator.getState()[value] * Math.sign(atLeast) >= Math.abs(atLeast),
+    [value, atLeast] as const,
+  );
+  // A dive shows the dark underside instead of these colours.
+  if (name === 'dive') await page.screenshot({ path: test.info().outputPath('dive.png') });
+  else await photographBird(page, name);
+  await page.evaluate((code) => window.dispatchEvent(new KeyboardEvent('keyup', { code })), code);
+}
+
+test('the bird can be seen climbing, turning both ways and diving', () =>
+  playGame(async (page) => {
+    await ignoreRealInput(page);
+    await photographBird(page, 'level');
+    // Above the roofs first, so that no building interrupts the turns.
+    await fly(page, 'climb', 'KeyW', 'y', 40);
+    await fly(page, 'right-turn', 'KeyD', 'turnRate', 1.8);
+    await fly(page, 'left-turn', 'KeyA', 'turnRate', -1.8);
+    await fly(page, 'dive', 'KeyS', 'pitch', -0.6);
+  }));
