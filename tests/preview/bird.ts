@@ -124,9 +124,9 @@ function drawSheet(): string {
   });
 
   scene.add(createStreet());
-  const gameCamera = new THREE.PerspectiveCamera(65, 1, 0.05, 600);
-  gameCamera.position.set(0, 0.7, 2);
-  gameCamera.lookAt(0, 0, 0);
+  const gameCamera = new THREE.PerspectiveCamera(65, 1, 0.03, 600);
+  gameCamera.position.set(0, 0.45, 1.3);
+  gameCamera.lookAt(0, 0, -0.65);
   gameShots.forEach(({ label, motion, phase }, i) => {
     bird.applyPose(poseBird(phase, motion, pose));
     draw(gameCamera, label, i * GAME_CELL.width, rows * CELL.height, GAME_CELL);
