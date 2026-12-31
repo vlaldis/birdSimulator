@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import type { Building } from '../../sim/city';
+import { noise } from './style';
 
 const PAVEMENT = 3.5;
 const CORNER_RADIUS = 2;
-const CORNER_SEGMENTS = 5;
+const CORNER_SEGMENTS = 4;
 const KERB = 0.2;
 
 const MEADOW_SIZE = 1600;
-const MEADOW_CELL = 16;
+const MEADOW_CELL = 25;
 const MEADOW_COLORS = [0x93b857, 0x9bbe5a, 0x8db254, 0xa2c35f, 0x97bb58];
 const ASPHALT = 0x96938f;
 const PAVING = 0xe2d3bc;
@@ -111,14 +112,6 @@ function roundedRectangle(x: number, z: number, width: number, depth: number, ra
       ];
     }),
   );
-}
-
-/** Repeatable numbers in [0, 1) for decoration. */
-function noise(a: number, b: number): number {
-  let hash = Math.imul(a, 374761393) ^ Math.imul(b, 668265263);
-  hash = Math.imul(hash ^ (hash >>> 15), 1274126177);
-  hash = Math.imul(hash ^ (hash >>> 13), 1911520717);
-  return ((hash ^ (hash >>> 16)) >>> 0) / 4294967296;
 }
 
 /** A grey tile that multiplies the colour of the mesh. `shade` gets pixels and returns brightness in [0, 1]. */

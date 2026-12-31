@@ -9,6 +9,8 @@ export interface Environment {
 
 const TO_SUN = new THREE.Vector3(60, 100, 40).normalize();
 const SUN_COLOR = 0xffdca6;
+/** Light enough not to turn grey or lilac against the blue. */
+const SUN_GLOW = 0xfff6dc;
 const SKY_LIGHT = 0xdde6ff;
 const GROUND_LIGHT = 0xd8b48c;
 
@@ -80,7 +82,7 @@ function createSky(): THREE.Mesh {
       zenith: { value: new THREE.Color(ZENITH) },
       middle: { value: new THREE.Color(MIDDLE) },
       horizon: { value: new THREE.Color(HORIZON) },
-      sunColor: { value: new THREE.Color(SUN_COLOR) },
+      sunColor: { value: new THREE.Color(SUN_GLOW) },
       toSun: { value: TO_SUN },
     },
     vertexShader: /* glsl */ `
@@ -98,7 +100,7 @@ function createSky(): THREE.Mesh {
         vec3 color = mix(horizon, middle, smoothstep(0.0, 0.3, ray.y));
         color = mix(color, zenith, smoothstep(0.15, 0.95, ray.y));
         float towards = max(dot(ray, toSun), 0.0);
-        color += sunColor * (0.35 * pow(towards, 24.0) * smoothstep(0.0, 0.3, ray.y));
+        color = mix(color, sunColor, 0.55 * pow(towards, 40.0) * smoothstep(0.0, 0.3, ray.y));
         color = mix(color, vec3(1.0, 0.97, 0.86), smoothstep(0.9988, 0.9991, towards));
         gl_FragColor = vec4(color, 1.0);
         #include <colorspace_fragment>
