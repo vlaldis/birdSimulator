@@ -13,7 +13,7 @@ export default tseslint.config(
     files: ['src/sim/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', { patterns: ['three', 'three/*', '**/render/**', '**/input/**', 'electron'] }],
-      'no-restricted-globals': ['error', 'window', 'document', 'navigator', 'localStorage', 'performance'],
+      'no-restricted-globals': ['error', 'window', 'document', 'navigator', 'localStorage', 'performance', 'Date', 'globalThis', 'fetch', 'setTimeout', 'setInterval', 'requestAnimationFrame'],
       'no-restricted-properties': ['error', { object: 'Math', property: 'random', message: 'Pass a seeded random source in.' }],
     },
   },

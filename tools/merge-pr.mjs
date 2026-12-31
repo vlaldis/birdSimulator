@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 const REQUIRED_CHECK = 'check';
 const TIMEOUT_MS = 20 * 60_000;
 const POLL_MS = 10_000;
+const MAX_READ_FAILURES = 5;
 
 const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8' });
 const fail = (message) => {
@@ -17,11 +18,21 @@ if (!/^\d+$/.test(number ?? '')) fail('Usage: node tools/merge-pr.mjs <pr-number
 
 const { owner } = JSON.parse(gh('repo', 'view', '--json', 'owner'));
 const deadline = Date.now() + TIMEOUT_MS;
+const wait = () => new Promise((resolve) => setTimeout(resolve, POLL_MS));
+let readFailures = 0;
 
 for (;;) {
-  const pr = JSON.parse(
-    gh('pr', 'view', number, '--json', 'state,isDraft,author,baseRefName,isCrossRepository,mergeable,headRefOid,statusCheckRollup'),
-  );
+  let pr;
+  try {
+    pr = JSON.parse(
+      gh('pr', 'view', number, '--json', 'state,isDraft,author,baseRefName,isCrossRepository,mergeable,headRefOid,statusCheckRollup'),
+    );
+    readFailures = 0;
+  } catch (error) {
+    if (++readFailures >= MAX_READ_FAILURES) fail(`Cannot read the PR: ${error.message}`);
+    await wait();
+    continue;
+  }
   if (pr.state !== 'OPEN') fail(`PR is ${pr.state}.`);
   if (pr.isDraft) fail('PR is a draft.');
   if (pr.author.login !== owner.login || pr.isCrossRepository) fail('PR does not come from the repository owner.');
@@ -39,5 +50,5 @@ for (;;) {
     break;
   }
   if (Date.now() > deadline) fail('Timed out waiting for CI.');
-  await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+  await wait();
 }
