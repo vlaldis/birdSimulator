@@ -13,15 +13,28 @@ The source of truth for what the game should be. Agents decide open details in t
 - The player avoids predators and traps set by people.
 - Controls: keyboard and mouse, or a gamepad.
 - The game runs on a local computer, offline. There is no online version.
+- The look is colourful, stylised low-poly. Models and animations are generated in code. See "Look and animation".
+- The first bird is the nanday conure.
+
+## Look and animation
+
+Approved by the owner.
+
+- **Buildings** are assembled by a generator from parts: ground floor with shops, storeys with windows, roof with chimneys, antennas or air conditioning. Each district has its own rules and colours: pitched roofs in the old town, glass towers in the business centre, slab blocks in the housing estate. Repeated parts are instanced.
+- **City life** comes from small animations: windows lighting up, flags, laundry on lines, smoke, cars.
+- **Birds** share one jointed model: body, head, two-part wings, tail and legs. Species differ in proportions and colours, so a new species is mostly new data.
+- **Bird animation** follows the flight: faster flapping when climbing, gliding when descending, banking in turns, steering with the tail. Eating, impact and pooping have their own animations.
+- **Atmosphere** comes from shadows, warm light, distance haze and simple effects such as feathers.
+- If birds made in code do not look good enough, model them in Blender through scripts. Use ready-made CC0 models only for small props.
 
 ## Working assumptions
 
 Chosen by agents, not by the owner. Change them when the owner says otherwise.
 
-- Single player, third-person camera, 3D, stylised low-poly look, comic and non-gory tone.
+- Single player, third-person camera, 3D, comic and non-gory tone.
 - Eating restores energy and refills the ammunition for pooping, which ties food to the main goal.
 - Predators are cats, hawks and dogs; traps are nets, cages and glue boards. Being caught ends the current flight, not the overall progress.
-- Species differ in speed, agility, energy use and capacity. Conures: green-cheeked, sun and nanday.
+- Species differ in speed, agility, energy use and capacity. Conures: nanday first, then green-cheeked and sun.
 - Districts: old town, park, harbour, housing estate, business centre.
 - Progress is saved locally.
 
