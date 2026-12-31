@@ -1,6 +1,7 @@
 import { createKeyboard } from './input/keyboard';
 import { createView } from './render/scene';
-import { stepFlight, type BirdState } from './sim/flight';
+import { CITY } from './sim/city';
+import { START, stepFlight, type BirdState } from './sim/flight';
 
 const STEP = 1 / 60;
 const MAX_FRAME = 0.25;
@@ -13,17 +14,19 @@ declare global {
 }
 
 const readIntent = createKeyboard(window);
-const draw = createView(document.body);
+const draw = createView(document.body, CITY);
 
-let bird: BirdState = { x: 0, y: 20, z: 60, yaw: 0 };
+let bird: BirdState = START;
 let last = performance.now();
 let pending = 0;
 
 function frame(now: number) {
-  pending += Math.min((now - last) / 1000, MAX_FRAME);
+  // The first frame can carry a timestamp from just before `last` was taken.
+  const frameSeconds = Math.min(Math.max(now - last, 0) / 1000, MAX_FRAME);
+  pending += frameSeconds;
   last = now;
   for (; pending >= STEP; pending -= STEP) bird = stepFlight(bird, readIntent(), STEP);
-  draw(bird);
+  draw(bird, frameSeconds);
   requestAnimationFrame(frame);
 }
 

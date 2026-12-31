@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import type { Building } from '../sim/city';
 import type { BirdState } from '../sim/flight';
 
-const BLOCK = 30;
-const BLOCKS_PER_SIDE = 14;
-
-/** Placeholder world: a grid of blocks and a cone for the bird. */
-export function createView(container: HTMLElement) {
+/** Placeholder world: plain boxes for the buildings and a cone for the bird. */
+export function createView(
+  container: HTMLElement,
+  buildings: readonly Building[],
+): (state: BirdState, frameSeconds: number) => void {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   container.append(renderer.domElement);
 
@@ -21,24 +22,20 @@ export function createView(container: HTMLElement) {
   ground.rotation.x = -Math.PI / 2;
   scene.add(ground);
 
-  const buildings = new THREE.InstancedMesh(
+  const boxes = new THREE.InstancedMesh(
     new THREE.BoxGeometry(1, 1, 1),
     new THREE.MeshLambertMaterial(),
-    BLOCKS_PER_SIDE ** 2,
+    buildings.length,
   );
   const matrix = new THREE.Matrix4();
   const color = new THREE.Color();
-  for (let i = 0; i < buildings.count; i++) {
-    const column = i % BLOCKS_PER_SIDE;
-    const row = Math.floor(i / BLOCKS_PER_SIDE);
-    const height = 8 + ((i * 37) % 23);
-    matrix.makeScale(16, height, 16);
-    // Half a block off centre leaves a street along the start direction.
-    matrix.setPosition((column - BLOCKS_PER_SIDE / 2 + 0.5) * BLOCK, height / 2, (row - BLOCKS_PER_SIDE / 2 + 0.5) * BLOCK);
-    buildings.setMatrixAt(i, matrix);
-    buildings.setColorAt(i, color.setHSL(0.05 + ((i * 13) % 10) / 100, 0.4, 0.6));
-  }
-  scene.add(buildings);
+  buildings.forEach(({ x, z, width, depth, height }, i) => {
+    matrix.makeScale(width, height, depth);
+    matrix.setPosition(x, height / 2, z);
+    boxes.setMatrixAt(i, matrix);
+    boxes.setColorAt(i, color.setHSL(0.05 + ((i * 13) % 10) / 100, 0.4, 0.6));
+  });
+  scene.add(boxes);
 
   const body = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2, 8), new THREE.MeshLambertMaterial({ color: 0x2fae4a }));
   body.rotation.x = -Math.PI / 2;

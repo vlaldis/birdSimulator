@@ -14,6 +14,9 @@ export interface BirdState {
   yaw: number;
 }
 
+/** Above the street that leads into the city. */
+export const START: Readonly<BirdState> = { x: 0, y: 20, z: 60, yaw: 0 };
+
 const SPEED = 14;
 const CLIMB_SPEED = 8;
 const TURN_RATE = 1.6;
