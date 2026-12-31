@@ -1,4 +1,4 @@
-import { createKeyboard } from './input/keyboard';
+import { createPlayerInput } from './input/player-input';
 import { createView } from './render/scene';
 import { CITY, type Building } from './sim/city';
 import { blendBird, START, stepFlight, type BirdState } from './sim/flight';
@@ -13,7 +13,7 @@ declare global {
   }
 }
 
-const readIntent = createKeyboard(window);
+const input = createPlayerInput(window, document.body);
 const draw = createView(document.body, CITY);
 
 let previous: BirdState = START;
@@ -30,7 +30,7 @@ function frame(now: number) {
   last = now;
   for (; pending >= STEP; pending -= STEP) {
     previous = bird;
-    bird = stepFlight(bird, readIntent(), STEP, CITY);
+    bird = stepFlight(bird, input.read(STEP), STEP, CITY);
   }
   draw(blendBird(previous, bird, pending / STEP, drawn), frameSeconds);
   requestAnimationFrame(frame);
