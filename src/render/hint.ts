@@ -1,6 +1,6 @@
 const STYLE = `
-  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
-  box-sizing: border-box; max-width: calc(100vw - 32px); padding: 10px 18px; border-radius: 12px;
+  position: fixed; left: 16px; right: 16px; bottom: 24px; width: fit-content; margin: 0 auto;
+  box-sizing: border-box; padding: 10px 18px; border-radius: 12px;
   background: rgb(24 38 52 / 78%); color: #fff;
   font: 600 16px/1.4 system-ui, sans-serif; text-align: center;
   pointer-events: none; user-select: none; transition: opacity 0.25s;
