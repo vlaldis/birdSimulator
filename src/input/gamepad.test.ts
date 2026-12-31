@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createGamepad, readPads, type Pad } from './gamepad';
 
-const pad = (x: number, y: number, connected = true): Pad => ({ connected, axes: [x, y, 0, 0] });
+const pad = (x: number, y: number, connected = true, pressed = false): Pad => ({
+  connected,
+  axes: [x, y, 0, 0],
+  buttons: [{ pressed }, { pressed: false }],
+});
 const CENTRED = { turn: 0, climb: 0 };
 
 describe('readPads', () => {
@@ -37,7 +41,7 @@ describe('readPads', () => {
 
   it('skips empty slots, disconnected pads and missing axes', () => {
     expect(readPads([])).toEqual(CENTRED);
-    expect(readPads([null, pad(1, 0, false), { connected: true, axes: [] }])).toEqual(CENTRED);
+    expect(readPads([null, pad(1, 0, false), { connected: true, axes: [], buttons: [] }])).toEqual(CENTRED);
     expect(readPads([null, pad(1, 0, false), pad(-1, 0)]).turn).toBe(-1);
   });
 
@@ -48,13 +52,46 @@ describe('readPads', () => {
 });
 
 describe('createGamepad', () => {
+  const RESTING = { ...CENTRED, takeOff: false };
+  const released = pad(0, 0);
+  const holdingA = pad(0, 0, true, true);
+
+  function setUp() {
+    let pads: (Pad | null)[] = [];
+    const read = createGamepad({ navigator: { getGamepads: () => pads } } as unknown as Window);
+    return (...now: (Pad | null)[]) => {
+      pads = now;
+      return read();
+    };
+  }
+
   it('notices pads that are plugged in and unplugged during play', () => {
-    const navigator = { getGamepads: (): (Pad | null)[] => [] };
-    const read = createGamepad({ navigator } as unknown as Window);
-    expect(read()).toEqual(CENTRED);
-    navigator.getGamepads = () => [pad(1, 0)];
-    expect(read().turn).toBe(1);
-    navigator.getGamepads = () => [null];
-    expect(read()).toEqual(CENTRED);
+    const readWith = setUp();
+    expect(readWith()).toEqual(RESTING);
+    expect(readWith(pad(1, 0)).turn).toBe(1);
+    expect(readWith(null)).toEqual(RESTING);
+  });
+
+  it('takes off once per press of A', () => {
+    const readWith = setUp();
+    const presses = [released, holdingA, holdingA, released, holdingA].map((now) => readWith(now).takeOff);
+    expect(presses).toEqual([false, true, false, false, true]);
+  });
+
+  it('counts the press that reveals a pad, in any slot', () => {
+    expect(setUp()(null, holdingA).takeOff).toBe(true);
+  });
+
+  it('forgets a held button when the pad is unplugged', () => {
+    const readWith = setUp();
+    readWith(holdingA);
+    expect(readWith(null).takeOff).toBe(false);
+    expect(readWith(holdingA).takeOff).toBe(true);
+  });
+
+  it('ignores A on a disconnected pad and other buttons', () => {
+    const readWith = setUp();
+    expect(readWith(pad(0, 0, false, true)).takeOff).toBe(false);
+    expect(readWith({ ...released, buttons: [{ pressed: false }, { pressed: true }] }).takeOff).toBe(false);
   });
 });
