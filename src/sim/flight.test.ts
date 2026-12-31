@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CITY, type Building } from './city';
+import type { Building } from './city';
 import { BIRD_RADIUS, blendBird, MAX_TURN_RATE, START, stepFlight, type BirdState, type FlightIntent } from './flight';
 
 const STEP = 1 / 60;
@@ -146,110 +146,83 @@ describe('stepFlight near buildings', () => {
   /** Faces the start: a wall at z = -10, 40 m wide and 30 m high. */
   const wall: Building = { x: 0, z: -15, width: 40, depth: 10, height: 30 };
   const roof: Building = { x: 0, z: -50, width: 40, depth: 100, height: 10 };
-  const flyAt = (building: Building, from: Partial<BirdState>, intent: FlightIntent, seconds: number) =>
-    fly({ ...start, ...from }, intent, seconds, STEP, [building]);
-  const touches = (building: Building, bird: BirdState) => distanceTo(building, bird) < BIRD_RADIUS + 1e-6;
+  /** The first state in which the bird no longer flies, or the last one of three seconds. */
+  function flyUntilHit(buildings: readonly Building[], from: Partial<BirdState>, intent = LEVEL): BirdState {
+    const states = fly({ ...start, ...from }, intent, 3, STEP, buildings);
+    return states.find((bird) => bird.mode !== 'flying') ?? states.at(-1)!;
+  }
 
-  it('keeps most of the speed in a shallow hit and slides along the wall', () => {
-    const states = flyAt(wall, { x: -15, z: -8, yaw: Math.PI / 2 - 0.3 }, LEVEL, 2);
-    expect(states.some((bird) => touches(wall, bird))).toBe(true);
-    expect(Math.min(...states.map((bird) => bird.speed))).toBeGreaterThan(12);
-    expect(states.at(-1)!.yaw).toBeCloseTo(Math.PI / 2);
-    expect(states.at(-1)!.x).toBeGreaterThan(10);
+  it('falls after a head-on hit, bouncing back a little', () => {
+    const bird = flyUntilHit([wall], {});
+    expect(bird).toMatchObject({ mode: 'falling', speed: 0, turnRate: 0, yaw: 0 });
+    expect(bird.z).toBeCloseTo(-10 + BIRD_RADIUS);
+    expect(bird.vx).toBeCloseTo(0);
+    expect(bird.vy).toBeCloseTo(0);
+    expect(bird.vz).toBeCloseTo(1);
   });
 
-  it('slows sharply head-on, turns right along the wall and flies clear without input', () => {
-    const states = flyAt(wall, { z: 0.1 }, LEVEL, 6);
-    const hit = states.find((bird) => touches(wall, bird))!;
-    expect(hit.speed).toBeCloseTo(5);
-    const last = states.at(-1)!;
-    expect(last.yaw).toBeCloseTo(Math.PI / 2);
-    expect(last.x).toBeGreaterThan(20 + BIRD_RADIUS);
-    // The speed returns gradually, without jumping up to the usual minimum.
-    const jumps = states.slice(1).map((bird, i) => bird.speed - states[i]!.speed);
-    expect(Math.max(...jumps)).toBeLessThan(0.3);
-    expect(last.speed).toBeGreaterThan(13);
+  it('falls after a graze and keeps a part of the speed along the wall', () => {
+    const bird = flyUntilHit([wall], { x: -15, z: -9, yaw: Math.PI / 2 - 0.1 });
+    expect(bird.mode).toBe('falling');
+    expect(bird.vx).toBeCloseTo(14 * Math.cos(0.1) * 0.25);
+    expect(bird.vz).toBeCloseTo(1);
   });
 
-  it('turns to the side the player steers to when exactly head-on', () => {
-    const touching = { ...start, z: -10 + BIRD_RADIUS };
-    // Straight at the wall after this step in spite of the steering.
-    const slightly = stepFlight(touching, { turn: -0.01, climb: 0 }, STEP, [wall]);
-    expect(slightly.yaw).toBeLessThan(-0.05);
-    expect(stepFlight(touching, LEVEL, STEP, [wall]).yaw).toBeGreaterThan(0.05);
+  it('falls after hitting a corner, away from both walls', () => {
+    const bird = flyUntilHit([wall], { x: 20.1 });
+    expect(bird.mode).toBe('falling');
+    expect(distanceTo(wall, bird)).toBeCloseTo(BIRD_RADIUS);
+    expect(bird.vx).toBeGreaterThan(0);
   });
 
-  it('works the same on every side of a building', () => {
-    const block: Building = { x: 0, z: 0, width: 16, depth: 16, height: 30 };
-    for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2, 5 * Math.PI]) {
-      const from = { x: -Math.sin(yaw) * 15, z: Math.cos(yaw) * 15, yaw };
-      const states = flyAt(block, from, LEVEL, 4);
-      expect(states.some((bird) => touches(block, bird))).toBe(true);
-      expect(Math.abs(states.at(-1)!.yaw - yaw)).toBeCloseTo(Math.PI / 2);
-      expect(distanceTo(block, states.at(-1)!)).toBeGreaterThan(5);
+  it('falls straight down after touching a roof from above', () => {
+    const bird = flyUntilHit([roof], { y: 14 }, DIVE);
+    expect(bird.mode).toBe('falling');
+    expect(bird.y).toBeCloseTo(10 + BIRD_RADIUS);
+    expect(bird.vy).toBeCloseTo(0);
+    expect(bird.vz).toBeLessThan(0);
+  });
+
+  it.each([-0.19, -0.1, 0, 0.1, 0.15])('falls after hitting the edge of a roof at %f m from its level', (offset) => {
+    const bird = flyUntilHit([{ ...wall, height: 20 - offset }], {});
+    expect(bird.mode).toBe('falling');
+    expect(bird.vy).toBeLessThanOrEqual(0);
+  });
+
+  it('is not affected by a near miss', () => {
+    expect(flyUntilHit([wall], { x: 20.21 }).mode).toBe('flying');
+    expect(flyUntilHit([{ ...wall, height: 19.79 }], {}).mode).toBe('flying');
+    const turnedAway = flyUntilHit([wall], { x: -15, z: -9.5, yaw: Math.PI / 2 }, RIGHT);
+    expect(turnedAway.mode).toBe('flying');
+  });
+
+  it('flies on when it touches a wall while already leaving it', () => {
+    const bird = flyUntilHit([wall], { z: -10 + BIRD_RADIUS - 0.01, yaw: Math.PI });
+    expect(bird.mode).toBe('flying');
+    expect(bird.speed).toBeCloseTo(14);
+  });
+
+  it('notices a second building while leaving the first', () => {
+    // The bird overlaps only the wall behind it, at z = 0. Pushed out of that one, it touches the one at z = -0.35.
+    const behind: Building = { ...wall, z: 5 };
+    const ahead: Building = { ...wall, z: -5.35 };
+    const from = { ...start, z: -0.15 };
+    for (const buildings of [[behind, ahead], [ahead, behind]]) {
+      expect(stepFlight(from, LEVEL, 0.001, buildings).mode).toBe('falling');
     }
   });
 
   it('stops at the side it hits, however close to a corner or the edge of the roof', () => {
     // Every position within one step, at top speed: more than the radius of the bird per step.
     for (let ahead = 0; ahead < 0.4; ahead += 0.02) {
-      const from = { ...start, z: -10 + BIRD_RADIUS + ahead, speed: 22 };
-      const atCorner = flyAt(wall, { ...from, x: 19.95 }, LEVEL, 2 * STEP).at(-1)!;
+      const from = { z: -10 + BIRD_RADIUS + ahead, speed: 22 };
+      const atCorner = flyUntilHit([wall], { ...from, x: 19.95 });
       expect(atCorner.z).toBeCloseTo(-10 + BIRD_RADIUS);
-      expect(atCorner.x).toBeLessThan(20.2);
-      const underRoof = flyAt(wall, { ...from, y: 29.95 }, LEVEL, 2 * STEP).at(-1)!;
+      expect(atCorner.x).toBeCloseTo(19.95);
+      const underRoof = flyUntilHit([wall], { ...from, y: 29.95 });
       expect(underRoof.z).toBeCloseTo(-10 + BIRD_RADIUS);
       expect(underRoof.y).toBeCloseTo(29.95);
     }
-  });
-
-  it('keeps sliding while the player steers into the wall', () => {
-    const last = flyAt(wall, { x: -15, z: -10 + BIRD_RADIUS, yaw: Math.PI / 2 }, { turn: -1, climb: 0 }, 2).at(-1)!;
-    expect(last.yaw).toBeCloseTo(Math.PI / 2);
-    expect(last.speed).toBeGreaterThan(12);
-  });
-
-  it('can steer away from a wall', () => {
-    const last = flyAt(wall, { x: -15, z: -10 + BIRD_RADIUS, yaw: Math.PI / 2 }, RIGHT, 0.5).at(-1)!;
-    expect(last.z).toBeGreaterThan(-8);
-  });
-
-  it('skims along a roof while the player descends, then flies off the edge', () => {
-    const states = flyAt(roof, { y: 14 }, DIVE, 10);
-    const skimming = states.filter((bird) => touches(roof, bird));
-    expect(skimming.length).toBeGreaterThan(60);
-    expect(Math.min(...skimming.map((bird) => bird.pitch))).toBeGreaterThanOrEqual(0);
-    expect(states.at(-1)!.z).toBeLessThan(-100);
-    expect(states.at(-1)!.y).toBeLessThan(5);
-  });
-
-  it('can climb away from a roof', () => {
-    const landed = flyAt(roof, { y: 14 }, DIVE, 2).at(-1)!;
-    expect(touches(roof, landed)).toBe(true);
-    expect(flyAt(roof, landed, CLIMB, 1).at(-1)!.y).toBeGreaterThan(landed.y + 3);
-  });
-
-  it.each([-0.19, -0.1, -0.001, 0, 0.001, 0.1, 0.19])('gets past the edge of a roof at %f m from its level', (offset) => {
-    const last = flyAt({ ...wall, height: 20 - offset }, {}, LEVEL, 6).at(-1)!;
-    expect(distanceTo(wall, last)).toBeGreaterThan(BIRD_RADIUS);
-  });
-
-  it('never overlaps a building in a long flight with random steering', () => {
-    let contacts = 0;
-    for (let seed = 1; seed <= 10; seed++) {
-      let state = seed;
-      const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
-      let bird: BirdState = START;
-      let intent = LEVEL;
-      for (let step = 0; step < 60 * 60; step++) {
-        if (step % 45 === 0) intent = { turn: random() * 2 - 1, climb: random() * 2 - 1.1 };
-        bird = stepFlight(bird, intent, STEP, CITY);
-        const nearest = CITY.reduce((least, building) => Math.min(least, distanceTo(building, bird)), Infinity);
-        if (nearest < BIRD_RADIUS - 1e-9) expect.fail(`seed ${seed}, step ${step}: ${nearest} m from a building`);
-        if (nearest < BIRD_RADIUS + 1e-6) contacts++;
-      }
-    }
-    expect(contacts).toBeGreaterThan(1000);
   });
 });
 

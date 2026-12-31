@@ -62,14 +62,10 @@ const MAX_HEIGHT = 150;
 /** Within this distance of the ground or the ceiling the bird gradually levels out. */
 const FLARE_DISTANCE = 8;
 
-/** Hitting a building never slows the bird below this. */
-const MIN_SLIDE_SPEED = 5;
-/** How fast a wall turns the bird along itself, in rad/s. Beats the player's own turning. */
-const WALL_TURN_RATE = 4;
-/** Surfaces whose normal points up at least this much are flown over rather than turned along. */
-const ROOF_NORMAL = 0.7;
-/** Closer than this to exactly head-on, neither way along the wall is preferred. */
-const HEAD_ON_ANGLE = 0.001;
+/** Part of the speed along the surface that is left after a hit. */
+const BOUNCE_KEPT = 0.25;
+/** Speed of the bounce away from a wall, in m/s. */
+const BOUNCE_SPEED = 1;
 
 /** Above the street that leads into the city. */
 export const START: Readonly<BirdState> = {
@@ -87,10 +83,10 @@ export const START: Readonly<BirdState> = {
   launchYaw: 0,
 };
 
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /** Moves towards the target by the same amount per second whatever the step length. */
-const ease = (value: number, target: number, rate: number, dt: number) =>
+export const ease = (value: number, target: number, rate: number, dt: number) =>
   value + (target - value) * (1 - Math.exp(-rate * dt));
 
 /** Steepest pitch allowed at this distance from the ground or the ceiling. */
@@ -102,52 +98,50 @@ function targetSpeed(pitch: number): number {
   return CRUISE_SPEED - steepness * (steepness > 0 ? CRUISE_SPEED - MIN_SPEED : MAX_SPEED - CRUISE_SPEED);
 }
 
-/** Turns the heading towards the direction along the wall, by at most `maxTurn`. */
-function turnAlongWall(yaw: number, contact: Contact, turn: number, maxTurn: number): number {
-  const intoWall = Math.atan2(-contact.nx, contact.nz);
-  // Heading relative to flying straight into the wall, in (-PI, PI].
-  const offset = Math.atan2(Math.sin(yaw - intoWall), Math.cos(yaw - intoWall));
-  const remaining = Math.PI / 2 - Math.abs(offset);
-  if (remaining <= 0) return yaw;
-  const side = Math.abs(offset) < HEAD_ON_ANGLE ? turn : offset;
-  return yaw + (side < 0 ? -1 : 1) * Math.min(remaining, maxTurn);
+/** Velocity in m/s of a bird that flies along its heading. */
+function velocity({ yaw, pitch, speed }: BirdState) {
+  const forward = Math.cos(pitch) * speed;
+  return { vx: Math.sin(yaw) * forward, vy: Math.sin(pitch) * speed, vz: -Math.cos(yaw) * forward };
 }
 
-/** Stops the bird at the surface it hit and lets it slide along. `share` is the part of the step `dt` being moved. */
-function slide(bird: BirdState, contact: Contact, turn: number, dt: number, share: number): BirdState {
-  const { nx, ny, nz } = contact;
-  const position = { x: contact.x, y: contact.y, z: contact.z };
-  const flat = Math.cos(bird.pitch);
-  const towards = Math.sin(bird.yaw) * flat * nx + Math.sin(bird.pitch) * ny - Math.cos(bird.yaw) * flat * nz;
-  // Already leaving the surface: only the position needs correcting.
-  if (towards >= 0) return { ...bird, ...position };
-
-  const alongSurface = Math.sqrt(Math.max(0, 1 - towards ** 2));
+/** The bird bounces off the surface it hit and starts to fall. `towards` is its speed along the normal, negative. */
+function startFall(bird: BirdState, { nx, ny, nz }: Contact, towards: number): BirdState {
+  const { vx, vy, vz } = velocity(bird);
+  const flat = Math.hypot(nx, nz);
+  const bounce = flat > 0 ? BOUNCE_SPEED / flat : 0;
   return {
     ...bird,
-    ...position,
-    // The power makes the loss over a whole step independent of the number of parts.
-    speed: Math.max(bird.speed * alongSurface ** share, Math.min(bird.speed, MIN_SLIDE_SPEED)),
-    pitch: ny > 0 ? Math.max(bird.pitch, 0) : bird.pitch,
-    yaw: ny < ROOF_NORMAL ? turnAlongWall(bird.yaw, contact, turn, WALL_TURN_RATE * dt * share) : bird.yaw,
+    mode: 'falling',
+    speed: 0,
+    turnRate: 0,
+    vx: (vx - towards * nx) * BOUNCE_KEPT + nx * bounce,
+    vy: Math.min(0, (vy - towards * ny) * BOUNCE_KEPT),
+    vz: (vz - towards * nz) * BOUNCE_KEPT + nz * bounce,
   };
 }
 
-/** Moves the bird along its heading for a part of the step and resolves a collision. */
-function move(bird: BirdState, turn: number, dt: number, share: number, buildings: readonly Building[]): BirdState {
-  const distance = bird.speed * dt * share;
-  const forward = Math.cos(bird.pitch) * distance;
-  const moved: BirdState = {
+/** Moves the bird along its heading for a part of a step. Flying into a building starts a fall. */
+function move(bird: BirdState, dt: number, buildings: readonly Building[]): BirdState {
+  const { vx, vy, vz } = velocity(bird);
+  let moved: BirdState = {
     ...bird,
-    x: bird.x + Math.sin(bird.yaw) * forward,
+    x: bird.x + vx * dt,
     // The flare already holds the limits; the clamp only guards against very long steps.
-    y: clamp(bird.y + Math.sin(bird.pitch) * distance, MIN_HEIGHT, MAX_HEIGHT),
-    z: bird.z - Math.cos(bird.yaw) * forward,
+    y: clamp(bird.y + vy * dt, MIN_HEIGHT, MAX_HEIGHT),
+    z: bird.z + vz * dt,
   };
-  const contact = resolveCollision(moved.x, moved.y, moved.z, BIRD_RADIUS, buildings);
-  return contact ? slide(moved, contact, turn, dt, share) : moved;
+  // Twice, because the bird can leave one building while it hits another, such as a chimney on a roof.
+  for (let i = 0; i < 2; i++) {
+    const contact = resolveCollision(moved.x, moved.y, moved.z, BIRD_RADIUS, buildings);
+    if (!contact) break;
+    moved = { ...moved, x: contact.x, y: contact.y, z: contact.z };
+    const towards = vx * contact.nx + vy * contact.ny + vz * contact.nz;
+    if (towards < 0) return startFall(moved, contact, towards);
+  }
+  return moved;
 }
 
+/** Flies for one step. A bird that hits a building comes back `falling`. */
 export function stepFlight(
   bird: BirdState,
   intent: FlightIntent,
@@ -165,7 +159,7 @@ export function stepFlight(
   // Shorter moves than the radius keep the centre of the bird out of buildings, so it always stops at the side it hits.
   const parts = Math.floor((speed * dt) / BIRD_RADIUS) + 1;
   let moved: BirdState = { ...bird, yaw, pitch, speed, turnRate };
-  for (let i = 0; i < parts; i++) moved = move(moved, intent.turn, dt, 1 / parts, buildings);
+  for (let i = 0; i < parts && moved.mode === 'flying'; i++) moved = move(moved, dt / parts, buildings);
   return moved;
 }
 

@@ -1,8 +1,9 @@
 import { createPlayerInput } from './input/player-input';
 import { createHint } from './render/hint';
 import { createView } from './render/scene';
+import { stepBird } from './sim/bird';
 import { CITY, type Building } from './sim/city';
-import { blendBird, START, stepFlight, type BirdState, type FlightIntent } from './sim/flight';
+import { blendBird, START, type BirdState, type FlightIntent } from './sim/flight';
 
 const STEP = 1 / 60;
 const MAX_FRAME = 0.25;
@@ -48,7 +49,7 @@ function frame(now: number) {
   for (; pending >= STEP; pending -= STEP) {
     previous = bird;
     const intent = input.read(STEP);
-    bird = stepFlight(bird, intent, STEP, CITY);
+    bird = stepBird(bird, intent, STEP, CITY);
     updateHint(intent);
   }
   showHint(hintVisible);

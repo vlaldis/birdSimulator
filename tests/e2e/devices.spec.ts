@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { birdState, ignoreRealInput, playGame } from './game';
+import { birdState, climbAboveRoofs, ignoreRealInput, playGame } from './game';
 
 const turnRate = async (page: Page) => (await birdState(page)).turnRate;
 const pitch = async (page: Page) => (await birdState(page)).pitch;
@@ -7,9 +7,10 @@ const pitch = async (page: Page) => (await birdState(page)).pitch;
 test('a gamepad steers when plugged in during play and stops when unplugged', () =>
   playGame(async (page) => {
     await ignoreRealInput(page);
+    await climbAboveRoofs(page);
     const plugIn = (axes: number[] | null) =>
       page.evaluate((axes) => {
-        const pads = [axes && ({ connected: true, axes } as unknown as Gamepad)];
+        const pads = [axes && ({ connected: true, axes, buttons: [] } as unknown as Gamepad)];
         navigator.getGamepads = () => pads;
       }, axes);
 
@@ -25,6 +26,7 @@ test('a gamepad steers when plugged in during play and stops when unplugged', ()
 test('a click captures the mouse for steering; Escape and losing focus release it', () =>
   playGame(async (page) => {
     await ignoreRealInput(page);
+    await climbAboveRoofs(page);
     // Real pointer lock needs a focused window, which a CI machine cannot promise.
     await page.evaluate(() => {
       let locked: Element | null = null;
@@ -58,7 +60,8 @@ test('a click captures the mouse for steering; Escape and losing focus release i
       );
     const hint = page.locator('body > div');
 
-    await expect(hint).toHaveCSS('opacity', '1');
+    // Climbing with the keyboard has already hidden the hint.
+    await expect(hint).toHaveCSS('opacity', '0');
     await moveMouse();
     expect(await strongestTurn()).toBe(0);
 
