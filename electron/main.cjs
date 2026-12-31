@@ -1,0 +1,29 @@
+const { app, BrowserWindow, net, protocol, session } = require('electron');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const dist = path.join(__dirname, '..', 'dist');
+
+// A real origin (unlike file://) allows ES modules and persistent storage.
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
+
+app.whenReady().then(() => {
+  protocol.handle('app', (request) => {
+    const file = path.join(dist, decodeURIComponent(new URL(request.url).pathname));
+    if (!file.startsWith(dist + path.sep)) return new Response('Forbidden', { status: 403 });
+    return net.fetch(pathToFileURL(file).toString());
+  });
+
+  // The game is offline: nothing may leave the computer.
+  session.defaultSession.webRequest.onBeforeRequest(
+    { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
+    (_details, callback) => callback({ cancel: true }),
+  );
+
+  const window = new BrowserWindow({ width: 1280, height: 720, autoHideMenuBar: true });
+  window.loadURL('app://game/index.html');
+});
+
+app.on('window-all-closed', () => app.quit());
