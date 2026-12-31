@@ -1,0 +1,24 @@
+# Architecture
+
+TypeScript, Three.js, Vite. Electron runs the built game as a desktop window.
+
+| Path | Responsibility | May depend on |
+| --- | --- | --- |
+| `src/sim/` | Game rules and state: flight, people, food, predators, missions, scoring | nothing outside `src/sim/` |
+| `src/render/` | Three.js scene, camera, models, effects | `src/sim/` types |
+| `src/input/` | Devices to `FlightIntent` and other intents | `src/sim/` types |
+| `src/main.ts` | Fixed-step loop that connects the parts | everything |
+| `electron/` | Desktop window; serves `dist/` through `app://` | Node, Electron |
+| `tests/e2e/` | Playwright tests of the real Electron app | the built game |
+| `tools/` | Development scripts | Node |
+
+## Rules
+
+- **Pure simulation.** `src/sim/` has no Three.js, DOM, clock or `Math.random()`. Time comes in as `dt`, randomness as a seeded source. ESLint enforces this.
+- **Fixed step.** The simulation advances in steps of 1/60 s whatever the frame rate.
+- **Units.** Metres, seconds, radians. Y is up; yaw 0 faces -Z.
+- **Data over code.** Species, missions and districts are typed data tables that the rules read.
+- **Offline.** No CDN, remote fonts, telemetry or network calls. Electron blocks network requests. Assets are bundled.
+- **Assets.** Prefer procedural geometry and sound. A downloaded asset needs a licence that allows redistribution (CC0 preferred) and an entry in `docs/assets.md`.
+- **Performance.** Target 60 fps on an integrated GPU. Use `InstancedMesh` for anything repeated, and do not allocate in the frame loop.
+- **Test access.** `window.birdSimulator` exposes game state read-only to end-to-end tests.
