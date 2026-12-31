@@ -21,4 +21,5 @@ TypeScript, Three.js, Vite. Electron runs the built game as a desktop window.
 - **Offline.** No CDN, remote fonts, telemetry or network calls. Electron blocks network requests. Assets are bundled.
 - **Assets.** Prefer procedural geometry and sound. A downloaded asset needs a licence that allows redistribution (CC0 preferred) and an entry in `docs/assets.md`.
 - **Performance.** Target 60 fps on an integrated GPU. Use `InstancedMesh` for anything repeated, and do not allocate in the frame loop.
-- **Test access.** `window.birdSimulator` exposes game state read-only to end-to-end tests.
+- **Test access.** `window.birdSimulator` exposes game state read-only to end-to-end tests: `getState()` returns a copy of the bird, `buildings` lists the boxes it collides with.
+- **Fake devices.** Tests replace browser APIs from `page.evaluate`, not game code. For a gamepad, replace `navigator.getGamepads`; the game calls it afresh on every step. For the mouse, stub `requestPointerLock`, `exitPointerLock` and `document.pointerLockElement` (`document.body` while captured), dispatch `pointerlockchange` on `document`, then `mousemove` with `movementX` and `movementY` on `window`.
