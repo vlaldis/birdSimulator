@@ -1,7 +1,7 @@
 import { createKeyboard } from './input/keyboard';
 import { createView } from './render/scene';
 import { CITY } from './sim/city';
-import { START, stepFlight, type BirdState } from './sim/flight';
+import { blendBird, START, stepFlight, type BirdState } from './sim/flight';
 
 const STEP = 1 / 60;
 const MAX_FRAME = 0.25;
@@ -16,7 +16,10 @@ declare global {
 const readIntent = createKeyboard(window);
 const draw = createView(document.body, CITY);
 
+let previous: BirdState = START;
 let bird: BirdState = START;
+/** Reused every frame: the state between the last two steps, so that motion looks even at any refresh rate. */
+const drawn: BirdState = { ...START };
 let last = performance.now();
 let pending = 0;
 
@@ -25,8 +28,11 @@ function frame(now: number) {
   const frameSeconds = Math.min(Math.max(now - last, 0) / 1000, MAX_FRAME);
   pending += frameSeconds;
   last = now;
-  for (; pending >= STEP; pending -= STEP) bird = stepFlight(bird, readIntent(), STEP);
-  draw(bird, frameSeconds);
+  for (; pending >= STEP; pending -= STEP) {
+    previous = bird;
+    bird = stepFlight(bird, readIntent(), STEP);
+  }
+  draw(blendBird(previous, bird, pending / STEP, drawn), frameSeconds);
   requestAnimationFrame(frame);
 }
 
