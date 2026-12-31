@@ -15,6 +15,11 @@ export interface ChasePose {
 
 const BEHIND = 1.3;
 const ABOVE = 0.45;
+/** The same for a walking bird. */
+const WALK_BEHIND = 0.62;
+const WALK_ABOVE = 0.16;
+/** Lowest place of the camera, so that the near plane stays above the street. */
+const MIN_HEIGHT = 0.1;
 /** How far ahead of the bird the camera looks, as a share of its distance behind the bird. */
 const LOOK_AHEAD = 0.5;
 /** Keeps a horizontal view direction when a wall pushes the camera right above the bird. */
@@ -25,6 +30,8 @@ const YAW_RESPONSE = 5;
 const HEIGHT_RESPONSE = 38;
 /** How quickly the camera returns to its usual place once nothing blocks the view, per second. */
 const RETURN_RESPONSE = 2.5;
+/** How quickly the camera changes between the distances for flying and walking, per second. */
+const DISTANCE_RESPONSE = 3;
 /**
  * How fast the camera moves around the bird, in m/s, when the clear spot jumps, for example to the other side of a
  * corner. Quick enough that the view is blocked only for a moment, slow enough to be seen as a movement.
@@ -72,6 +79,8 @@ export function createChaseCamera(buildings: readonly Building[]): (bird: BirdSt
   const hit: Hit = { t: 1, axis: 'x', face: 0 };
   let yaw = 0;
   let height = 0;
+  /** 0 = at the distance for flying, 1 = for walking. */
+  let closeness = 0;
   let started = false;
 
   // Results of the current box, see clip().
@@ -156,25 +165,30 @@ export function createChaseCamera(buildings: readonly Building[]): (bird: BirdSt
       started = true;
       yaw = bird.yaw;
       height = bird.y;
+      closeness = bird.mode === 'walking' ? 1 : 0;
     }
     yaw += (bird.yaw - yaw) * catchUp(YAW_RESPONSE, dt);
     height += (bird.y - height) * catchUp(HEIGHT_RESPONSE, dt);
+    closeness += ((bird.mode === 'walking' ? 1 : 0) - closeness) * catchUp(DISTANCE_RESPONSE, dt);
+    const behind = BEHIND + (WALK_BEHIND - BEHIND) * closeness;
     const forwardX = Math.sin(yaw);
     const forwardZ = -Math.cos(yaw);
-    const usualX = bird.x - forwardX * BEHIND;
-    const usualY = height + ABOVE;
-    const usualZ = bird.z - forwardZ * BEHIND;
+    const usualX = bird.x - forwardX * behind;
+    const usualY = height + ABOVE + (WALK_ABOVE - ABOVE) * closeness;
+    const usualZ = bird.z - forwardZ * behind;
 
     const keep = 1 - catchUp(RETURN_RESPONSE, dt);
     position.x = usualX + push.x * keep;
     position.y = usualY + push.y * keep;
     position.z = usualZ + push.z * keep;
     clearLine(bird);
+    position.y = Math.max(position.y, MIN_HEIGHT);
     push.x = position.x - usualX;
     push.y = position.y - usualY;
     push.z = position.z - usualZ;
 
     if (!first) moveSmoothly(bird, dt);
+    position.y = Math.max(position.y, MIN_HEIGHT);
     last.x = position.x;
     last.y = position.y;
     last.z = position.z;
