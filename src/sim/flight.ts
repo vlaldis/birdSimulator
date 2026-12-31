@@ -9,24 +9,41 @@ export interface FlightIntent {
   climb: number;
 }
 
+export interface PlayerIntent extends FlightIntent {
+  /** True for one step per press. */
+  takeOff: boolean;
+}
+
+export type BirdMode = 'flying' | 'falling' | 'walking' | 'takingOff';
+
 /** Metres, seconds and radians. Y is up; yaw 0 flies towards -Z. */
 export interface BirdState {
+  mode: BirdMode;
   x: number;
+  /** Of the centre of the body, in every mode. */
   y: number;
   z: number;
   /** Never wrapped to a single turn, so that it can be blended and followed smoothly. */
   yaw: number;
   /** Positive is nose up. */
   pitch: number;
-  /** Along the heading. */
+  /** Along the heading; negative when walking backwards. */
   speed: number;
   /** Positive turns right. */
   turnRate: number;
+  /** Velocity in m/s, used only while falling and otherwise 0. */
+  vx: number;
+  vy: number;
+  vz: number;
+  /** The heading to fly off in, used only while taking off and otherwise 0. */
+  launchYaw: number;
 }
 
 export const MAX_TURN_RATE = 2;
 /** The bird collides as a sphere of this size. */
 export const BIRD_RADIUS = 0.2;
+/** From the feet up to the centre of the body of a standing bird. */
+export const STAND_HEIGHT = 0.07;
 const MAX_PITCH = 0.75;
 
 const CRUISE_SPEED = 14;
@@ -55,7 +72,20 @@ const ROOF_NORMAL = 0.7;
 const HEAD_ON_ANGLE = 0.001;
 
 /** Above the street that leads into the city. */
-export const START: Readonly<BirdState> = { x: 0, y: 20, z: 60, yaw: 0, pitch: 0, speed: CRUISE_SPEED, turnRate: 0 };
+export const START: Readonly<BirdState> = {
+  mode: 'flying',
+  x: 0,
+  y: 20,
+  z: 60,
+  yaw: 0,
+  pitch: 0,
+  speed: CRUISE_SPEED,
+  turnRate: 0,
+  vx: 0,
+  vy: 0,
+  vz: 0,
+  launchYaw: 0,
+};
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
@@ -141,8 +171,9 @@ export function stepFlight(
 
 const mix = (a: number, b: number, alpha: number) => a * (1 - alpha) + b * alpha;
 
-/** Writes the state between two steps into `out`: `from` at alpha 0, `to` at alpha 1. */
+/** Writes the state between two steps into `out`: `from` at alpha 0, `to` at alpha 1. The mode is that of `to`. */
 export function blendBird(from: BirdState, to: BirdState, alpha: number, out: BirdState): BirdState {
+  out.mode = to.mode;
   out.x = mix(from.x, to.x, alpha);
   out.y = mix(from.y, to.y, alpha);
   out.z = mix(from.z, to.z, alpha);
@@ -150,5 +181,9 @@ export function blendBird(from: BirdState, to: BirdState, alpha: number, out: Bi
   out.pitch = mix(from.pitch, to.pitch, alpha);
   out.speed = mix(from.speed, to.speed, alpha);
   out.turnRate = mix(from.turnRate, to.turnRate, alpha);
+  out.vx = mix(from.vx, to.vx, alpha);
+  out.vy = mix(from.vy, to.vy, alpha);
+  out.vz = mix(from.vz, to.vz, alpha);
+  out.launchYaw = mix(from.launchYaw, to.launchYaw, alpha);
   return out;
 }

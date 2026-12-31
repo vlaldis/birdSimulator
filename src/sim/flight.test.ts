@@ -254,17 +254,26 @@ describe('stepFlight near buildings', () => {
 });
 
 describe('blendBird', () => {
-  const from: BirdState = { x: 0, y: 10, z: -4, yaw: 6, pitch: -0.5, speed: 10, turnRate: -2 };
-  const to: BirdState = { x: 2, y: 20, z: -8, yaw: 7, pitch: 0.5, speed: 20, turnRate: 2 };
+  const from: BirdState = {
+    mode: 'falling', x: 0, y: 10, z: -4, yaw: 6, pitch: -0.5, speed: 10, turnRate: -2,
+    vx: 1, vy: -6, vz: 3, launchYaw: 0,
+  };
+  const to: BirdState = {
+    mode: 'walking', x: 2, y: 20, z: -8, yaw: 7, pitch: 0.5, speed: 20, turnRate: 2,
+    vx: 3, vy: -8, vz: 1, launchYaw: 4,
+  };
 
   it('returns the ends exactly', () => {
-    expect(blendBird(from, to, 0, { ...START })).toEqual(from);
+    expect(blendBird(from, to, 0, { ...START })).toEqual({ ...from, mode: 'walking' });
     expect(blendBird(from, to, 1, { ...START })).toEqual(to);
   });
 
-  it('mixes every value halfway into the given object', () => {
+  it('mixes every number halfway into the given object and takes the later mode', () => {
     const out = { ...START };
     expect(blendBird(from, to, 0.5, out)).toBe(out);
-    expect(out).toEqual({ x: 1, y: 15, z: -6, yaw: 6.5, pitch: 0, speed: 15, turnRate: 0 });
+    expect(out).toEqual({
+      mode: 'walking', x: 1, y: 15, z: -6, yaw: 6.5, pitch: 0, speed: 15, turnRate: 0,
+      vx: 2, vy: -7, vz: 2, launchYaw: 2,
+    });
   });
 });
