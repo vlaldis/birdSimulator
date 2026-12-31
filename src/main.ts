@@ -1,5 +1,5 @@
 import { createPlayerInput } from './input/player-input';
-import { createHint } from './render/hint';
+import { createHint, type Hint } from './render/hint';
 import { createView } from './render/scene';
 import { stepBird } from './sim/bird';
 import { CITY, type Building } from './sim/city';
@@ -26,19 +26,25 @@ const drawn: BirdState = { ...START };
 let last = performance.now();
 let pending = 0;
 
-let hintVisible = true;
+let flightHintVisible = true;
 let wasSteering = false;
 let wasCaptured = false;
 
-/** Hides the hint when the player starts steering or captures the mouse; releasing the mouse brings it back. */
-function updateHint({ turn, climb }: FlightIntent) {
+/** Hides the flight hint when the player starts steering or captures the mouse; releasing the mouse brings it back. */
+function updateFlightHint({ turn, climb }: FlightIntent) {
   const steering = turn !== 0 || climb !== 0;
   const captured = input.mouseCaptured;
-  if (wasCaptured && !captured) hintVisible = true;
+  if (wasCaptured && !captured) flightHintVisible = true;
   // Only the start of steering counts, so that a key held during the release does not hide the hint at once.
-  else if (captured || (steering && !wasSteering)) hintVisible = false;
+  else if (captured || (steering && !wasSteering)) flightHintVisible = false;
   wasSteering = steering;
   wasCaptured = captured;
+}
+
+/** On the ground always the way back into the air; nothing while the player has no control. */
+function currentHint(): Hint | null {
+  if (bird.mode === 'walking') return 'ground';
+  return bird.mode === 'flying' && flightHintVisible ? 'flight' : null;
 }
 
 function frame(now: number) {
@@ -50,9 +56,9 @@ function frame(now: number) {
     previous = bird;
     const intent = input.read(STEP);
     bird = stepBird(bird, intent, STEP, CITY);
-    updateHint(intent);
+    updateFlightHint(intent);
   }
-  showHint(hintVisible);
+  showHint(currentHint());
   draw(blendBird(previous, bird, pending / STEP, drawn), frameSeconds);
   requestAnimationFrame(frame);
 }

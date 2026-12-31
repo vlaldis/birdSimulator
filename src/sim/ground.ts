@@ -32,7 +32,7 @@ const HOP_TURN_RATE = 8;
 const HOP_PITCH_RESPONSE = 6;
 
 /** The free space needed to launch: a cone that widens from the bird up to a limit. */
-const CLEAR_DISTANCE = 8;
+const CLEAR_DISTANCE = 12;
 const CLEAR_START = 0.5;
 const CLEAR_STEP = 0.25;
 const CLEAR_BASE = 0.15;

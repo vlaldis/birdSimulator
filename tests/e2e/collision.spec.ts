@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { birdState, ignoreRealInput, playGame } from './game';
+import { birdState, hint, ignoreRealInput, playGame } from './game';
 
 const BIRD_RADIUS = 0.2;
 const STAND_HEIGHT = 0.07;
 
-test('the bird hits a building, falls to the street and never gets inside', () =>
+test('the bird hits a building, falls to the street without getting inside and takes off again', () =>
   playGame(async (page) => {
     await ignoreRealInput(page);
     // A faked gamepad keeps steering at one building, also during the fall and on the ground.
@@ -45,4 +45,11 @@ test('the bird hits a building, falls to the street and never gets inside', () =
     expect(await birdState(page)).toMatchObject({ mode: 'walking', y: STAND_HEIGHT });
     expect(gaps.flying).toBeGreaterThan(BIRD_RADIUS - 1e-6);
     expect(gaps.after).toBeGreaterThan(0);
+
+    const groundHint = hint(page);
+    await expect(groundHint).toHaveCSS('opacity', '1');
+    await expect(groundHint).toContainText('take off');
+    await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })));
+    await expect.poll(async () => (await birdState(page)).mode).toBe('flying');
+    await expect(groundHint).toHaveCSS('opacity', '0');
   }));

@@ -6,18 +6,27 @@ const STYLE = `
   pointer-events: none; user-select: none; transition: opacity 0.25s;
 `;
 
-/** Lists the controls at the bottom of the screen. Starts visible; the result shows or hides it. */
-export function createHint(container: HTMLElement): (visible: boolean) => void {
-  const hint = document.createElement('div');
-  hint.style.cssText = STYLE;
-  hint.textContent = 'Click to steer with the mouse (Esc releases it) · A/D/W/S · Gamepad: left stick';
-  container.append(hint);
+const TEXTS = {
+  flight: 'Click to steer with the mouse (Esc releases it) · A/D/W/S · Gamepad: left stick',
+  ground: 'Space or gamepad A: take off · W/S walk · A/D turn · Mouse or left stick also work',
+};
 
-  let shown = true;
-  return (visible) => {
+export type Hint = keyof typeof TEXTS;
+
+/** Lists the controls at the bottom of the screen. Starts with those for flight; the result changes or hides it. */
+export function createHint(container: HTMLElement): (hint: Hint | null) => void {
+  const element = document.createElement('div');
+  element.style.cssText = STYLE;
+  element.textContent = TEXTS.flight;
+  container.append(element);
+
+  let shown: Hint | null = 'flight';
+  return (hint) => {
     // Called every frame, so touch the page only when something changes.
-    if (visible === shown) return;
-    shown = visible;
-    hint.style.opacity = visible ? '1' : '0';
+    if (hint === shown) return;
+    shown = hint;
+    // A hidden hint keeps its text while it fades out.
+    if (hint) element.textContent = TEXTS[hint];
+    element.style.opacity = hint ? '1' : '0';
   };
 }
