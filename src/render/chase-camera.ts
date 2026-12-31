@@ -99,8 +99,10 @@ export function createChaseCamera(buildings: readonly Building[]): (bird: BirdSt
 
   function findHit(from: Readonly<Point>) {
     hit.t = 1;
+    const reach = Math.hypot(position.x - from.x, position.y - from.y, position.z - from.z) + CAMERA_MARGIN;
     for (const { x, z, width, depth, height: roof } of buildings) {
       const gap = Math.max(Math.abs(from.x - x) - width / 2, Math.abs(from.z - z) - depth / 2, from.y - roof);
+      if (gap > reach) continue;
       // Between two steps the drawn bird can cut a corner; the line must still start outside the box.
       const margin = Math.min(CAMERA_MARGIN, gap - ROUNDING);
       const halfWidth = width / 2 + margin;
