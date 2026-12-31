@@ -12,7 +12,15 @@ npx install-electron
 npm start
 ```
 
-Current controls: `A`/`D` turn, `W`/`S` climb and descend.
+### Controls
+
+| Device | Steering |
+| --- | --- |
+| Keyboard | `A`/`D` turn, `W`/`S` climb and descend |
+| Mouse | Click in the game to capture the pointer, then move right or left to turn and up or down to climb and descend. `Esc` releases the pointer |
+| Gamepad | Left stick; up climbs |
+
+All devices work at the same time. Let go and the bird levels out by itself. Diving gains speed and climbing loses it.
 
 ## Develop
 
