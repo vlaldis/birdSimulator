@@ -42,6 +42,7 @@ export function createBird(species: BirdSpecies): BirdModel {
 
   const armGeometry = innerWingGeometry(species, palette);
   const handGeometry = outerWingGeometry(species, palette);
+  const shoulderGeometry = scapularGeometry(species, palette);
   const wings = [1, -1].map((side) => {
     // The left wing is the right one in a mirrored frame, so both take the same angles.
     const shoulder = new THREE.Group();
@@ -49,11 +50,12 @@ export function createBird(species: BirdSpecies): BirdModel {
     shoulder.scale.x = side;
     body.add(shoulder);
     const arm = joint(shoulder, armGeometry, 0, 0, 0);
+    const scapulars = joint(shoulder, shoulderGeometry, 0, 0, 0);
     const hand = joint(arm, handGeometry, innerWing, 0, -0.16 * wingChord);
     // Sweep within the wing plane first, then flap.
     arm.rotation.order = 'ZYX';
     hand.rotation.order = 'ZYX';
-    return { arm, hand };
+    return { arm, hand, scapulars };
   });
 
   const applyPose = (pose: BirdPose) => {
@@ -62,9 +64,11 @@ export function createBird(species: BirdSpecies): BirdModel {
     head.rotation.set(0, -pose.headYaw, -pose.headRoll);
     tail.rotation.set(-pose.tailPitch, pose.tailYaw, 0);
     tail.scale.x = pose.tailSpread;
-    for (const { arm, hand } of wings) {
+    for (const { arm, hand, scapulars } of wings) {
       arm.rotation.set(0, -0.25 * pose.wingSweep, pose.innerWing);
       hand.rotation.set(0, -0.75 * pose.wingSweep, pose.outerWing);
+      // Half-way between the body and the wing.
+      scapulars.rotation.z = pose.innerWing / 2;
     }
   };
 
@@ -111,8 +115,40 @@ function bodyGeometry({ proportions }: BirdSpecies, palette: Palette): THREE.Buf
   builder.loft(rings, (ring, segment) => {
     const height = facetHeight(segment, SEGMENTS);
     const under = mix(palette.belly, palette.breast, [0.85, 0.7, 0.3, 0, 0, 0][ring]!);
-    return mix(palette.body, under, THREE.MathUtils.smoothstep(-height, -0.3, 0.6));
+    // Darker over the shoulders, yellower on the rump, with a light scale pattern.
+    const scale = (ring + segment) % 2 ? 0.07 : 0;
+    const back = ring < 4 ? mantle(palette, [0.06, 0.2, 0.22, 0.05][ring]! + scale) : mix(palette.body, palette.belly, (ring === 4 ? 0.1 : 0.24) + scale);
+    return mix(back, under, THREE.MathUtils.smoothstep(-height, -0.3, 0.6));
   });
+  return builder.build();
+}
+
+/** Shade of the upper back. */
+const mantle = ({ body, hood }: Palette, depth: number) => mix(body, hood, depth);
+
+/** Shoulder feathers that hide where the wing enters the body. The origin is the shoulder. */
+function scapularGeometry({ proportions }: BirdSpecies, palette: Palette): THREE.BufferGeometry {
+  const { bodyWidth, wingChord: chord } = proportions;
+  const builder = new FacetBuilder();
+  // The front row lies on top of the back row.
+  for (const [count, from, length, lift] of [
+    [3, -0.02, 0.62, 0],
+    [3, -0.24, 0.5, 0.02],
+  ] as const) {
+    for (let i = 0; i < count; i++) {
+      const s = i / (count - 1);
+      addFeather(builder, {
+        root: [lerp(-0.08, 0.3, s) * bodyWidth, (lerp(0.17, 0.13, s) + lift) * bodyWidth, from * chord],
+        angle: lerp(-0.12, 0.1, s),
+        length: lerp(length, length * 0.8, s) * chord,
+        width: 0.26 * bodyWidth,
+        tilt: -0.12,
+        droop: 0.2,
+        outline: [[0, 0.6], [0.55, 1]],
+        top: (_, edge) => mix(mantle(palette, 0.2), palette.coverts, 0.15 + 0.6 * s + 0.1 * edge),
+      });
+    }
+  }
   return builder.build();
 }
 
@@ -124,18 +160,18 @@ function legsGeometry({ proportions }: BirdSpecies, palette: Palette): THREE.Buf
     const start = 0.08 * bodyLength;
     const x = side * 0.25 * bodyWidth;
     const y = -0.33 * bodyWidth;
-    const ring = ([along, radius, rise]: readonly [number, number, number]) => {
+    const ring = (segments: number) => ([along, radius, rise]: readonly [number, number, number]) => {
       const center = y + rise * bodyWidth;
       const z = start + along * legLength;
       const r = radius * bodyWidth;
-      return sectionRing({ top: [center + r, z], bottom: [center - r, z], halfWidth: r }, 6, x);
+      return sectionRing({ top: [center + r, z], bottom: [center - r, z], halfWidth: r }, segments, x);
     };
     builder.loft(
-      ([[0, 0.08, 0.06], [0.55, 0.17, 0], [1.3, 0.06, 0.07]] as const).map(ring),
+      ([[0, 0.08, 0.06], [0.55, 0.17, 0], [1.3, 0.06, 0.07]] as const).map(ring(6)),
       () => palette.thighs,
     );
     builder.loft(
-      ([[1.1, 0.045, 0.03], [1.5, 0.06, 0.04], [1.95, 0.015, 0.1]] as const).map(ring),
+      ([[1.1, 0.045, 0.03], [1.5, 0.06, 0.04], [1.95, 0.015, 0.1]] as const).map(ring(4)),
       () => palette.feet,
     );
   }
@@ -287,11 +323,14 @@ function innerWingGeometry({ proportions }: BirdSpecies, palette: Palette): THRE
       wingSection(0.5 * innerWing, -0.36 * chord, 0.6 * chord, 0.15 * chord),
       wingSection(1.03 * innerWing, -0.4 * chord, 0.52 * chord, 0.11 * chord),
     ],
-    (_, segment) => (segment === 5 ? mix(coverts, belly, 0.15) : segment < 2 ? coverts : lining),
+    (part, segment) => {
+      if (segment >= 2 && segment < 5) return lining;
+      return part === 0 ? mix(mantle(palette, 0.1), coverts, 0.4) : mix(coverts, belly, segment === 5 ? 0.15 : 0);
+    },
   );
   const light = mix(flightFeathers, palette.tailTip, 0.22);
   const dark = mix(flightFeathers, underwing, 0.45);
-  const secondaries = 7;
+  const secondaries = 6;
   for (let i = 0; i < secondaries; i++) {
     const s = i / (secondaries - 1);
     addFeather(builder, {
@@ -308,7 +347,7 @@ function innerWingGeometry({ proportions }: BirdSpecies, palette: Palette): THRE
   // Two scalloped rows of coverts.
   for (const [count, from, length, height, color] of [
     [6, 0.02, 0.36, 0.05, mix(coverts, body, 0.7)],
-    [5, -0.12, 0.3, 0.085, mix(coverts, belly, 0.25)],
+    [4, -0.12, 0.3, 0.085, mix(coverts, belly, 0.25)],
   ] as const) {
     for (let i = 0; i < count; i++) {
       const s = i / (count - 1);
@@ -320,7 +359,7 @@ function innerWingGeometry({ proportions }: BirdSpecies, palette: Palette): THRE
         tilt: 0.05,
         droop: 0.12,
         outline: [[0, 0.9], [0.65, 1]],
-        top: () => color,
+        top: () => mix(mantle(palette, 0.1), color, Math.min(1, 0.3 + s * 1.4)),
       });
     }
   }
