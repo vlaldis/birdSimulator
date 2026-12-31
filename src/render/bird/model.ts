@@ -1,17 +1,35 @@
 import * as THREE from 'three';
-import { addFeather, FacetBuilder, facetHeight, sectionRing, type Point, type Section } from './geometry';
-import { advanceFlap, createPose, poseBird, type BirdMotion, type BirdPose } from './pose';
+import { STAND_HEIGHT } from '../../sim/flight';
+import { addFeather, FacetBuilder, facetHeight, levelRing, sectionRing, type Point, type Section } from './geometry';
+import {
+  advanceClock,
+  blendPose,
+  createClock,
+  createPose,
+  FOOT_SPREAD,
+  poseBird,
+  type BirdMotion,
+  type BirdPose,
+} from './pose';
 import type { BirdSpecies } from './species';
 
 export interface BirdModel {
   /** Faces -Z, origin at the body centre. The caller sets position and yaw only. */
   object: THREE.Group;
   applyPose(pose: BirdPose): void;
-  /** Advances the flapping and poses the bird. */
+  /** Advances the animation and poses the bird. */
   update(motion: BirdMotion, dt: number): void;
 }
 
 const SEGMENTS = 12;
+/** How long the bird takes to change its pose with the mode, in seconds. */
+const BLEND_TIME = 0.25;
+/** Where a standing foot is behind the centre of the body, in metres. */
+const STANDING_FOOT_Z = 0.004;
+const DOWN = new THREE.Vector3(0, -1, 0);
+const LEVEL = new THREE.Quaternion();
+/** Toes of a tucked foot point backwards. */
+const TUCKED_TOES = new THREE.Quaternion().setFromEuler(new THREE.Euler(-2.95, 0, 0));
 
 const lerp = THREE.MathUtils.lerp;
 const mix = (a: THREE.Color, b: THREE.Color, amount: number) => a.clone().lerp(b, amount);
@@ -22,7 +40,7 @@ export function createBird(species: BirdSpecies): BirdModel {
   const palette = Object.fromEntries(
     Object.entries(species.colors).map(([name, hex]) => [name, new THREE.Color(hex)]),
   ) as Palette;
-  const { bodyLength, bodyWidth, wingChord, innerWing } = species.proportions;
+  const { bodyLength, bodyWidth, wingChord, innerWing, legLength } = species.proportions;
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   const joint = (parent: THREE.Object3D, geometry: THREE.BufferGeometry, x: number, y: number, z: number) => {
     const mesh = new THREE.Mesh(geometry, material);
@@ -36,8 +54,8 @@ export function createBird(species: BirdSpecies): BirdModel {
   body.rotation.order = 'YXZ';
   object.add(body);
   joint(body, bodyGeometry(species, palette), 0, 0, 0);
-  joint(body, legsGeometry(species, palette), 0, 0, 0);
-  const head = joint(body, headGeometry(species, palette), 0, 0.09 * bodyWidth, -0.43 * bodyLength);
+  const headZ = -0.43 * bodyLength;
+  const head = joint(body, headGeometry(species, palette), 0, 0.09 * bodyWidth, headZ);
   const tail = joint(body, tailGeometry(species, palette), 0, 0.08 * bodyWidth, 0.42 * bodyLength);
 
   const armGeometry = innerWingGeometry(species, palette);
@@ -55,21 +73,70 @@ export function createBird(species: BirdSpecies): BirdModel {
     // Sweep within the wing plane first, then flap.
     arm.rotation.order = 'ZYX';
     hand.rotation.order = 'ZYX';
-    return { arm, hand, scapulars };
+    return { side, shoulder, arm, hand, scapulars };
   });
 
+  // Legs belong to the upright frame, not to the body, so that a standing foot stays put while the body rocks above it.
+  const legGeometry = createLegGeometry(species, palette);
+  const footGeometry = createFootGeometry(species, palette);
+  const legs = [1, -1].map((side) => ({
+    side,
+    leg: joint(object, legGeometry, 0, 0, 0),
+    foot: joint(object, footGeometry, 0, 0, 0),
+    hip: new THREE.Vector3(side * 0.31 * bodyWidth, -0.24 * bodyWidth, 0.06 * bodyLength),
+    tucked: new THREE.Vector3(side * 0.2 * bodyWidth, -0.27 * bodyWidth, 0.06 * bodyLength + 1.6 * legLength),
+  }));
+  const hip = new THREE.Vector3();
+  const reach = new THREE.Vector3();
+  const toBodyFrame = (point: THREE.Vector3) =>
+    point.multiplyScalar(body.scale.x).applyQuaternion(body.quaternion).add(body.position);
+
+  const applyLegs = (pose: BirdPose) => {
+    const size = body.scale.x;
+    for (const { side, leg, foot, hip: hipInBody, tucked } of legs) {
+      toBodyFrame(hip.copy(hipInBody));
+      const forward = side > 0 ? pose.rightFootForward : pose.leftFootForward;
+      const up = side > 0 ? pose.rightFootUp : pose.leftFootUp;
+      const { x, y, z } = toBodyFrame(foot.position.copy(tucked));
+      foot.position.set(
+        lerp(x, side * FOOT_SPREAD, pose.legExtend),
+        lerp(y, up - STAND_HEIGHT, pose.legExtend),
+        lerp(z, STANDING_FOOT_Z - forward, pose.legExtend),
+      );
+      foot.quaternion.copy(body.quaternion).multiply(TUCKED_TOES).slerp(LEVEL, pose.legExtend);
+      // Tucked toes are closed.
+      foot.scale.set(size * lerp(0.35, 1, pose.legExtend), size, size);
+
+      reach.subVectors(foot.position, hip);
+      const length = reach.length();
+      leg.position.copy(hip);
+      leg.quaternion.setFromUnitVectors(DOWN, reach.divideScalar(length));
+      leg.scale.set(size, length, size);
+    }
+  };
+
   const applyPose = (pose: BirdPose) => {
+    body.position.y = pose.bodyLift;
     body.rotation.x = pose.pitch;
     body.rotation.z = -pose.bank;
-    head.rotation.set(0, -pose.headYaw, -pose.headRoll);
+    head.rotation.set(pose.headPitch, -pose.headYaw, -pose.headRoll);
+    head.position.z = headZ - pose.headForward / body.scale.x;
     tail.rotation.set(-pose.tailPitch, pose.tailYaw, 0);
     tail.scale.x = pose.tailSpread;
-    for (const { arm, hand, scapulars } of wings) {
-      arm.rotation.set(0, -0.25 * pose.wingSweep, pose.innerWing);
-      hand.rotation.set(0, -0.75 * pose.wingSweep, pose.outerWing);
+    const fold = pose.wingFold;
+    for (const { side, shoulder, arm, hand, scapulars } of wings) {
+      // A folded wing lies on the flank, a little outside the shoulder, with its feathers stacked.
+      shoulder.position.x = side * lerp(0.27, 0.34, fold) * bodyWidth;
+      shoulder.position.y = lerp(0.24, 0.27, fold) * bodyWidth;
+      arm.rotation.set(0, lerp(-0.25 * pose.wingSweep, -1.62, fold), pose.innerWing);
+      arm.scale.set(lerp(1, 0.85, fold), 1, lerp(1, 0.62, fold));
+      hand.rotation.set(0, lerp(-0.75 * pose.wingSweep, -0.1, fold), pose.outerWing);
       // Half-way between the body and the wing.
       scapulars.rotation.z = pose.innerWing / 2;
+      scapulars.position.y = -0.08 * fold * bodyWidth;
+      scapulars.scale.x = lerp(1, 0.5, fold);
     }
+    applyLegs(pose);
   };
 
   const pose = createPose();
@@ -77,14 +144,33 @@ export function createBird(species: BirdSpecies): BirdModel {
   // Parts overlap, so their lengths do not add up exactly to the length of the bird.
   const box = new THREE.Box3().setFromObject(object);
   body.scale.setScalar(species.length / (box.max.z - box.min.z));
+  applyPose(pose);
 
-  let phase = 0;
+  const clock = createClock();
+  const goal = createPose();
+  /** The pose at the last change of mode. */
+  const start = createPose();
+  let mode: BirdMotion['mode'] | undefined;
+  let blending = BLEND_TIME;
   return {
     object,
     applyPose,
     update(motion, dt) {
-      phase = advanceFlap(phase, motion, dt);
-      applyPose(poseBird(phase, motion, pose));
+      if (motion.mode !== mode) {
+        // The first pose has nothing to blend from.
+        blending = mode ? 0 : BLEND_TIME;
+        mode = motion.mode;
+        clock.time = 0;
+        // A take-off begins with a full downstroke.
+        if (mode === 'takingOff') clock.flap = 0;
+        blendPose(pose, pose, 0, start);
+        // The ground stops the feet at once, only the rest of the body follows softly.
+        if (mode === 'walking') start.rightFootUp = start.leftFootUp = 0;
+      }
+      blending += dt;
+      advanceClock(clock, motion, dt);
+      poseBird(clock, motion, goal);
+      applyPose(blendPose(start, goal, THREE.MathUtils.smoothstep(blending, 0, BLEND_TIME), pose));
     },
   };
 }
@@ -152,28 +238,33 @@ function scapularGeometry({ proportions }: BirdSpecies, palette: Palette): THREE
   return builder.build();
 }
 
-/** Tucked legs: bright thighs beside the vent and closed feet under the tail. */
-function legsGeometry({ proportions }: BirdSpecies, palette: Palette): THREE.BufferGeometry {
-  const { bodyLength, bodyWidth, legLength } = proportions;
+/** A leg of length 1 that hangs down from the hip: a bright feathered thigh and a thin shank. */
+function createLegGeometry({ proportions }: BirdSpecies, palette: Palette): THREE.BufferGeometry {
+  const radius = 0.17 * proportions.bodyWidth;
   const builder = new FacetBuilder();
-  for (const side of [1, -1]) {
-    const start = 0.08 * bodyLength;
-    const x = side * 0.25 * bodyWidth;
-    const y = -0.33 * bodyWidth;
-    const ring = (segments: number) => ([along, radius, rise]: readonly [number, number, number]) => {
-      const center = y + rise * bodyWidth;
-      const z = start + along * legLength;
-      const r = radius * bodyWidth;
-      return sectionRing({ top: [center + r, z], bottom: [center - r, z], halfWidth: r }, segments, x);
-    };
-    builder.loft(
-      ([[0, 0.08, 0.06], [0.55, 0.17, 0], [1.3, 0.06, 0.07]] as const).map(ring(6)),
-      () => palette.thighs,
-    );
-    builder.loft(
-      ([[1.1, 0.045, 0.03], [1.5, 0.06, 0.04], [1.95, 0.015, 0.1]] as const).map(ring(4)),
-      () => palette.feet,
-    );
+  const ring = (segments: number) => ([y, size, back]: readonly [number, number, number]) =>
+    levelRing(-y, size * radius, back * radius, segments);
+  // From the bottom up, because rings are ordered along +Y.
+  builder.loft(([[0.72, 0.35, 0], [0.4, 0.95, 0.1], [-0.05, 0.7, 0]] as const).map(ring(6)), () => palette.thighs);
+  builder.loft(([[0.95, 0.17, 0], [0.66, 0.2, 0]] as const).map(ring(4)), () => palette.feet);
+  return builder.build();
+}
+
+/** Two toes forward and two back, as parrots have. The origin is the middle of the sole. */
+function createFootGeometry({ proportions }: BirdSpecies, palette: Palette): THREE.BufferGeometry {
+  const { bodyWidth } = proportions;
+  const builder = new FacetBuilder();
+  for (const [angle, length] of [[0.35, 0.3], [-0.35, 0.3], [2.6, 0.2], [-2.6, 0.2]] as const) {
+    const at = (along: number, side: number, y: number): Point => [
+      (Math.sin(angle) * along + Math.cos(angle) * side) * bodyWidth,
+      y * bodyWidth,
+      (-Math.cos(angle) * along + Math.sin(angle) * side) * bodyWidth,
+    ];
+    const tip = at(length, 0, 0);
+    const top = at(-0.02, 0, 0.09);
+    builder.triangle(top, tip, at(0, -0.05, 0), palette.feet);
+    builder.triangle(top, at(0, 0.05, 0), tip, palette.feet);
+    builder.triangle(at(0, -0.05, 0), tip, at(0, 0.05, 0), palette.feet);
   }
   return builder.build();
 }

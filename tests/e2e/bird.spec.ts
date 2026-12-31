@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { BirdState } from '../../src/sim/flight';
+import type { BirdMode } from '../../src/sim/flight';
 import { ignoreRealInput, playGame } from './game';
 
 /**
@@ -28,9 +28,16 @@ async function photographBird(page: Page, name: string) {
   expect(share.navy, `navy flight feathers in ${name}.png`).toBeGreaterThan(0.005);
 }
 
+const press = (page: Page, code: string) =>
+  page.evaluate((code) => window.dispatchEvent(new KeyboardEvent('keydown', { code })), code);
+const release = (page: Page, code: string) =>
+  page.evaluate((code) => window.dispatchEvent(new KeyboardEvent('keyup', { code })), code);
+const waitForMode = (page: Page, mode: BirdMode) =>
+  page.waitForFunction((mode) => window.birdSimulator.getState().mode === mode, mode);
+
 /** Holds a key until the bird flies as expected, then takes a picture. */
-async function fly(page: Page, name: string, code: string, value: keyof BirdState, atLeast: number) {
-  await page.evaluate((code) => window.dispatchEvent(new KeyboardEvent('keydown', { code })), code);
+async function fly(page: Page, name: string, code: string, value: 'y' | 'pitch' | 'turnRate', atLeast: number) {
+  await press(page, code);
   await page.waitForFunction(
     ([value, atLeast]) => window.birdSimulator.getState()[value] * Math.sign(atLeast) >= Math.abs(atLeast),
     [value, atLeast] as const,
@@ -38,7 +45,7 @@ async function fly(page: Page, name: string, code: string, value: keyof BirdStat
   // A dive shows the dark underside instead of these colours.
   if (name === 'dive') await page.screenshot({ path: test.info().outputPath('dive.png') });
   else await photographBird(page, name);
-  await page.evaluate((code) => window.dispatchEvent(new KeyboardEvent('keyup', { code })), code);
+  await release(page, code);
 }
 
 test('the bird can be seen climbing, turning both ways and diving', () =>
@@ -50,4 +57,33 @@ test('the bird can be seen climbing, turning both ways and diving', () =>
     await fly(page, 'right-turn', 'KeyD', 'turnRate', 1.8);
     await fly(page, 'left-turn', 'KeyA', 'turnRate', -1.8);
     await fly(page, 'dive', 'KeyS', 'pitch', -0.6);
+  }));
+
+test('the bird can be seen falling, standing, walking and taking off', () =>
+  playGame(async (page) => {
+    await ignoreRealInput(page);
+    const picture = (name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
+
+    // A slight turn, and the bird flies straight into a house beside the street.
+    await press(page, 'KeyD');
+    await page.waitForFunction(() => window.birdSimulator.getState().yaw > 0.4);
+    await release(page, 'KeyD');
+    await waitForMode(page, 'falling');
+    await page.waitForTimeout(500);
+    await picture('fall');
+    await waitForMode(page, 'walking');
+    // Until the bird has come to its senses.
+    await page.waitForTimeout(2200);
+    await photographBird(page, 'standing');
+    await fly(page, 'turning-on-the-spot', 'KeyA', 'turnRate', -2.3);
+    await press(page, 'KeyW');
+    await page.waitForTimeout(700);
+    await photographBird(page, 'walking');
+    await release(page, 'KeyW');
+    await press(page, 'Space');
+    await waitForMode(page, 'takingOff');
+    await page.waitForTimeout(300);
+    await photographBird(page, 'take-off');
+    await waitForMode(page, 'flying');
+    await photographBird(page, 'flying-again');
   }));
