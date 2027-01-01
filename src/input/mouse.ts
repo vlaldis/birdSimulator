@@ -56,7 +56,7 @@ export function createMouse(target: Window, surface: HTMLElement): Mouse {
   };
   const release = () => {
     stop();
-    document.exitPointerLock();
+    document.exitPointerLock?.();
   };
 
   surface.addEventListener('mousedown', (event) => {
