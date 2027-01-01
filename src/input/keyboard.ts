@@ -4,11 +4,30 @@ const TAKE_OFF = 'Space';
 const DROP = 'KeyE';
 const ATTACK = 'KeyF';
 
+/** Everything the game listens to, including the keys of the beak attack (#33). */
+const GAME_KEYS: ReadonlySet<string> = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', TAKE_OFF, DROP]);
+
+const TEXT_FIELDS = 'input, textarea, select, [contenteditable]';
+
+/** Typing belongs to a text field, and Space presses a focused button. */
+function belongsToPage({ target, code }: KeyboardEvent): boolean {
+  // The window itself has no `closest`.
+  const element = target as Partial<Element> | null;
+  return !!element?.closest?.(code === TAKE_OFF ? `${TEXT_FIELDS}, button` : TEXT_FIELDS);
+}
+
 export function createKeyboard(target: Window): () => PlayerIntent {
   const held = new Set<string>();
   /** Keys pressed since the last read, so that a tap between two steps still counts. */
   const pressed = new Set<string>();
   target.addEventListener('keydown', (event) => {
+    // macOS does not report the release of other keys while Cmd is held, so they would get stuck.
+    if (event.metaKey) held.clear();
+    // With these keys it is a shortcut of the browser or the system.
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    if (!GAME_KEYS.has(event.code) || belongsToPage(event)) return;
+    // No scrolling, and no search that starts while typing.
+    event.preventDefault();
     held.add(event.code);
     if (!event.repeat) pressed.add(event.code);
   });

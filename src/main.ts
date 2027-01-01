@@ -1,7 +1,10 @@
+import { onMissingDevice } from './input/devices';
 import { createPlayerInput } from './input/player-input';
 import type { ChasePose } from './render/chase-camera';
+import { findGraphicsSupport } from './render/graphics-support';
 import { createHint, type Hint } from './render/hint';
 import { createHud } from './render/hud';
+import { createNotes, showMessage } from './render/notice';
 import { createView, type Picture } from './render/scene';
 import type { Building } from './sim/city';
 import { CITY_DESIGN, SOLIDS } from './sim/city-design';
@@ -34,6 +37,16 @@ declare global {
 // Building the city blocks the page for a moment, so let it show its title first.
 await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 
+const graphics = findGraphicsSupport(() => document.createElement('canvas'));
+if (graphics === 'none') {
+  showMessage(
+    document.body,
+    'This browser cannot draw 3D graphics. Turn on hardware acceleration in its settings, or try another browser.',
+  );
+  // There is nothing to play, so the game never starts.
+  await new Promise<never>(() => {});
+}
+
 const input = createPlayerInput(window, document.body);
 const draw = createView(document.body, CITY_DESIGN, SOLIDS);
 const hintBox = document.createElement('div');
@@ -45,6 +58,36 @@ new ResizeObserver(([entry]) => {
   hintHeight = window.innerHeight - entry!.target.getBoundingClientRect().top;
 }).observe(hintBox.firstElementChild!);
 const showScore = createHud(document.body);
+
+// The desktop window has no browser settings to change, and only runs on computers.
+if (location.protocol !== 'app:') {
+  const addNote = createNotes(document.body);
+  onMissingDevice(window, () => addNote('Bird Simulator needs a keyboard or a gamepad', 'Continue anyway'));
+  if (graphics === 'software') {
+    addNote(
+      'The game will run slowly, because this browser draws it without the graphics card. Turning on hardware acceleration in its settings may help.',
+      'Close',
+    );
+  }
+}
+
+/** Set while the browser cannot draw; the game stands still. Takes the message away. */
+let hideLostMessage: (() => void) | null = null;
+const canvas = document.querySelector('canvas')!;
+canvas.addEventListener('webglcontextlost', () => {
+  // The player needs the pointer for the button.
+  document.exitPointerLock?.();
+  hideLostMessage ??= showMessage(
+    document.body,
+    'The connection to the graphics card was lost. Press the button, Space or gamepad A to start again.',
+    { label: 'Reload', press: () => location.reload() },
+  );
+});
+// Some browsers recover by themselves after a moment.
+canvas.addEventListener('webglcontextrestored', () => {
+  hideLostMessage?.();
+  hideLostMessage = null;
+});
 
 /** Covers the page until the first picture is drawn, then fades out by itself. */
 let title = document.querySelector('#title');
@@ -100,7 +143,18 @@ function currentHint(): Hint | null {
   return !hasLanded && landHintLeft > 0 ? 'land' : null;
 }
 
+// Browsers draw nothing in a hidden tab. No time passes in the first frame after it either.
+document.addEventListener('visibilitychange', () => {
+  last = Infinity;
+});
+
 function frame(now: number) {
+  if (hideLostMessage) {
+    if (input.read(STEP).takeOff) location.reload();
+    last = Infinity;
+    requestAnimationFrame(frame);
+    return;
+  }
   // Not in the first frame: drawing it takes so long that the fade would be over before anybody sees it.
   if (camera) {
     title?.classList.add('leaving');

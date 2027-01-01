@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "vite build && playwright test"
+    "test:e2e": "vite build && playwright test",
+    "test:web": "vite build && playwright test --config playwright.web.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
