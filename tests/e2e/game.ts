@@ -55,17 +55,32 @@ function requireWebGL(page: Page): Promise<void> {
 const KEYBOARD_EVENTS = ['keydown', 'keyup', 'blur'];
 const MOUSE_EVENTS = ['mousemove', 'mousedown', 'mouseup', 'click', 'contextmenu'];
 
-/** For tests that fake a device: whoever uses the computer meanwhile cannot steer the bird. */
+/** For tests that fake a device: whoever uses the computer meanwhile cannot steer the bird or drop anything. */
 export function ignoreRealInput(page: Page, { exceptMouse = false } = {}): Promise<void> {
   return page.evaluate(
     (types) => {
       for (const type of types) {
         window.addEventListener(type, (event) => event.isTrusted && event.stopImmediatePropagation(), { capture: true });
       }
+      navigator.getGamepads = () => [];
     },
     exceptMouse ? KEYBOARD_EVENTS : [...KEYBOARD_EVENTS, ...MOUSE_EVENTS],
   );
 }
+
+/** Real pointer lock needs a focused window, which a CI machine cannot promise. */
+export const fakePointerLock = (page: Page) =>
+  page.evaluate(() => {
+    let locked: Element | null = null;
+    const lock = (element: Element | null) => {
+      if (locked === element) return;
+      locked = element;
+      document.dispatchEvent(new Event('pointerlockchange'));
+    };
+    Object.defineProperty(document, 'pointerLockElement', { get: () => locked });
+    document.exitPointerLock = () => lock(null);
+    document.body.requestPointerLock = () => Promise.resolve(lock(document.body));
+  });
 
 export const birdState = (page: Page) => page.evaluate(() => window.birdSimulator.getState());
 

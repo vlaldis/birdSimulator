@@ -1,22 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { birdState, climbAboveRoofs, hint, ignoreRealInput, playGame } from './game';
+import { birdState, climbAboveRoofs, fakePointerLock, hint, ignoreRealInput, playGame } from './game';
 
 const turnRate = async (page: Page) => (await birdState(page)).turnRate;
 const pitch = async (page: Page) => (await birdState(page)).pitch;
-
-/** Real pointer lock needs a focused window, which a CI machine cannot promise. */
-const fakePointerLock = (page: Page) =>
-  page.evaluate(() => {
-    let locked: Element | null = null;
-    const lock = (element: Element | null) => {
-      if (locked === element) return;
-      locked = element;
-      document.dispatchEvent(new Event('pointerlockchange'));
-    };
-    Object.defineProperty(document, 'pointerLockElement', { get: () => locked });
-    document.exitPointerLock = () => lock(null);
-    document.body.requestPointerLock = () => Promise.resolve(lock(document.body));
-  });
 
 /** Where the camera is around the bird: 1 straight ahead of it, -1 straight behind. */
 const waitForView = (page: Page, side: 'front' | 'behind') =>
