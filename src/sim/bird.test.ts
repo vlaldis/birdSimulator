@@ -56,11 +56,35 @@ describe('falling', () => {
     return { seconds: (landed - hit) * STEP, states, landed: states[landed]! };
   };
 
-  it('takes about 1.3 s from 8 m and 3 s from 30 m', () => {
-    expect(hitAt(8).seconds).toBeGreaterThan(1.1);
-    expect(hitAt(8).seconds).toBeLessThan(1.5);
-    expect(hitAt(29.9).seconds).toBeGreaterThan(2.7);
-    expect(hitAt(29.9).seconds).toBeLessThan(3.4);
+  it.each([
+    [8, 0.8],
+    [20, 1.35],
+    [29.9, 1.8],
+  ])('from %f m takes about %f s', (height, seconds) => {
+    expect(Math.abs(hitAt(height).seconds - seconds)).toBeLessThan(0.05);
+  });
+
+  const landingTimes = (states: readonly BirdState[]) => {
+    const start = states.findIndex((bird) => bird.mode === 'falling');
+    const end = states.findIndex((bird, i) => i > start && bird.mode === 'walking');
+    return states.slice(start, end).map((bird, i) => ({ told: bird.landsIn, real: (end - start - i) * STEP }));
+  };
+
+  it('knows from the hit on when it lands, also past a ledge', () => {
+    // The bird bounces off the wall, over the edge of the ledge and down to the street.
+    const ledge: Building = { x: 0, z: -9.95, width: 40, depth: 0.6, height: 12 };
+    const runs = [
+      play({ ...START, x: 0, y: 20, z: -8 }, [wall], 4),
+      play({ ...START, x: 0, y: 20, z: -8 }, [wall, ledge], 4),
+      play(onRoof(10, { z: 4, yaw: Math.PI }), [house], 5, FORWARD),
+      play(onRoof(11.5, { z: -2, yaw: Math.PI }), [house, chimney], 2, FORWARD),
+    ];
+    for (const states of runs) {
+      const times = landingTimes(states);
+      expect(times.length).toBeGreaterThan(10);
+      for (const { told, real } of times) expect(told).toBeCloseTo(real, 9);
+      expect(states.at(-1)!.landsIn).toBe(0);
+    }
   });
 
   it('ends standing on the street, a little away from the wall and facing the same way', () => {
@@ -87,12 +111,17 @@ describe('falling', () => {
 
   it('does not pass through a roof or into another building at full speed', () => {
     const opposite: Building = { ...wall, z: -4, depth: 10 };
-    const falling: BirdState = { ...START, mode: 'falling', speed: 0, x: 0, y: 12, z: 1.25, vx: 0, vy: -12, vz: -5 };
+    const falling: BirdState = { ...START, mode: 'falling', speed: 0, x: 0, y: 12, z: 1.25, vx: 0, vy: -22, vz: -5 };
     for (const bird of play(falling, [opposite], 3)) {
       expect(gapTo(opposite, bird)).toBeGreaterThanOrEqual(BIRD_RADIUS - 1e-9);
     }
     const ontoRoof = { ...falling, z: 0, vz: 0 };
-    expect(play(ontoRoof, [{ ...house, height: 9.95 }], 1).at(-1)!.y).toBeCloseTo(9.95 + STAND_HEIGHT);
+    // Roofs at every height, so that some lie anywhere within the 0.37 m of a step.
+    for (let height = 9; height < 10; height += 0.01) {
+      expect(play(ontoRoof, [{ ...house, height }], 1).at(-1)!.y).toBeCloseTo(height + STAND_HEIGHT);
+      const onChimney = play({ ...ontoRoof, z: -2 }, [{ ...house, height: 5 }, { ...chimney, height }], 1).at(-1)!;
+      expect(onChimney.y).toBeCloseTo(height + STAND_HEIGHT);
+    }
   });
 
   it('reaches the street beside a wall whose edge it touched', () => {

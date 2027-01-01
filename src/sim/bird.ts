@@ -1,9 +1,8 @@
 import type { Building } from './city';
 import { stepFlight, type BirdState, type PlayerIntent } from './flight';
-import { stepFall, stepTakeOff, stepWalk } from './ground';
+import { fallDuration, stepFall, stepTakeOff, stepWalk } from './ground';
 
-/** Advances the bird by one step, whatever it is doing. */
-export function stepBird(
+function stepMode(
   bird: BirdState,
   intent: PlayerIntent,
   dt: number,
@@ -19,4 +18,16 @@ export function stepBird(
     case 'takingOff':
       return stepTakeOff(bird, dt, buildings);
   }
+}
+
+/** Advances the bird by one step, whatever it is doing. */
+export function stepBird(
+  bird: BirdState,
+  intent: PlayerIntent,
+  dt: number,
+  buildings: readonly Building[],
+): BirdState {
+  const next = stepMode(bird, intent, dt, buildings);
+  if (next.mode !== 'falling' || bird.mode === 'falling') return next;
+  return { ...next, landsIn: fallDuration(next, dt, buildings) };
 }
