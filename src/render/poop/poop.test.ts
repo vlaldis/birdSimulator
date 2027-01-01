@@ -5,7 +5,7 @@ import { DIRTY_TIME, SPLAT_LIFETIME } from '../../sim/poop';
 import { createScore } from '../../sim/score';
 import type { Person, StreetLife } from '../../sim/street-life';
 import { streakText } from '../hud';
-import { placeBadge, type BadgePlace } from './aim-badge';
+import { createHandover, HANDOVER, placeBadge, type BadgePlace } from './aim-badge';
 import { BURST_TIME, createDrops } from './drops';
 import { createGlide } from './glide';
 import { chooseAngle, SHOW_TIME, slideAt } from './splat-cam';
@@ -158,6 +158,22 @@ describe('glide', () => {
     expect(glide.place.distanceTo(landing)).toBeLessThan(0.05);
   });
 
+  it('never goes past a person when the landing jumps in two consecutive frames', () => {
+    const glide = createGlide();
+    const landing = new THREE.Vector3();
+    const before = new THREE.Vector3();
+    for (let i = 0; i < 60; i++) {
+      landing.z -= 14 * dt;
+      if (i === 20) landing.x += 0.5;
+      if (i === 21) landing.x += 2.4;
+      glide.update(landing, flat, dt);
+      expect(glide.place.x).toBeLessThanOrEqual(landing.x);
+      if (i > 0) expect(before.distanceTo(glide.place)).toBeLessThan(1);
+      before.copy(glide.place);
+    }
+    expect(glide.place.distanceTo(landing)).toBeLessThan(0.05);
+  });
+
   it('starts at the landing after a reset', () => {
     const glide = createGlide();
     for (const z of [0, 1, 2]) glide.update(new THREE.Vector3(0, 0, z), flat, dt);
@@ -172,8 +188,9 @@ describe('placeBadge', () => {
     placeBadge(new THREE.Vector3(x, y, z), { x: 1, y: 0.5 }, 1000, 500, covered, { x: 0, y: 0, angle: 0, outside: 0 });
 
   it('is not needed while the ring is in the free part of the window', () => {
-    expect(place(1, -1, -10)).toMatchObject({ x: 50, y: 50, outside: 0 });
-    expect(place(0, -3.9, -10).outside).toBe(0);
+    expect(place(1, -1, -10)).toMatchObject({ x: 50, y: 50 });
+    expect(place(1, -1, -10).outside).toBeLessThan(0);
+    expect(place(0, -3.9, -10).outside).toBeLessThan(0);
     expect(place(0, -3.9, -10, 100).outside).toBeGreaterThan(0);
   });
 
@@ -192,6 +209,39 @@ describe('placeBadge', () => {
       last = next;
     }
     expect(last.outside).toBe(Infinity);
+  });
+});
+
+describe('handover from the ring to the badge', () => {
+  const dt = 1 / 60;
+
+  it('shows exactly one of them from the first picture, wherever the landing is', () => {
+    for (let outside = -40; outside <= 40; outside++) {
+      const handover = createHandover();
+      const first = handover.update(outside, dt);
+      expect([0, 1]).toContain(first);
+      expect(handover.update(outside, dt)).toBe(first);
+    }
+  });
+
+  it('settles on one of them wherever the landing stops', () => {
+    for (const from of [-100, 100]) {
+      for (let outside = -40; outside <= 40; outside++) {
+        const handover = createHandover();
+        handover.update(from, dt);
+        let share = 0;
+        for (let i = 0; i < 12; i++) share = handover.update(outside, dt);
+        expect([0, 1]).toContain(share);
+      }
+    }
+  });
+
+  it('changes smoothly, and not at all while the landing sways at the edge', () => {
+    const handover = createHandover();
+    for (let i = 0; i < 100; i++) expect(handover.update(Math.sin(i) * (HANDOVER - 1), dt)).toBe(0);
+    expect(handover.update(HANDOVER + 1, dt)).toBeCloseTo(0.14, 1);
+    for (let i = 0; i < 20; i++) handover.update(HANDOVER + 1, dt);
+    for (let i = 0; i < 100; i++) expect(handover.update(Math.sin(i) * (HANDOVER - 1), dt)).toBe(1);
   });
 });
 

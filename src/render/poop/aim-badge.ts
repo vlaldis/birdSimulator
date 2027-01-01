@@ -15,7 +15,7 @@ export interface BadgePlace {
   y: number;
   /** Direction of the landing on the screen in radians, clockwise from the right. */
   angle: number;
-  /** How far the landing is beyond the edge; 0 when it can be seen. */
+  /** How far the landing is beyond the edge; negative when it is in the free part of the window. */
   outside: number;
 }
 
@@ -25,8 +25,13 @@ const HALF = 32;
 const EDGE = 48;
 /** From the middle of the badge to the bottom or the hint there. */
 const BOTTOM_EDGE = 44;
-/** The badge takes over while the ring moves this far beyond the edge. So short that the two never look like two rings. */
-const TAKE_OVER = 14;
+/**
+ * The badge takes over when the landing is this far beyond the edge, and the ring when it is as far inside. In between
+ * nothing changes, so that a landing near the edge does not switch back and forth.
+ */
+export const HANDOVER = 12;
+/** Seconds for the change, in which both can be seen. */
+const HANDOVER_TIME = 0.12;
 /** The badge stays in the lower part of the window even above a tall hint. */
 const MAX_COVERED = 0.3;
 /** How quickly the badge moves when the hint comes or goes, per second. */
@@ -55,9 +60,34 @@ export function placeBadge(
   out.x = x * scale;
   out.y = y * scale;
   out.angle = Math.atan2(y, x);
-  if (seen) out.outside = 0;
-  else out.outside = depth > 0 ? Math.hypot(x, y) * (1 / depth - edge) : Infinity;
+  out.outside = depth > 0 ? Math.hypot(x, y) * (1 / depth - edge) : Infinity;
   return out;
+}
+
+/** Decides whether the ring or the badge shows the landing, and changes between them in a moment. */
+export interface Handover {
+  /** Returns 0 when only the ring shows, 1 when only the badge does. */
+  update(outside: number, dt: number): number;
+  /** The next update starts with one of them at once. */
+  reset(): void;
+}
+
+export function createHandover(): Handover {
+  let started = false;
+  let badge = false;
+  let share = 0;
+  return {
+    update(outside, dt) {
+      if (Math.abs(outside) > HANDOVER) badge = outside > 0;
+      const change = started ? dt / HANDOVER_TIME : 1;
+      started = true;
+      share = THREE.MathUtils.clamp(share + (badge ? change : -change), 0, 1);
+      return share;
+    },
+    reset() {
+      started = badge = false;
+    },
+  };
 }
 
 const SVG = `
@@ -83,22 +113,25 @@ export function createAimBadge(container: HTMLElement): AimBadge {
   const landing = new THREE.Vector3();
   const lens = { x: 1, y: 1 };
   const place: BadgePlace = { x: 0, y: 0, angle: 0, outside: 0 };
+  const handover = createHandover();
   let free = -1;
   let visible = false;
   return {
     update(aim, camera, covered, dt) {
       free = free < 0 ? covered : free + (covered - free) * (1 - Math.exp(-RESPONSE * dt));
-      if (aim.visible) {
+      let share = 0;
+      if (!aim.visible) handover.reset();
+      else {
         lens.y = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
         lens.x = lens.y * camera.aspect;
         landing.copy(aim.place).applyMatrix4(camera.matrixWorldInverse);
         placeBadge(landing, lens, window.innerWidth, window.innerHeight, free, place);
+        share = handover.update(place.outside, dt);
       }
-      const show = aim.visible && place.outside > 0;
+      const show = share > 0;
       if (show !== visible) element.style.display = show ? 'block' : 'none';
       visible = show;
       if (!show) return 0;
-      const share = THREE.MathUtils.smoothstep(place.outside, 0, TAKE_OVER);
       const size = (0.6 + 0.4 * share) * (1 + (BRIGHT_SIZE - 1) * aim.brightness) * aim.pulse;
       element.style.opacity = String(share);
       element.style.color = aim.color.getStyle();
