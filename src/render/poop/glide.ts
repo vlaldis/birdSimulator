@@ -18,34 +18,29 @@ export function createGlide(): Glide {
   const place = new THREE.Vector3();
   const turn = new THREE.Quaternion();
   const last = new THREE.Vector3();
-  const expected = new THREE.Vector3();
+  /** Of the landing, in m/s. Right after a jump it is wrong for one more frame, which then counts as a jump too. */
   const velocity = new THREE.Vector3();
+  const expected = new THREE.Vector3();
   /** From the landing to where it is drawn. */
   const offset = new THREE.Vector3();
   let started = false;
-  let velocityKnown = false;
   return {
     place,
     turn,
     update(to, toTurn, dt) {
       if (!started) {
         started = true;
-        velocityKnown = false;
+        velocity.set(0, 0, 0);
         offset.set(0, 0, 0);
         turn.copy(toTurn);
       } else if (dt > 0) {
         const left = Math.exp(-RESPONSE * dt);
         expected.copy(last).addScaledVector(velocity, dt);
-        offset.multiplyScalar(left);
         turn.slerp(toTurn, 1 - left);
-        if (velocityKnown && expected.distanceTo(to) > JUMP) {
-          offset.add(expected).sub(to);
-          // The landing may move differently from now on, such as together with a person.
-          velocityKnown = false;
-        } else {
-          velocity.subVectors(to, last).divideScalar(dt);
-          velocityKnown = true;
-        }
+        // From where it was drawn last straight towards the landing, so that it never goes past it.
+        if (expected.distanceTo(to) > JUMP) offset.subVectors(place, to);
+        offset.multiplyScalar(left);
+        velocity.subVectors(to, last).divideScalar(dt);
       }
       last.copy(to);
       place.copy(to).add(offset);
