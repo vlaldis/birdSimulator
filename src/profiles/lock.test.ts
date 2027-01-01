@@ -1,18 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lockProfile } from './lock';
 
-/** Just enough of the Web Locks API: one holder per name, the others wait in line. */
-function createLocks() {
-  const held = new Map<string, Promise<unknown>>();
-  const request = async (name: string, { signal }: { signal: AbortSignal }, hold: () => Promise<void>) => {
-    const aborted = new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
-    while (held.has(name)) await Promise.race([held.get(name), aborted]);
-    const done = hold();
-    held.set(name, done);
-    await done;
+/** Just enough of the Web Locks API: one holder per name. Each answer takes `delay` milliseconds. */
+function createLocks(delay = 0) {
+  const held = new Set<string>();
+  const request = async (name: string, _: object, hold: (lock: object | null) => unknown) => {
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    if (held.has(name)) return hold(null);
+    held.add(name);
+    await hold({ name });
     held.delete(name);
   };
   return { locks: { request } } as unknown as Navigator;
+}
+
+/** Lets the time pass that an answer needs. */
+async function settle<T>(answer: Promise<T>): Promise<T> {
+  await vi.advanceTimersByTimeAsync(10_000);
+  return answer;
 }
 
 describe('lockProfile', () => {
@@ -21,33 +26,25 @@ describe('lockProfile', () => {
 
   it('gives a player to one window only, until it is released', async () => {
     const browser = createLocks();
-    const release = await lockProfile('anna', browser);
+    const release = await settle(lockProfile('anna', browser));
     expect(release).not.toBeNull();
-    expect(await lockProfile('eva', browser)).not.toBeNull();
-    const second = lockProfile('anna', browser);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(await second).toBeNull();
+    expect(await settle(lockProfile('eva', browser))).not.toBeNull();
+    expect(await settle(lockProfile('anna', browser))).toBeNull();
     release!();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(await lockProfile('anna', browser)).not.toBeNull();
+    expect(await settle(lockProfile('anna', browser))).not.toBeNull();
   });
 
-  it('waits a moment for a page that is just closing', async () => {
+  it('asks again while another page is just closing', async () => {
     const browser = createLocks();
-    const release = await lockProfile('anna', browser);
+    const release = await settle(lockProfile('anna', browser));
     const second = lockProfile('anna', browser);
-    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(250);
     release!();
-    expect(await second).not.toBeNull();
+    expect(await settle(second)).not.toBeNull();
   });
 
-  it('keeps a lock longer than it would wait for one', async () => {
-    const browser = createLocks();
-    await lockProfile('anna', browser);
-    await vi.advanceTimersByTimeAsync(5000);
-    const second = lockProfile('anna', browser);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(await second).toBeNull();
+  it('does not take a free player for a taken one when the answer comes late', async () => {
+    expect(await settle(lockProfile('anna', createLocks(3000)))).not.toBeNull();
   });
 
   it('lets everybody play where there are no locks or they are blocked', async () => {
