@@ -44,7 +44,7 @@ new ResizeObserver(([entry]) => {
 }).observe(hintBox.firstElementChild!);
 const showScore = createHud(document.body);
 
-/** Covers the page until the first picture is drawn. */
+/** Covers the page until the first picture is drawn, then fades out by itself. */
 let title = document.querySelector('#title');
 
 const world = createWorld(SEED);
@@ -88,6 +88,11 @@ function currentHint(): Hint | null {
 }
 
 function frame(now: number) {
+  // Not in the first frame: drawing it takes so long that the fade would be over before anybody sees it.
+  if (camera) {
+    title?.classList.add('leaving');
+    title = null;
+  }
   // The first frame can carry a timestamp from just before `last` was taken.
   const frameSeconds = Math.min(Math.max(now - last, 0) / 1000, MAX_FRAME);
   pending += frameSeconds;
@@ -109,8 +114,6 @@ function frame(now: number) {
   picture.frameSeconds = frameSeconds;
   picture.look = input.readLook(frameSeconds);
   camera = draw(picture);
-  title?.remove();
-  title = null;
   requestAnimationFrame(frame);
 }
 

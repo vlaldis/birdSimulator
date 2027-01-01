@@ -7,16 +7,45 @@
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #f1e2c8; }
       #title {
-        position: fixed; inset: 0; display: grid; place-content: center; margin: 0;
-        background: linear-gradient(#3f8fdc, #8fcaf0 45%, #f1e2c8 80%); color: #fff;
-        font: 800 64px/1.2 system-ui, sans-serif; text-shadow: 0 3px 0 #2a6cae;
+        position: fixed; inset: 0; z-index: 1; display: grid; place-content: center; margin: 0;
+        color: #fff; font: 900 min(16vw, 31vh)/0.98 system-ui, sans-serif; letter-spacing: -0.02em;
+        text-shadow: 0 0.05em 0 #2a6cae; pointer-events: none; user-select: none;
       }
+      #title::before {
+        content: ''; position: absolute; inset: 0; z-index: -1;
+        background: linear-gradient(#3f8fdc, #8fcaf0 45%, #f1e2c8 80%);
+      }
+      #title > span { position: relative; width: min-content; }
+      #slogan {
+        position: absolute; left: 59%; top: 43%; translate: -50% -50%; rotate: -14deg;
+        font-size: 0.54em; line-height: 1; letter-spacing: 0; white-space: nowrap; text-transform: uppercase;
+        color: #ffd60a; -webkit-text-stroke: 0.2em #18263a; paint-order: stroke fill; text-shadow: 0 0.09em 0 #18263a;
+      }
+      #title svg { position: absolute; left: 50%; top: -25%; width: 2.2em; z-index: -1; overflow: visible; }
+      /* The sky goes first, so that the game is visible while the words can still be read. */
+      #title.leaving { animation: leave 0.5s 1.3s ease-in forwards; }
+      #title.leaving::before { animation: leave 0.5s forwards; }
+      @keyframes leave { to { opacity: 0; visibility: hidden; } }
       canvas { display: block; }
     </style>
   </head>
   <body>
-    <!-- Until the city is built. -->
-    <h1 id="title">Bird Simulator</h1>
+    <!-- Covers the page until the city is built. -->
+    <h1 id="title">
+      <span>
+        <svg viewBox="-22 -22 44 44" aria-hidden="true">
+          <g fill="#fffaec" stroke="#fffaec" stroke-linecap="round">
+            <circle r="11" />
+            <path stroke-width="5" d="M0 0 5-17M0 0-10-14M0 0-17-3M0 0 17-8M0 0 16 6M0 0-13 9" />
+            <path stroke-width="7" d="M0 0-2-13M0 0 11-12M0 0-13 3M0 0 12 0" />
+            <path stroke-width="4" d="M8-22h0M-16-18h0M22-11h0M-22-6h0" />
+          </g>
+          <circle cx="1" cy="-5" r="5.5" fill="#77743f" />
+        </svg>
+        Bird Simulator
+        <span id="slogan">Poop 'em all</span>
+      </span>
+    </h1>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

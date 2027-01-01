@@ -32,6 +32,9 @@ export async function playGame(play: (page: Page, app: ElectronApplication) => P
     page.on('pageerror', (error) => errors.push(error.message));
     await page.waitForFunction(() => window.birdSimulator !== undefined, undefined, { timeout: 20_000 });
     await requireWebGL(page);
+    // Skips the fade of the title: it would be in the screenshots, and waiting for it would let the bird fly on.
+    await page.addStyleTag({ content: '#title.leaving { display: none; }' });
+    await expect(page.locator('#title')).toBeHidden({ timeout: 15_000 });
     await resizeWindow(app, page, SMALL_WINDOW);
     await play(page, app);
     await requireWebGL(page);
