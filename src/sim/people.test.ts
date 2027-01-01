@@ -3,9 +3,9 @@ import { createAttack } from './attack';
 import { stepBird } from './bird';
 import { CITY } from './city';
 import { START, STAND_HEIGHT, type BirdState } from './flight';
-import { createPeople, OUTRAGE_DURATION, STARTLE_DURATION, stepPeople } from './people';
+import { createPeople, headHeight, isSeated, OUTRAGE_DURATION, SEATED_HEIGHT, STARTLE_DURATION, stepPeople } from './people';
 import { createScore } from './score';
-import { FURNITURE } from './solids';
+import { FURNITURE, SEATS } from './solids';
 import type { Person, Player, StreetLife } from './street-life';
 import { createWalkGraph, PAVEMENT, STREET, ZEBRA_LENGTH, ZEBRA_START } from './streets';
 
@@ -124,6 +124,59 @@ describe('createPeople', () => {
       for (let j = i + 1; j < people.length; j++) closest = Math.min(closest, distance(a, people[j]!));
     });
     expect(closest).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('people on benches', () => {
+  const withSitters = (sitters: number, seats = SEATS): StreetLife => {
+    const random = { seed: 1 };
+    return { random, people: createPeople(graph, 300, random, seats, sitters), drops: [], splats: [], nextId: 0 };
+  };
+
+  it('are the last in the list, each on another seat all over the city, and face the road', () => {
+    const { people } = withSitters(100);
+    expect(people.map(({ id }) => id)).toEqual(people.map((_, i) => i));
+    expect(people.slice(0, 200).every(({ seat, walkSpeed }) => seat === -1 && walkSpeed > 0)).toBe(true);
+    const sitters = people.slice(200);
+    for (const person of sitters) {
+      expect(person).toMatchObject({ ...SEATS[person.seat]!, from: -1, to: -1, speed: 0, walkSpeed: 0 });
+    }
+    expect(new Set(sitters.map(({ seat }) => seat)).size).toBe(100);
+    for (const sign of [-1, 1]) {
+      expect(sitters.filter(({ x }) => x * sign > 0).length).toBeGreaterThan(30);
+      expect(sitters.filter(({ z }) => z * sign > 0).length).toBeGreaterThan(30);
+    }
+  });
+
+  it('are fewer when there are not enough seats, and none without seats', () => {
+    for (const seats of [0, 3]) {
+      const { people } = withSitters(100, SEATS.slice(0, seats));
+      expect(people).toHaveLength(300);
+      expect(people.filter(({ seat }) => seat >= 0)).toHaveLength(seats);
+    }
+  });
+
+  it.each([
+    ['outraged', OUTRAGE_DURATION],
+    ['startled', STARTLE_DURATION],
+  ] as const)('jump up when %s, and sit down again in the same place, also after a save', (reaction, duration) => {
+    let life = withSitters(100);
+    const sitter = life.people[250]!;
+    const before = { ...sitter };
+    expect(isSeated(sitter)).toBe(true);
+    expect(headHeight(sitter)).toBeCloseTo(SEATED_HEIGHT * sitter.height, 9);
+    Object.assign(sitter, { reaction, provokedBy: 0, dirtyFor: 45, peckSafeFor: 10 });
+    expect(headHeight(sitter)).toBe(sitter.height);
+    const bird = { ...START, x: sitter.x + 20, z: sitter.z + 20 };
+    walk(life, duration - 0.1, graph, bird);
+    expect(isSeated(life.people[250]!)).toBe(false);
+    life = JSON.parse(JSON.stringify(life)) as StreetLife;
+    walk(life, 0.2, graph, bird);
+    expect(isSeated(life.people[250]!)).toBe(true);
+    // Still dirty, and never moved or turned.
+    const { dirtyFor, peckSafeFor } = life.people[250]!;
+    expect(life.people[250]).toEqual({ ...before, provokedBy: 0, dirtyFor, peckSafeFor });
+    expect(dirtyFor).toBeCloseTo(45 - duration - 0.1, 1);
   });
 });
 

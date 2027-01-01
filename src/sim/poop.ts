@@ -1,8 +1,9 @@
 import type { Building } from './city';
 import { isAirborne, velocity, type BirdState } from './flight';
-import { averageSpeed, MAX_PERSON_HEIGHT } from './people';
+import { averageSpeed, headHeight, MAX_PERSON_HEIGHT } from './people';
 import { countHit, countMiss } from './score';
 import type { Drop, Landing, Person, Player, Score, StreetLife } from './street-life';
+import { STREET } from './streets';
 
 const GRAVITY = 12;
 /** Least time between two drops. */
@@ -88,7 +89,7 @@ const fallAfter = ({ vy }: Drop, seconds: number) => (GRAVITY / 2) * seconds * s
 // Scratch memory, so that a step allocates nothing.
 
 /** What a drop reaches first. */
-const impact = { seconds: 0, nx: 0, ny: 0, nz: 0 };
+const impact = { seconds: 0, nx: 0, ny: 0, nz: 0, room: 0 };
 /** When a drop is within a slab between two parallel walls. */
 const slab = { enter: 0, leave: 0 };
 
@@ -105,11 +106,13 @@ function crossSlab(offset: number, velocity: number, half: number): void {
   slab.leave = Math.max(a, b);
 }
 
-function setImpact(seconds: number, nx: number, ny: number, nz: number): void {
+/** `room` is the smaller side of the face that it hits. */
+function setImpact(seconds: number, nx: number, ny: number, nz: number, room: number): void {
   impact.seconds = seconds;
   impact.nx = nx;
   impact.ny = ny;
   impact.nz = nz;
+  impact.room = room;
 }
 
 /**
@@ -117,7 +120,7 @@ function setImpact(seconds: number, nx: number, ny: number, nz: number): void {
  * many short ones give the same result, and no speed is too fast for a thin wall.
  */
 function findImpact(drop: Drop, solids: readonly Building[]): void {
-  setImpact(Math.max(0, timeToHeight(drop, 0)), 0, 1, 0);
+  setImpact(Math.max(0, timeToHeight(drop, 0)), 0, 1, 0, STREET);
   for (let i = 0; i < solids.length; i++) {
     const { x, z, width, depth, height } = solids[i]!;
     crossSlab(drop.x - x, drop.vx, width / 2);
@@ -132,14 +135,14 @@ function findImpact(drop: Drop, solids: readonly Building[]): void {
     const heightThere = drop.y - fallAfter(drop, start);
     if (heightThere > height - ROUNDING) {
       const seconds = Math.max(0, timeToHeight(drop, height));
-      if (seconds < leave && seconds < impact.seconds) setImpact(seconds, 0, 1, 0);
+      if (seconds < leave && seconds < impact.seconds) setImpact(seconds, 0, 1, 0, Math.min(width, depth));
     } else if (enterX > slab.enter) {
-      setImpact(start, -Math.sign(drop.vx), 0, 0);
+      setImpact(start, -Math.sign(drop.vx), 0, 0, Math.min(depth, height));
     } else if (drop.vz !== 0) {
-      setImpact(start, 0, 0, -Math.sign(drop.vz));
+      setImpact(start, 0, 0, -Math.sign(drop.vz), Math.min(width, height));
     } else {
       // Released straight down inside a box.
-      setImpact(start, 0, 1, 0);
+      setImpact(start, 0, 1, 0, Math.min(width, depth));
     }
   }
 }
@@ -190,8 +193,8 @@ function timeToPerson(drop: Drop, person: Person, vx: number, vz: number): numbe
     enter = (-b - root) / a;
     leave = (-b + root) / a;
   } else if (c > 0) return Infinity;
-  const headHeight = Math.min(person.height, drop.y + drop.fallen - MIN_FALL);
-  const seconds = Math.max(enter, drop.y <= headHeight ? 0 : timeToHeight(drop, headHeight), 0);
+  const top = Math.min(headHeight(person), drop.y + drop.fallen - MIN_FALL);
+  const seconds = Math.max(enter, drop.y <= top ? 0 : timeToHeight(drop, top), 0);
   return seconds <= leave ? seconds : Infinity;
 }
 
@@ -205,7 +208,7 @@ function hitPerson(person: Person, owner: number, score: Score): void {
 }
 
 function addSplat(life: StreetLife, drop: Drop): void {
-  const { nx, ny, nz, seconds } = impact;
+  const { nx, ny, nz, room, seconds } = impact;
   if (life.splats.length >= MAX_SPLATS) life.splats.shift();
   life.splats.push({
     id: life.nextId++,
@@ -215,6 +218,7 @@ function addSplat(life: StreetLife, drop: Drop): void {
     nx,
     ny,
     nz,
+    room,
     age: 0,
   });
 }

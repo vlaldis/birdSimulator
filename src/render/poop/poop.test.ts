@@ -49,7 +49,7 @@ describe('drops', () => {
   };
 
   it('burst on a person and on a street just after the hit', () => {
-    const splat = { id: 1, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0 };
+    const splat = { id: 1, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, room: 14 };
     expect(count({ people: [person(0)] })).toBe(0);
     expect(count({ people: [person(DIRTY_TIME)] })).toBeGreaterThan(5);
     expect(count({ people: [person(DIRTY_TIME - BURST_TIME - 0.01)] })).toBe(0);

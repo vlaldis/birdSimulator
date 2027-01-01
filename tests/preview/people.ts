@@ -85,6 +85,7 @@ const person = (changes: Partial<Person>, id: number): Person => {
     from: 0,
     to: 1,
     side: 0,
+    seat: -1,
     height: 1.74,
     look: id,
     stride: 0,

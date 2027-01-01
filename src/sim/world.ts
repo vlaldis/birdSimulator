@@ -5,7 +5,7 @@ import { START, type BirdState, type PlayerIntent } from './flight';
 import { createPeople, stepPeople } from './people';
 import { predictLanding, releaseDrop, stepPoop } from './poop';
 import { createScore } from './score';
-import { ATTACK_SOLIDS, BROAD_SOLIDS, solidsNear } from './solids';
+import { ATTACK_SOLIDS, BROAD_SOLIDS, SEATS, solidsNear } from './solids';
 import type { Landing, Player, StreetLife } from './street-life';
 import { createWalkGraph } from './streets';
 
@@ -19,6 +19,8 @@ export interface World {
 
 /** Two to four people along a typical street. */
 const POPULATION = 1200;
+/** How many of them sit on benches. */
+const SITTERS = 100;
 
 /** Around the buildings only; a chimney has no pavement. */
 const WALK_GRAPH = createWalkGraph(CITY);
@@ -28,7 +30,7 @@ export function createStreetLife(seed: number): StreetLife {
   const random = { seed };
   return {
     random,
-    people: createPeople(WALK_GRAPH, POPULATION, random),
+    people: createPeople(WALK_GRAPH, POPULATION, random, SEATS, SITTERS),
     drops: [],
     splats: [],
     nextId: 0,

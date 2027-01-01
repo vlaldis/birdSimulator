@@ -43,6 +43,7 @@ const personAt = (id: number, x: number, z: number, changes: Partial<Person> = {
   from: 0,
   to: 1,
   side: 0,
+  seat: -1,
   height: 1.7,
   look: 0,
   stride: 0,
@@ -414,6 +415,41 @@ describe('a peck while walking', () => {
     press(current);
     expect(current.players[0]!.attack).toMatchObject({ phase: 'peck', target: -1 });
     expect(current.life.people[0]!.reaction).toBe('none');
+  });
+});
+
+describe('somebody on a bench', () => {
+  it('is marked and reached from every side from which the bird can fly on, and then stands up', () => {
+    const bench: Building = { x: 0, z: -12, width: 1.6, depth: 0.4, height: 0.45 };
+    const problems: string[] = [];
+    let reached = 0;
+    for (let yaw = 0; yaw < 2 * Math.PI; yaw += Math.PI / 4) {
+      for (const y of [1.2, 2.5, 5]) {
+        // The feet are in front of the bench, whichever way it faces.
+        const sitter = personAt(0, -Math.sin(yaw) * 0.35, -12 + Math.cos(yaw) * 0.35, { seat: 3, walkSpeed: 0, yaw: yaw + Math.PI });
+        const current = game([sitter], [{ y }], [bench]);
+        const [player] = current.players as [Player];
+        if (player.attack.target !== 0) problems.push(`not marked from ${y} m at ${yaw}`);
+        press(current);
+        finishSwoops(current);
+        const lowest = player.bird.y;
+        for (let i = 0; i < 90; i++) step(current);
+        if (sitter.reaction !== 'startled' || player.bird.mode !== 'flying') problems.push(`${sitter.reaction}, ${player.bird.mode} from ${y} m at ${yaw}`);
+        // Down to the head of somebody who sits, which is at 1.2 m.
+        if (lowest > 1.95) problems.push(`only down to ${lowest} m from ${y} m`);
+        reached++;
+      }
+    }
+    expect(problems).toEqual([]);
+    expect(reached).toBe(24);
+  });
+
+  it('is pecked by a bird that walks in front of them, or stands on the bench', () => {
+    const bench: Building = { x: 0, z: -0.95, width: 1.6, depth: 0.4, height: 0.45 };
+    const sitter = { seat: 0, walkSpeed: 0, yaw: Math.PI };
+    expect(targetOf([personAt(0, 0.4, -0.6, sitter)], WALKING, [bench])).toBe(0);
+    const onBench = { ...WALKING, x: -0.3, y: 0.45 + STAND_HEIGHT, z: -0.85, yaw: Math.PI / 2 };
+    expect(targetOf([personAt(0, 0.4, -0.6, sitter)], onBench, [bench])).toBe(0);
   });
 });
 

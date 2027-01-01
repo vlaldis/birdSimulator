@@ -186,6 +186,7 @@ function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[])
       nx: 0,
       ny: 1,
       nz: 0,
+      room: 14,
       age: i < MAX_SPLATS - 2 ? 5 : 0.2,
     })),
     nextId: MAX_DROPS + MAX_SPLATS,

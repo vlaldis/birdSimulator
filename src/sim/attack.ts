@@ -2,6 +2,7 @@ import { stepBird } from './bird';
 import type { Building } from './city';
 import { isPathFree } from './collision';
 import { clamp, isAirborne, MAX_PITCH, MAX_TURN_RATE, type BirdIntent, type BirdState } from './flight';
+import { headHeight } from './people';
 import { mapSolids, NEAR_REACH, type SolidsNear } from './solid-map';
 import type { Attack, Person, Player, StreetLife } from './street-life';
 
@@ -139,7 +140,7 @@ function look({ x, y, z, yaw }: BirdState, person: Person, seconds = 0): void {
   const cosine = Math.cos(yaw);
   view.ahead = dx * sine - dz * cosine;
   view.aside = dx * cosine + dz * sine;
-  view.above = person.height + ABOVE_HEAD - y;
+  view.above = headHeight(person) + ABOVE_HEAD - y;
 }
 
 const turnBy = (angle: number) => clamp((angle * TURN_GAIN) / MAX_TURN_RATE, -1, 1);

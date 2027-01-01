@@ -420,6 +420,63 @@ describe('aim assist', () => {
   });
 });
 
+describe('a drop and somebody on a bench', () => {
+  const bench: Building = { x: 0, z: -12, width: 1.6, depth: 0.4, height: 0.45 };
+  const sitter = (more: Partial<Person> = {}) => personAt(0.4, -11.65, { seat: 0, from: -1, to: -1, walkSpeed: 0, yaw: Math.PI, ...more });
+
+  it('passes over them where it would hit somebody who stands', () => {
+    const hitsWhen = (more: Partial<Person>) => {
+      // Dirty, so that the drop is not bent to them.
+      const life = createLife([personAt(0, -6.97, { seat: 0, walkSpeed: 0, dirtyFor: 45, ...more })]);
+      drop(life, flying({ y: 3.2 }));
+      return life.people[0]!.reactionAge === 0 && life.people[0]!.provokedBy === 0;
+    };
+    expect(hitsWhen({})).toBe(false);
+    expect(hitsWhen({ seat: -1 })).toBe(true);
+    expect(hitsWhen({ reaction: 'startled', reactionAge: 1 })).toBe(true);
+  });
+
+  it('is bent to them and hits as the marker says, also while they are startled', () => {
+    const wrong: string[] = [];
+    for (const y of [4, 6, 15, 40]) {
+      for (const aside of [-1, 0, 1]) {
+        for (const reaction of ['none', 'startled'] as const) {
+          for (const reactionAge of reaction === 'none' ? [0] : [0.1, 1.5, 2.9]) {
+            const landing = emptyLanding();
+            const bird = flying({ y, x: 0.4 + aside });
+            predictLanding(bird, [], [], landing);
+            const life = createLife([sitter({ reaction, reactionAge })]);
+            bird.z = -11.65 - landing.z;
+            predictLanding(bird, life.people, [bench], landing);
+            releaseFrom(life, bird, [bench]);
+            while (life.drops.length > 0) {
+              stepPeople(life, [], life.players, DT);
+              stepPoop(life, life.players, [bench], DT);
+            }
+            const hits = life.player.score.hits;
+            if (hits !== 1 || !landing.willHit) wrong.push(JSON.stringify({ y, aside, reaction, reactionAge, hits, said: landing.willHit }));
+          }
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('notes how much room there is for the splat', () => {
+    const roomAt = (x: number, z: number, y = 6) => {
+      const life = createLife();
+      drop(life, flying({ x, y, z: z - 0.1, speed: 0 }), [bench, house]);
+      return life.splats[0]!.room;
+    };
+    expect(roomAt(0, -12)).toBe(0.4);
+    expect(roomAt(0, -30, 15)).toBe(16);
+    expect(roomAt(0, 0)).toBeGreaterThan(5);
+    const life = createLife();
+    drop(life, flying({ y: 24 }), [house]);
+    expect(life.splats[0]).toMatchObject({ nz: 1, room: 10 });
+  });
+});
+
 describe('predictLanding', () => {
   const solids = [
     ...CITY,
