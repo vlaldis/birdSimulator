@@ -5,21 +5,7 @@ import { createGround } from '../../src/render/city/ground';
 import { styleOf } from '../../src/render/city/style';
 import { CITY } from '../../src/sim/city';
 import { CITY_DESIGN } from '../../src/sim/city-design';
-
-declare global {
-  interface Window {
-    /** Contact sheet and measurements; read by `tools/preview.mjs`. */
-    preview: Preview;
-  }
-}
-
-interface Preview {
-  /** PNG data URL. */
-  picture: string;
-  report: string[];
-  /** Reasons to fail, such as an exceeded budget. */
-  problems: string[];
-}
+import type { Preview } from './preview';
 
 type Point = [x: number, y: number, z: number];
 
