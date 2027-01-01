@@ -58,7 +58,8 @@ function setUp(grant = true) {
   return {
     mouse,
     surface,
-    click: () => surface.dispatchEvent(new Event('click')),
+    click: (button = 0) => surface.dispatchEvent(Object.assign(new Event('click'), { button })),
+    announceLock: () => document.dispatchEvent(new Event('pointerlockchange')),
     move: (movementX: number, movementY: number, buttons = 0) =>
       target.dispatchEvent(Object.assign(new Event('mousemove'), { movementX, movementY, buttons })),
     press: (button = 2) => surface.dispatchEvent(Object.assign(new Event('mousedown'), { button })),
@@ -184,6 +185,15 @@ describe('looking around with the right button', () => {
     expect(game.mouse.readLook().yaw).toBeCloseTo(0.6);
   });
 
+  it('goes on when the news of the capture arrives after the drag has started', () => {
+    const { mouse, click, press, move, announceLock } = setUp();
+    click();
+    press();
+    announceLock();
+    move(100, 0, HELD);
+    expect(mouse.readLook().yaw).toBeCloseTo(0.6);
+  });
+
   it('ends when the button was released outside the window', () => {
     const { mouse, press, move } = setUp();
     press();
@@ -208,6 +218,8 @@ describe('looking around with the right button', () => {
     click();
     expect(surface.requestPointerLock).not.toHaveBeenCalled();
     release();
+    click(2);
+    expect(surface.requestPointerLock).not.toHaveBeenCalled();
     click();
     expect(mouse.captured).toBe(true);
   });

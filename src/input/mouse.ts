@@ -68,8 +68,9 @@ export function createMouse(target: Window, surface: HTMLElement): Mouse {
     if (event.button === RIGHT_BUTTON) dragging = false;
   });
   target.addEventListener('contextmenu', (event) => event.preventDefault());
-  surface.addEventListener('click', () => {
-    if (isCaptured() || dragging) return;
+  surface.addEventListener('click', (event) => {
+    // Chromium also reports a click of the right button when it is released while the pointer is captured.
+    if (isCaptured() || dragging || event.button === RIGHT_BUTTON) return;
     // Chromium refuses for about a second after Escape. The player can simply click again.
     Promise.resolve(surface.requestPointerLock()).catch(() => {});
   });
@@ -87,7 +88,10 @@ export function createMouse(target: Window, surface: HTMLElement): Mouse {
     if (event.code === 'Escape') release();
   });
   target.addEventListener('blur', release);
-  document.addEventListener('pointerlockchange', stop);
+  document.addEventListener('pointerlockchange', () => {
+    // The news of a capture comes a frame late, when the player may already be dragging. Only a loss ends anything.
+    if (!isCaptured()) stop();
+  });
 
   return {
     read(dt) {
