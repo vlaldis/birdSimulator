@@ -23,6 +23,9 @@ const LOOK_SPEED = 2.5;
 const LEFT_STICK = 0;
 const RIGHT_STICK = 2;
 
+/** Browsers may offer gamepads only on pages loaded over HTTPS or from this computer. */
+export const listPads = ({ navigator }: Window): readonly (Pad | null)[] => navigator.getGamepads?.() ?? [];
+
 /** Reads one stick of the pad that deflects it most. Each value is in [-1, 1]; right and up are positive. */
 function readStick(pads: readonly (Pad | null)[], axis: number): { right: number; up: number } {
   let x = 0;
@@ -82,7 +85,7 @@ export function createGamepad(target: Window): () => PlayerIntent {
   const pullTrigger = createPress();
   return () => {
     // Asked afresh every time: browsers return snapshots, and pads come and go during play.
-    const pads = target.navigator.getGamepads();
+    const pads = listPads(target);
     // Apart from each other, so that each counts while the other is held.
     const dropPressed = pressDrop(isHeld(pads, DROP_BUTTON));
     const triggerPulled = pullTrigger(isTriggerHeld(pads));
@@ -95,5 +98,5 @@ export function createGamepad(target: Window): () => PlayerIntent {
 }
 
 export function createGamepadLook(target: Window): (dt: number) => LookIntent {
-  return (dt) => readLookPads(target.navigator.getGamepads(), dt);
+  return (dt) => readLookPads(listPads(target), dt);
 }
