@@ -93,11 +93,10 @@ describe('createPlayerInput', () => {
     expect(input.read(STEP).takeOff).toBe(false);
   });
 
-  it('drops once per press of E, the left mouse button or X, without taking off', () => {
-    const { input, pad, send, pressMouse } = setUp();
+  it('drops once per press of E or X, without taking off', () => {
+    const { input, pad, send } = setUp();
     const devices = [
       () => send('keydown', { code: 'KeyE' }),
-      () => pressMouse(0),
       () => (pad.buttons = [{ pressed: false }, { pressed: false }, { pressed: true }]),
     ];
     for (const press of devices) {
@@ -110,11 +109,17 @@ describe('createPlayerInput', () => {
   });
 
   it('drops only once when several devices press at the same time', () => {
-    const { input, send, pressMouse } = setUp();
+    const { input, pad, send } = setUp();
     send('keydown', { code: 'KeyE' });
-    pressMouse(0);
+    pad.buttons = [{ pressed: false }, { pressed: false }, { pressed: true }];
     expect(input.read(STEP).drop).toBe(true);
     expect(input.read(STEP).drop).toBe(false);
+  });
+
+  it('does not drop with any mouse button', () => {
+    const { input, pressMouse } = setUp();
+    for (const button of [0, 1, 2]) pressMouse(button);
+    expect(input.read(STEP)).toMatchObject({ drop: false, takeOff: false });
   });
 
   it('takes off with the gamepad too', () => {

@@ -146,6 +146,13 @@ describe('createGamepad', () => {
     expect(presses.some(({ takeOff }) => takeOff)).toBe(false);
   });
 
+  it('counts X and the trigger apart, also while the other is held', () => {
+    const readWith = setUp();
+    const held = [[2], [2, 7], [2, 7], [7], [2, 7], []];
+    expect(held.map((buttons) => readWith(holding('standard', ...buttons)).drop)).toEqual([true, true, false, false, true, false]);
+    expect(readWith(holding('standard', 2, 7)).drop).toBe(true);
+  });
+
   it('takes the trigger only from a pad with the standard mapping', () => {
     const readWith = setUp();
     expect(readWith(holding('', 7)).drop).toBe(false);

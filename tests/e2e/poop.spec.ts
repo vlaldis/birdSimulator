@@ -73,7 +73,7 @@ test('a drop on a person counts, outrages them and shows them in a small picture
     await expect(page.getByTestId('splat-cam')).toBeHidden({ timeout: 15_000 });
   }));
 
-test('every device drops once per press, but the click that captures the mouse does not', () =>
+test('the keyboard and the gamepad drop once per press, and the mouse does not', () =>
   playGame(async (page) => {
     await ignoreRealInput(page);
     await fakePointerLock(page);
@@ -81,25 +81,27 @@ test('every device drops once per press, but the click that captures the mouse d
     const sendMouse = (...events: (readonly [type: string, button: number])[]) =>
       page.evaluate((events) => {
         for (const [type, button] of events) {
-          document.body.dispatchEvent(new MouseEvent(type, { bubbles: true, button, buttons: button === 2 ? 2 : 1 }));
+          document.body.dispatchEvent(new MouseEvent(type, { bubbles: true, button }));
         }
       }, events);
     const LEFT_CLICK = [['mousedown', 0], ['mouseup', 0], ['click', 0]] as const;
 
+    // The first click captures the mouse.
     await sendMouse(...LEFT_CLICK);
     expect(await page.evaluate(() => document.pointerLockElement === document.body)).toBe(true);
+    await sendMouse(...LEFT_CLICK);
     await page.waitForTimeout(500);
     expect(await dropped(page)).toBe(0);
 
+    const holdButtons = (...held: number[]) =>
+      page.evaluate((held) => {
+        const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: held.includes(i) }));
+        navigator.getGamepads = () => [{ connected: true, axes: [0, 0, 0, 0], buttons, mapping: 'standard' } as unknown as Gamepad];
+      }, held);
     const presses = {
-      'left button': () => sendMouse(...LEFT_CLICK),
-      'left button while looking around': () => sendMouse(['mousedown', 2], ...LEFT_CLICK, ['mouseup', 2]),
       E: () => page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE' }))),
-      'held trigger': () =>
-        page.evaluate(() => {
-          const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: i === 7 }));
-          navigator.getGamepads = () => [{ connected: true, axes: [0, 0, 0, 0], buttons, mapping: 'standard' } as unknown as Gamepad];
-        }),
+      'gamepad X': () => holdButtons(2),
+      'right trigger while X is held': () => holdButtons(2, 7),
     };
     let expected = 0;
     for (const [name, press] of Object.entries(presses)) {

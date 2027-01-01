@@ -62,9 +62,8 @@ export function readLookPads(pads: readonly (Pad | null)[], dt: number): LookInt
 const isHeld = (pads: readonly (Pad | null)[], button: number) =>
   pads.some((pad) => pad?.connected && pad.buttons[button]?.pressed);
 
-const isDropHeld = (pads: readonly (Pad | null)[]) =>
-  isHeld(pads, DROP_BUTTON) ||
-  // On other pads this button may be anything, even something that counts as pressed at rest.
+/** On other pads this button may be anything, even something that counts as pressed at rest. */
+const isTriggerHeld = (pads: readonly (Pad | null)[]) =>
   isHeld(pads.filter((pad) => pad?.mapping === 'standard'), RIGHT_TRIGGER);
 
 /** Turns a held button into one press. Starts released, because a browser reveals a pad by its first press. */
@@ -80,13 +79,17 @@ function createPress(): (held: boolean) => boolean {
 export function createGamepad(target: Window): () => PlayerIntent {
   const pressTakeOff = createPress();
   const pressDrop = createPress();
+  const pullTrigger = createPress();
   return () => {
     // Asked afresh every time: browsers return snapshots, and pads come and go during play.
     const pads = target.navigator.getGamepads();
+    // Apart from each other, so that each counts while the other is held.
+    const dropPressed = pressDrop(isHeld(pads, DROP_BUTTON));
+    const triggerPulled = pullTrigger(isTriggerHeld(pads));
     return {
       ...readPads(pads),
       takeOff: pressTakeOff(isHeld(pads, TAKE_OFF_BUTTON)),
-      drop: pressDrop(isDropHeld(pads)),
+      drop: dropPressed || triggerPulled,
     };
   };
 }

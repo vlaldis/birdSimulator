@@ -7,7 +7,7 @@ const STYLE = `
   pointer-events: none; user-select: none; transition: opacity 0.25s;
 `;
 
-const POOP = 'Left click, E or gamepad X: poop';
+const POOP = 'E or gamepad X: poop';
 const LOOK = 'Right button or right stick: look around';
 
 /** A narrow window breaks lines only between the parts. */
