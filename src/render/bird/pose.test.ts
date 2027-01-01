@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { advanceClock, createClock, createPose, MAX_BANK, poseBird, type BirdMotion, type BirdPose } from './pose';
+import { advanceClock, createClock, createPose, MAX_BANK, poseBird, somersaults, type BirdMotion, type BirdPose } from './pose';
 
-const LEVEL: BirdMotion = { mode: 'flying', pitch: 0, speed: 14, turnRate: 0 };
+const LEVEL: BirdMotion = { mode: 'flying', pitch: 0, speed: 14, turnRate: 0, landsIn: 0 };
 const CLIMB: BirdMotion = { ...LEVEL, pitch: 0.75, speed: 11 };
 const DIVE: BirdMotion = { ...LEVEL, pitch: -0.7, speed: 21 };
 
-const STANDING: BirdMotion = { mode: 'walking', pitch: 0, speed: 0, turnRate: 0 };
+const STANDING: BirdMotion = { mode: 'walking', pitch: 0, speed: 0, turnRate: 0, landsIn: 0 };
 
 const pose = (flap: number, motion: BirdMotion) => poseBird({ ...createClock(), flap }, motion, createPose());
 
@@ -76,6 +76,29 @@ describe('turning', () => {
   });
 });
 
+describe('falling', () => {
+  const FULL_TURN = Math.PI * 2;
+  const spinAt = (fall: number, landsIn: number) =>
+    poseBird({ ...createClock(), fall, time: fall - landsIn }, { ...LEVEL, mode: 'falling', speed: 0, landsIn }, createPose()).spin;
+
+  it('turns more often in a longer fall, and not at all in a very short one', () => {
+    expect([0.1, 0.35, 0.49].map(somersaults)).toEqual([0, 0, 0]);
+    expect([0.5, 0.8, 1.35, 1.8].map(somersaults)).toEqual([1, 1, 2, 3]);
+    expect(spinAt(0.3, 0.1)).toBe(0);
+  });
+
+  it('starts to turn at once, never turns back and ends upright after a fall of any length', () => {
+    for (let fall = 0.5; fall < 5; fall += 0.07) {
+      expect(spinAt(fall, fall)).toBeCloseTo(0);
+      expect(spinAt(fall, fall - 0.15)).toBeGreaterThan(FULL_TURN / 8);
+      for (let left = fall; left > 0.01; left -= 0.01) expect(spinAt(fall, left - 0.01)).toBeGreaterThan(spinAt(fall, left));
+      // In the last step before the landing only a few degrees are missing.
+      expect(spinAt(fall, 1 / 60)).toBeGreaterThan(somersaults(fall) * FULL_TURN - 0.06);
+      expect(spinAt(fall, 0)).toBeCloseTo(somersaults(fall) * FULL_TURN);
+    }
+  });
+});
+
 describe('walking', () => {
   const FRAME = 1 / 240;
   /** Follows both feet for two seconds and reports how a standing foot moves over the ground, in m/s. */
@@ -106,8 +129,8 @@ describe('walking', () => {
 
   it('lifts the feet in turn, also when turning on the spot, and rests when standing', () => {
     const lifts = (motion: BirdMotion) => {
-      const right = poseBird({ flap: 0, stride: 0.75, time: 5 }, motion, createPose());
-      const left = poseBird({ flap: 0, stride: 0.25, time: 5 }, motion, createPose());
+      const right = poseBird({ ...createClock(), stride: 0.75, time: 5 }, motion, createPose());
+      const left = poseBird({ ...createClock(), stride: 0.25, time: 5 }, motion, createPose());
       return [right.rightFootUp, right.leftFootUp, left.rightFootUp, left.leftFootUp].map((up) => up > 0.005);
     };
     expect(lifts({ ...STANDING, speed: 1 })).toEqual([true, false, false, true]);
@@ -118,7 +141,7 @@ describe('walking', () => {
   it('waddles but does not lean into a turn', () => {
     const lean = (turnRate: number) => poseBird({ ...createClock(), time: 5 }, { ...STANDING, turnRate }, createPose()).bank;
     expect(lean(2.5)).toBeCloseTo(0, 6);
-    const waddle = (stride: number) => poseBird({ flap: 0, stride, time: 5 }, { ...STANDING, speed: 1 }, createPose());
+    const waddle = (stride: number) => poseBird({ ...createClock(), stride, time: 5 }, { ...STANDING, speed: 1 }, createPose());
     expect(waddle(0.25).bank).toBeCloseTo(-waddle(0.75).bank, 6);
     expect(waddle(0.25).bank).toBeGreaterThan(0.1);
   });

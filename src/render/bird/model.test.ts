@@ -5,7 +5,7 @@ import { createBird } from './model';
 import { createClock, createPose, poseBird, type BirdMotion } from './pose';
 import { NANDAY } from './species';
 
-const LEVEL: BirdMotion = { mode: 'flying', pitch: 0, speed: 14, turnRate: 0 };
+const LEVEL: BirdMotion = { mode: 'flying', pitch: 0, speed: 14, turnRate: 0, landsIn: 0 };
 
 const boundsOf = (object: THREE.Object3D) => new THREE.Box3().setFromObject(object, true);
 
@@ -63,10 +63,10 @@ describe('createBird', () => {
 
   it('stands and walks with its feet on the ground and everything else above it', () => {
     const bird = createBird(NANDAY);
-    for (let i = 0; i < 50; i++) bird.update({ mode: 'falling', pitch: 0, speed: 0, turnRate: 0 }, 1 / 60);
+    for (let i = 0; i < 50; i++) bird.update({ mode: 'falling', pitch: 0, speed: 0, turnRate: 0, landsIn: 0 }, 1 / 60);
     for (const [speed, turnRate] of [[0, 0], [1, 0], [-0.4, 0], [0, 2.5], [1, -2.5]] as const) {
       for (let i = 0; i < 240; i++) {
-        bird.update({ mode: 'walking', pitch: 0, speed, turnRate }, 1 / 60);
+        bird.update({ mode: 'walking', pitch: 0, speed, turnRate, landsIn: 0 }, 1 / 60);
         // Includes the landing: the squash and the wings that are still folding.
         const lowest = vertices(bird.object).reduce((least, { y }) => Math.min(least, y), Infinity);
         expect(lowest).toBeCloseTo(-STAND_HEIGHT, 4);
@@ -84,7 +84,8 @@ describe('createBird', () => {
     for (const mode of modes) {
       let furthest = 0;
       for (let i = 0; i < 100; i++) {
-        bird.update({ mode, pitch: 0, speed: mode === 'flying' ? 14 : 0, turnRate: 0 }, 1 / 240);
+        const landsIn = mode === 'falling' ? (100 - i) / 240 : 0;
+        bird.update({ mode, pitch: 0, speed: mode === 'flying' ? 14 : 0, turnRate: 0, landsIn }, 1 / 240);
         const now = vertices(bird.object);
         // Only around the change; the flapping itself moves the wing tips quickly.
         if (before && i < 2) now.forEach((point, k) => (furthest = Math.max(furthest, point.distanceTo(before![k]!))));
@@ -92,6 +93,27 @@ describe('createBird', () => {
       }
       // At the landing the feet come down at once.
       expect(furthest).toBeLessThan(mode === 'walking' ? 0.025 : 0.006);
+    }
+  });
+
+  it('lands without a jump and bounces above the ground, whatever the height of the fall', () => {
+    const bird = createBird(NANDAY);
+    const motion: BirdMotion = { mode: 'flying', pitch: 0, speed: 14, turnRate: 0, landsIn: 0 };
+    for (const steps of [6, 21, 30, 48, 81, 108, 150]) {
+      bird.update({ ...motion, mode: 'flying' }, 1);
+      for (let left = steps; left > 0; left--) bird.update({ ...motion, mode: 'falling', speed: 0, landsIn: left / 60 }, 1 / 60);
+      const before = vertices(bird.object);
+      let highest = 0;
+      for (let i = 0; i < 60; i++) {
+        bird.update({ ...motion, mode: 'walking', speed: 0 }, 1 / 60);
+        const now = vertices(bird.object);
+        if (i === 0) now.forEach((point, k) => expect(point.distanceTo(before[k]!)).toBeLessThan(0.03));
+        const lowest = now.reduce((least, { y }) => Math.min(least, y), Infinity);
+        expect(lowest).toBeGreaterThan(-STAND_HEIGHT - 1e-4);
+        highest = Math.max(highest, lowest + STAND_HEIGHT);
+      }
+      expect(highest).toBeGreaterThan(steps < 30 ? 0.01 : 0.02);
+      expect(highest).toBeLessThan(steps < 20 ? 0.03 : 0.08);
     }
   });
 
