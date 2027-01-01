@@ -60,6 +60,7 @@ Chosen by agents, not by the owner. Change them when the owner says otherwise.
 - Species differ in speed, agility, energy use and capacity. Conures: nanday first, then green-cheeked and sun.
 - Districts: old town, park, harbour, housing estate, business centre.
 - Progress is saved locally.
+- The web version is for computers with a keyboard or a gamepad. There is no touch control. It is the same game as the desktop version.
 
 ## Suggested order
 

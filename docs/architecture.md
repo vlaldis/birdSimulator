@@ -1,6 +1,6 @@
 # Architecture
 
-TypeScript, Three.js, Vite. Electron runs the built game as a desktop window.
+TypeScript, Three.js, Vite. Electron runs the built game as a desktop window; the same build runs in a web browser under any address.
 
 | Path | Responsibility | May depend on |
 | --- | --- | --- |
@@ -10,6 +10,7 @@ TypeScript, Three.js, Vite. Electron runs the built game as a desktop window.
 | `src/main.ts` | Fixed-step loop that connects the parts | everything |
 | `electron/` | Desktop window; serves `dist/` through `app://` | Node, Electron |
 | `tests/e2e/` | Playwright tests of the real Electron app | the built game |
+| `tests/web/` | Playwright tests of the built game in the installed Chrome and Edge. `npm run test:web`; CI does not run them | the built game |
 | `tests/preview/` | Contact sheets for judging the look of the birds, the city and its people. `npx electron tools/preview.mjs <bird\|city\|people>` writes one to `test-results/preview/`; `city` also fails when the worst view is over budget | `src/` |
 | `tools/` | Development scripts | Node |
 
@@ -30,7 +31,9 @@ TypeScript, Three.js, Vite. Electron runs the built game as a desktop window.
 - **Geometry and collision agree.** Anything solid is data in `src/sim/`, and the renderer draws that data. Parts may recess into a solid but stick out at most 0.06 m, because the camera keeps 0.1 m from walls; anything larger needs its own solid. What the bird can stand on has a flat top at the height of its solid. Only foliage, cloth and things thinner than 0.1 m can be flown through.
 - **Ground** is flush at y = 0. Draw kerbs by colour. Separate layers in one plane with `polygonOffset` and `renderOrder`; small height offsets flicker in the distance.
 - **Data over code.** Species, missions and districts are typed data tables that the rules read.
-- **Offline.** No CDN, remote fonts, telemetry or network calls. Electron blocks network requests. Assets are bundled.
+- **No network.** No CDN, remote fonts, telemetry or network calls. Assets are bundled. A web page loads its own files and then makes no requests: the content security policy in `index.html` enforces it, and only the dev server relaxes it (`vite.config.ts`). Electron blocks network requests as well. Keep the build to one script without `import()`, so that an open tab never asks for a file that an update has removed.
+- **Web browser.** One code path for desktop and web. Only the notes about slow drawing and a missing keyboard are left out of the desktop window (`app:`). `graphics-support.ts` finds out what draws, `devices.ts` what the player has, and `notice.ts` shows it. While the graphics context is lost or the tab is hidden, no game time passes.
+- **Keys.** Add every new key to `GAME_KEYS` in `keyboard.ts`, which keeps it from the browser. Never bind Ctrl, Alt, Cmd, Tab, Esc or F-keys to an action: with the first three a key is a shortcut of the browser, and Ctrl+W cannot be blocked.
 - **Assets.** Prefer procedural geometry and sound. A downloaded asset needs a licence that allows redistribution (CC0 preferred) and an entry in `docs/assets.md`.
 - **Performance.** Target 60 fps at 1080p on an integrated GPU: at most 200 draw calls and 500,000 triangles per frame, including shadows, people, effects and the splat cam; `tools/preview.mjs city` measures the worst view and reports when it is over budget; one shadow map, no post-processing, pixel ratio at most 1.5. Use `InstancedMesh` for anything repeated, and do not allocate in the frame loop.
 - **Graphics card.** Of two cards the game takes the stronger one: `electron/main.cjs` asks Chromium for it, and `powerPreference` in `scene.ts` asks the browser. `window.birdSimulator.getGraphicsCard()` names the one in use; end-to-end tests draw in software (SwiftShader).
