@@ -25,11 +25,14 @@ export interface SplatCamOptions {
 export const SHOW_TIME = 2;
 const SLIDE_TIME = 0.14;
 
-/**
- * Angles to try between the line from the person to the bird and the camera. Not straight at the face, because a fist
- * would hide it. Beside a wall one of the last two is always free.
- */
-const ANGLES = [0.45, -0.45, 0.95, -0.95, 1.4, -1.4, 1.75, -1.75];
+/** Directions to choose from, evenly around the victim. */
+const ANGLES = 16;
+/** A walker this close to the line of sight is in the way, in metres. */
+const WALKER_ROOM = 0.5;
+/** Another walker in the way is as bad as a face turned away by this much more, in radians. */
+const WALKER_COST = 2;
+/** Moments after the hit at which walkers are checked, in seconds. */
+const MOMENTS = [0, 0.5, 1, 1.5, 2];
 /** Looks down steeply enough to leave out the sky and the far end of the street. */
 const DISTANCE = 2.3;
 const HEIGHT = 2.75;
@@ -89,14 +92,48 @@ function place(x: number, z: number, angle: number, out: THREE.Vector3): THREE.V
   return out.set(x + Math.sin(angle) * DISTANCE, HEIGHT, z - Math.cos(angle) * DISTANCE);
 }
 
-/** The first direction from the person to the camera without a building in between, beside the one to the bird. */
-export function chooseAngle({ x, z }: Pick<Person, 'x' | 'z'>, toBird: number, solids: readonly Building[]): number {
-  head.set(x, TARGET_HEIGHT, z);
-  for (const aside of ANGLES) {
-    place(x, z, toBird + aside, eye);
-    if (!solids.some((solid) => isBlocked(head, eye, solid))) return toBird + aside;
+/** How often another person who walks straight on is between the victim and the camera. */
+function countWalkers(victim: Person, people: readonly Person[], camera: THREE.Vector3): number {
+  const wayX = (camera.x - victim.x) / DISTANCE;
+  const wayZ = (camera.z - victim.z) / DISTANCE;
+  let count = 0;
+  for (const person of people) {
+    if (person === victim || Math.abs(person.x - victim.x) > 8 || Math.abs(person.z - victim.z) > 8) continue;
+    const speed = person.reaction === 'outraged' ? 0 : person.speed;
+    for (const moment of MOMENTS) {
+      const x = person.x + Math.sin(person.yaw) * speed * moment - victim.x;
+      const z = person.z - Math.cos(person.yaw) * speed * moment - victim.z;
+      const along = THREE.MathUtils.clamp(x * wayX + z * wayZ, 0, DISTANCE);
+      if (Math.hypot(x - wayX * along, z - wayZ * along) < WALKER_ROOM) count++;
+    }
   }
-  return toBird + ANGLES[0]!;
+  return count;
+}
+
+/** Between two directions, from 0 to PI. */
+const angleBetween = (a: number, b: number) => Math.acos(THREE.MathUtils.clamp(Math.cos(a - b), -1, 1));
+
+/**
+ * The direction from the victim to the camera that shows the face best, both now and later, when the victim has turned
+ * to the bird. Never through a building, and without other people in front if possible.
+ */
+export function chooseAngle(victim: Person, toBird: number, people: readonly Person[], solids: readonly Building[]): number {
+  let best = toBird;
+  let lowestCost = Infinity;
+  head.set(victim.x, TARGET_HEIGHT, victim.z);
+  for (let i = 0; i < ANGLES; i++) {
+    const angle = toBird + (i / ANGLES) * 2 * Math.PI;
+    const now = angleBetween(angle, victim.yaw);
+    const later = angleBetween(angle, toBird);
+    place(victim.x, victim.z, angle, eye);
+    const walkers = countWalkers(victim, people, eye) / MOMENTS.length;
+    // The worse view counts more, so that neither is from behind if it can be avoided.
+    const cost = Math.max(now, later) + 0.3 * Math.min(now, later) + (walkers > 0 ? WALKER_COST * (0.5 + walkers) : 0);
+    if (cost >= lowestCost || solids.some((solid) => isBlocked(head, eye, solid))) continue;
+    best = angle;
+    lowestCost = cost;
+  }
+  return best;
 }
 
 /** From 0, hidden, to 1, in place. */
@@ -145,7 +182,7 @@ export function createSplatCam({ container, solids, hidden, prepare }: SplatCamO
         const ahead = bird.mode === 'flying' ? bird.speed * LOOK_AHEAD : 0;
         const birdX = bird.x + Math.sin(bird.yaw) * ahead;
         const birdZ = bird.z - Math.cos(bird.yaw) * ahead;
-        angle = chooseAngle(person, Math.atan2(birdX - x, z - birdZ), solids);
+        angle = chooseAngle(person, Math.atan2(birdX - x, z - birdZ), people, solids);
       }
       place(x, z, angle, camera.position);
       head.set(x, TARGET_HEIGHT, z);

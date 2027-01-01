@@ -69,16 +69,31 @@ describe('splatSize', () => {
 describe('splat cam', () => {
   const house: Building = { x: 0, z: 0, width: 16, depth: 16, height: 20 };
 
-  it('looks from the side of the bird, but past the fist', () => {
-    const angle = chooseAngle({ x: 30, z: 0 }, 2, [house]);
-    expect(Math.abs(angle - 2)).toBeGreaterThan(0.2);
-    expect(Math.abs(angle - 2)).toBeLessThan(0.8);
+  const standing = (x: number, z: number, yaw = 0): Person =>
+    ({ id: 0, x, z, yaw, speed: 0, reaction: 'none' }) as Person;
+  const between = (a: number, b: number) => Math.acos(Math.cos(a - b));
+
+  it('looks at the face, both at once and after the turn to the bird', () => {
+    for (const [yaw, toBird] of [[1, 1], [0, 1], [2, 0.5], [3, 1]] as const) {
+      const angle = chooseAngle(standing(30, 0, yaw), toBird, [], [house]);
+      expect(between(angle, yaw)).toBeLessThan(1.3);
+      expect(between(angle, toBird)).toBeLessThan(1.3);
+    }
+  });
+
+  it('looks past another person in front of the victim', () => {
+    const victim = standing(30, 0);
+    expect(chooseAngle(victim, 0, [victim], [house])).toBeCloseTo(0);
+    const other = standing(30, -1.2);
+    const angle = chooseAngle(victim, 0, [victim, other], [house]);
+    // At the distance of the other person the line of sight is at least half a metre aside.
+    expect(Math.sin(between(angle, 0)) * 1.2).toBeGreaterThan(0.45);
   });
 
   it('never has a wall between itself and the person, from any direction of the bird', () => {
     for (let toBird = -3; toBird < 3.2; toBird += 0.1) {
       // As close to the wall as people get.
-      const angle = chooseAngle({ x: 8.45, z: 3 }, toBird, [house]);
+      const angle = chooseAngle(standing(8.45, 3, toBird * 2), toBird, [], [house]);
       for (let share = 0; share <= 1; share += 0.05) {
         expect(8.45 + Math.sin(angle) * 2.3 * share).toBeGreaterThan(8.1);
       }
