@@ -112,7 +112,7 @@ export function createView(
     city.update(camera.position, bird.object.position);
     // Shadows are needed where the player looks, which is not always ahead of the bird.
     environment.update(state.x, state.z, state.yaw + angles.yaw);
-    people.update(life.people, camera, alpha);
+    people.update(life.people, camera, alpha, bird.object.position);
     poop.update(life, landing, frameSeconds, alpha, bird.heightBehind(TAIL));
     camera.updateMatrixWorld();
     const badge = aimBadge.update(poop.aim, camera, covered, frameSeconds);
