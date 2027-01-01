@@ -4,6 +4,9 @@ const { pathToFileURL } = require('node:url');
 
 const dist = path.join(__dirname, '..', 'dist');
 
+// Of two graphics cards, draw on the stronger one. Changes nothing on a computer with one, or when drawing in software.
+app.commandLine.appendSwitch('force_high_performance_gpu');
+
 // A real origin (unlike file://) allows ES modules and persistent storage.
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },

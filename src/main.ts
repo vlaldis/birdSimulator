@@ -23,6 +23,8 @@ declare global {
       /** Null before the first picture. */
       getCamera: () => { x: number; y: number; z: number } | null;
       buildings: readonly Building[];
+      /** Name of the graphics card that draws the game, or of the software that stands in for it. */
+      getGraphicsCard: () => string;
     };
   }
 }
@@ -117,5 +119,9 @@ window.birdSimulator = {
   getStreetLife: () => structuredClone(world.life),
   getCamera: () => camera && { ...camera.position },
   buildings: SOLIDS,
+  getGraphicsCard: () => {
+    const gl = document.querySelector('canvas')!.getContext('webgl2')!;
+    return String(gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER));
+  },
 };
 requestAnimationFrame(frame);
