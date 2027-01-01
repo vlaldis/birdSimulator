@@ -46,7 +46,7 @@ const HEADINGS = 8;
 const ON_COURSE = 0.05;
 /** It also ends this long after the peck, in seconds. */
 export const HELP_TIME = 2;
-/** The help fades out with the turn that the player asks for, and is gone at this much of the full turn. */
+/** Help against the player's turn fades with the size of that turn, and is gone at this much of the full turn. */
 const FREE_TURN = 0.5;
 
 /** The bird aims this far above the top of the head, so that it skims the hair instead of flying through the face. */
@@ -276,8 +276,8 @@ export function startAttack(life: StreetLife, players: readonly Player[], owner:
 }
 
 /**
- * After a swoop the bird turns back along the street by itself, until it flies clear. It never fights the player: the
- * help fades while they turn, and comes back when they let go.
+ * After a swoop the bird turns back along the street by itself, until it flies clear. Against
+ * the player's turn the help fades, in the same direction the stronger of the two counts. It comes back when they let go.
  */
 function steerBack(
   { attack, bird }: Player,
