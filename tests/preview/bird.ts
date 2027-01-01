@@ -113,7 +113,7 @@ function drawSheet(): string {
   const scene = createScene();
   const bird = createBird(NANDAY);
   const pose = createPose();
-  const clock = (phase = MID_STROKE, stride = 0, time = 0): BirdClock => ({ flap: phase, stride, time, fall: 1.3 });
+  const clock = (phase = MID_STROKE, stride = 0, time = 0): BirdClock => ({ flap: phase, stride, time, fall: 1.3, turns: 2 });
   scene.add(bird.object);
 
   const draw = (camera: THREE.PerspectiveCamera, label: string, x: number, y: number, size: typeof CELL) => {

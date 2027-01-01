@@ -84,7 +84,8 @@ describe('createBird', () => {
     for (const mode of modes) {
       let furthest = 0;
       for (let i = 0; i < 100; i++) {
-        const landsIn = mode === 'falling' ? (100 - i) / 240 : 0;
+        // Short enough for a stumble; a somersault starts at full speed.
+        const landsIn = mode === 'falling' ? Math.max(0, 72 - i) / 240 : 0;
         bird.update({ mode, pitch: 0, speed: mode === 'flying' ? 14 : 0, turnRate: 0, landsIn }, 1 / 240);
         const now = vertices(bird.object);
         // Only around the change; the flapping itself moves the wing tips quickly.
@@ -99,7 +100,7 @@ describe('createBird', () => {
   it('lands without a jump and bounces above the ground, whatever the height of the fall', () => {
     const bird = createBird(NANDAY);
     const motion: BirdMotion = { mode: 'flying', pitch: 0, speed: 14, turnRate: 0, landsIn: 0 };
-    for (const steps of [6, 21, 30, 48, 81, 108, 150]) {
+    for (const steps of [6, 18, 20, 24, 30, 48, 81, 108, 150]) {
       bird.update({ ...motion, mode: 'flying' }, 1);
       for (let left = steps; left > 0; left--) bird.update({ ...motion, mode: 'falling', speed: 0, landsIn: left / 60 }, 1 / 60);
       const before = vertices(bird.object);
@@ -112,8 +113,9 @@ describe('createBird', () => {
         expect(lowest).toBeGreaterThan(-STAND_HEIGHT - 1e-4);
         highest = Math.max(highest, lowest + STAND_HEIGHT);
       }
-      expect(highest).toBeGreaterThan(steps < 30 ? 0.01 : 0.02);
-      expect(highest).toBeLessThan(steps < 20 ? 0.03 : 0.08);
+      // Lower after a stumble.
+      expect(highest).toBeGreaterThan(steps < 20 ? 0.01 : 0.025);
+      expect(highest).toBeLessThan(steps < 20 ? 0.025 : 0.08);
     }
   });
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { STAND_HEIGHT, type BirdState } from '../../sim/flight';
 import { addFeather, FacetBuilder } from './geometry';
-import { FULL_FALL } from './pose';
+import { somersaults } from './pose';
 import type { BirdSpecies } from './species';
 
 export interface LooseFeathers {
@@ -20,11 +20,16 @@ const FEATHERS = [
 const LIFETIME = 3.5;
 const FADE_TIME = 0.5;
 const SINK_SPEED = 0.45;
+/** Above the ground, in metres, so that the two do not flicker. */
+const LYING_HEIGHT = 0.005;
 /** How quickly the air stops a feather, per second. */
 const DRAG = 4.5;
 const SWAY_SPEED = 0.35;
 
-/** A few feathers that a hard hit knocks out of the bird and that flutter down. Only for show. */
+/**
+ * A few feathers that a hard hit knocks out of the bird and that flutter down. Only for show. They are always drawn,
+ * at size 0 while there are none, because the first hit would stutter if their shader was compiled only then.
+ */
 export function createLooseFeathers(species: BirdSpecies): LooseFeathers {
   const length = 0.24 * species.length;
   const green = new THREE.Color(species.colors.coverts);
@@ -46,7 +51,6 @@ export function createLooseFeathers(species: BirdSpecies): LooseFeathers {
   );
   // They move away from the place that the bounds would be computed for.
   object.frustumCulled = false;
-  object.visible = false;
 
   const feathers = FEATHERS.map((plan) => ({
     ...plan,
@@ -57,15 +61,17 @@ export function createLooseFeathers(species: BirdSpecies): LooseFeathers {
   }));
   const place = new THREE.Object3D();
   let mode: BirdState['mode'] | undefined;
-  /** Seconds that the current or the last fall takes in all. */
-  let fall = 0;
+  /** Whether the current or the last fall is more than a stumble. */
+  let hard = false;
+  /** From the landing until the bird leaves that place. */
+  let landed = false;
 
   const release = (bird: Readonly<BirdState>) => {
     for (const feather of feathers) {
       if (feather.when !== bird.mode) continue;
       const direction = bird.yaw + feather.angle;
       feather.age = 0;
-      feather.floor = bird.mode === 'walking' ? bird.y - STAND_HEIGHT + 0.005 : -Infinity;
+      feather.floor = -Infinity;
       feather.position.set(bird.x, bird.y, bird.z);
       feather.velocity.set(Math.sin(direction) * feather.out, feather.up, -Math.cos(direction) * feather.out);
     }
@@ -76,19 +82,19 @@ export function createLooseFeathers(species: BirdSpecies): LooseFeathers {
     update(bird, dt) {
       if (bird.mode !== mode) {
         const hit = mode === 'flying' && bird.mode === 'falling';
-        const landed = mode === 'falling' && bird.mode === 'walking';
-        if (bird.mode === 'falling') fall = bird.landsIn;
+        landed = mode === 'falling' && bird.mode === 'walking';
+        if (bird.mode === 'falling') hard = somersaults(bird.landsIn, mode) > 0;
         mode = bird.mode;
-        if ((hit || landed) && fall >= FULL_FALL) release(bird);
+        if (hard && (hit || landed)) release(bird);
       }
 
-      object.visible = false;
       const slowing = Math.exp(-DRAG * dt);
       feathers.forEach((feather, i) => {
         feather.age += dt;
         const { age, position, velocity } = feather;
+        // The first frames after the landing are drawn between two steps, with the bird still above the ground.
+        if (landed && feather.when === 'walking') feather.floor = bird.y - STAND_HEIGHT + LYING_HEIGHT;
         const lying = position.y <= feather.floor;
-        if (age < LIFETIME) object.visible = true;
         if (!lying) {
           const sway = Math.cos(age * 5 + i) * SWAY_SPEED;
           velocity.multiplyScalar(slowing);

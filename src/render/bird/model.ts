@@ -168,8 +168,8 @@ export function createBird(species: BirdSpecies): BirdModel {
       if (motion.mode !== mode) {
         // The first pose has nothing to blend from.
         blending = mode ? 0 : BLEND_TIME;
+        restartClock(clock, motion, mode);
         mode = motion.mode;
-        restartClock(clock, motion);
         blendPose(pose, pose, 0, start);
         // Whole turns look the same as none; only the rest is left to turn.
         start.spin -= TAU * Math.round(start.spin / TAU);

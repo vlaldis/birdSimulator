@@ -23,6 +23,8 @@ export interface BirdClock {
   time: number;
   /** Seconds that the current or the last fall takes in all. */
   fall: number;
+  /** Somersaults in that fall. */
+  turns: number;
 }
 
 /** Radians, unless stated otherwise. Wing angles: positive raises the tip; mirrored for the left wing. */
@@ -83,8 +85,9 @@ const GLIDE_FULL = -0.35;
 const CRUISE_SPEED = 14;
 const TOP_SPEED = 22;
 
-/** A fall of at least this many seconds has a somersault; that is about 3 m. */
-export const FULL_FALL = 0.5;
+/** Shortest falls with a somersault, in seconds: about 1.5 m after a hit, and 3 m after a step off an edge. */
+const HIT_FALL = 0.33;
+const STEP_FALL = 0.5;
 /** Seconds for each somersault. */
 const TURN_TIME = 0.6;
 /** 1 = turns evenly; more = starts faster and slows down towards the landing. */
@@ -111,7 +114,7 @@ function ease(value: number, from: number, to: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export const createClock = (): BirdClock => ({ flap: 0, stride: 0, time: 0, fall: 0 });
+export const createClock = (): BirdClock => ({ flap: 0, stride: 0, time: 0, fall: 0, turns: 0 });
 
 export function createPose(): BirdPose {
   return {
@@ -150,10 +153,13 @@ export function blendPose(from: BirdPose, to: BirdPose, amount: number, out: Bir
 
 const stepsPerSecond = (speed: number) => SLOW_STEPS + MORE_STEPS * Math.min(Math.abs(speed), 1);
 
-/** Call when the mode has changed. */
-export function restartClock(clock: BirdClock, motion: BirdMotion): void {
+/** Call when the mode has changed; `from` is the previous one. */
+export function restartClock(clock: BirdClock, motion: BirdMotion, from: BirdMode | undefined): void {
   clock.time = 0;
-  if (motion.mode === 'falling') clock.fall = motion.landsIn;
+  if (motion.mode === 'falling') {
+    clock.fall = motion.landsIn;
+    clock.turns = somersaults(clock.fall, from);
+  }
   // A take-off begins with a full downstroke.
   if (motion.mode === 'takingOff') clock.flap = 0;
 }
@@ -226,19 +232,21 @@ function poseFlight(phase: number, motion: BirdMotion, out: BirdPose): BirdPose 
   return out;
 }
 
-/** Full turns in a fall of this length. A short one has none, because a somersault would be cut off. */
-export const somersaults = (fall: number) => (fall < FULL_FALL ? 0 : Math.max(1, Math.round(fall / TURN_TIME)));
+/** Full turns in a fall of this length after this mode. A short one is only a stumble, such as a step off a chimney. */
+export function somersaults(fall: number, from: BirdMode | undefined): number {
+  const shortest = from === 'flying' ? HIT_FALL : STEP_FALL;
+  return fall < shortest ? 0 : Math.max(1, Math.round(fall / TURN_TIME));
+}
 
 /**
  * A harmless tumble: backward somersaults with flailing wings and kicking feet. The turning follows the time that is
  * left, so the bird is upright again exactly when it lands. A short fall is only a stumble.
  */
-function poseFall({ time, fall }: BirdClock, motion: BirdMotion, out: BirdPose): BirdPose {
-  const turns = somersaults(fall);
+function poseFall({ time, fall, turns }: BirdClock, motion: BirdMotion, out: BirdPose): BirdPose {
   const left = fall > 0 ? clamp(motion.landsIn / fall, 0, 1) : 0;
   const loose = ease(time, 0, 0.2);
   // Just above the ground the bird notices it: wings up, feet out.
-  const brace = 1 - ease(motion.landsIn, 0.03, 0.22);
+  const brace = 1 - ease(motion.landsIn, 0.03, turns > 0 ? Math.min(0.22, 0.35 * fall) : 0.22);
   const wild = loose * (1 - brace);
   out.spin = TAU * turns * (1 - left ** SPIN_SLOWING);
   out.planted = 0;
@@ -284,7 +292,7 @@ function footUp(cycle: number): number {
   return part < STANCE ? 0 : Math.sin((Math.PI * (part - STANCE)) / (1 - STANCE));
 }
 
-function poseWalk({ stride, time, fall }: BirdClock, motion: BirdMotion, out: BirdPose): BirdPose {
+function poseWalk({ stride, time, fall, turns }: BirdClock, motion: BirdMotion, out: BirdPose): BirdPose {
   const { speed, turnRate } = motion;
   // Turning on the spot also moves the feet, in opposite directions.
   const turning = turnRate * FOOT_SPREAD;
@@ -303,7 +311,7 @@ function poseWalk({ stride, time, fall }: BirdClock, motion: BirdMotion, out: Bi
 
   // Just after a fall: a squashed landing, a swaying head and an indignant shake of the feathers.
   const squash = Math.exp(-time * 9) * Math.cos(time * 16);
-  const impact = fall > 0 ? 0.25 + 0.75 * ease(fall, 0.3, 0.9) : 0;
+  const impact = fall > 0 ? (turns > 0 ? 0.5 : 0.25) + 0.5 * ease(fall, 0.3, 0.8) : 0;
   const dazed = (0.5 + 0.5 * impact) * (1 - ease(time, 0.5, 1.5)) * (1 - 0.6 * moving);
   const shake = ease(time, 1.4, 1.55) * (1 - ease(time, 1.75, 2)) * Math.sin(time * 62);
   const resting = (1 - moving) * ease(time, 2, 2.6);
