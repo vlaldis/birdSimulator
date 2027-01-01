@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { STRIDE_LENGTH } from '../../sim/people';
 import type { Person } from '../../sim/street-life';
 import { createFarPerson, createNearPerson } from './geometry';
 import { lookOf, type Look } from './looks';
-import { createPersonMaterials, STRIDE_LENGTH, type PersonMaterials } from './material';
+import { createPersonMaterials, type PersonMaterials } from './material';
 
 export interface PeopleView {
   readonly object: THREE.Object3D;

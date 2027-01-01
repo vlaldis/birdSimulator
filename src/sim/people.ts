@@ -24,8 +24,8 @@ const HURRY = 1.5;
 const ACCELERATION = 4;
 const TURN_RATE = 4;
 const FACE_RESPONSE = 8;
-/** Distance covered in two paces, as a share of the height. */
-const STRIDE_LENGTH = 0.82;
+/** Distance covered in two paces, which is one full turn of `stride`, as a share of the height. */
+export const STRIDE_LENGTH = 0.82;
 /** A person who has to turn around does so almost on the spot. */
 const TURNING_PACE = 0.1;
 

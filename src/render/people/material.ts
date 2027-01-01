@@ -1,10 +1,7 @@
 import * as THREE from 'three';
-import { JUMP_DURATION, OUTRAGE_DURATION } from '../../sim/people';
+import { JUMP_DURATION, OUTRAGE_DURATION, STRIDE_LENGTH } from '../../sim/people';
 import { MODEL_HEIGHT, PAINT, SHOUT, SPLAT } from './geometry';
 import { OPTION } from './looks';
-
-/** One full turn of `Person.stride` covers this share of the height. Has to match the simulation, or feet slide. */
-export const STRIDE_LENGTH = 0.82;
 
 /**
  * How far towards the sun people look for shadows, in metres: past themselves, because the shadow map is too coarse
