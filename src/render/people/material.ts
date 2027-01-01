@@ -61,18 +61,24 @@ const POSE = /* glsl */ `
     return (lower ? middle : from) + turn * v;
   }
 
-  /** Lift of the ankle and its distance behind the hip. The foot on the ground moves back evenly, like the street. */
-  vec2 ankleAt(float phase, out float pitch) {
+  /**
+   * Lift of the ankle and its distance behind the hip. The foot on the ground moves back evenly, like the street, and
+   * rolls over the heel and then over the ball.
+   */
+  vec2 ankleAt(float phase, float walk, out float pitch) {
+    vec2 ankle;
     if (phase < 0.5) {
       float s = phase * 2.0;
-      float landing = 1.0 - smoothstep(0.0, 0.2, s);
-      float push = smoothstep(0.6, 1.0, s);
-      pitch = 0.32 * landing - 0.6 * push;
-      return vec2(0.02 * landing + 0.075 * push, HALF_PACE * (2.0 * s - 1.0));
+      pitch = 0.32 * (1.0 - smoothstep(0.0, 0.2, s)) - 0.6 * smoothstep(0.55, 1.0, s);
+      ankle = vec2(0.0, HALF_PACE * (2.0 * s - 1.0));
+    } else {
+      float s = phase * 2.0 - 1.0;
+      pitch = mix(-0.6, 0.32, smoothstep(0.1, 0.9, s));
+      ankle = vec2(0.07 * sin(PI * s), HALF_PACE * (1.0 - 2.0 * smoothstep(0.0, 1.0, s)));
     }
-    float s = phase * 2.0 - 1.0;
-    pitch = mix(-0.6, 0.32, smoothstep(0.1, 0.8, s));
-    return vec2(mix(0.075, 0.02, s) + 0.07 * sin(PI * s), HALF_PACE * (1.0 - 2.0 * smoothstep(0.0, 1.0, s)));
+    pitch *= walk;
+    vec3 support = vec3(0.0, -ANKLE, pitch < 0.0 ? -0.12 : 0.075);
+    return ankle * walk + (support - turnX(support, pitch)).yz;
   }
 
   /** The vertex in the world; turns the normal too. */
@@ -118,9 +124,9 @@ const POSE = /* glsl */ `
       int segment = joint - (right ? 9 : 6);
       float side = right ? 1.0 : -1.0;
       float pitch;
-      vec2 pace = ankleAt(fract(phase + (right ? 0.5 : 0.0)), pitch) * walk;
+      vec2 pace = ankleAt(fract(phase + (right ? 0.5 : 0.0)), walk, pitch);
       // Toes point down in the air.
-      pitch = pitch * walk - 0.7 * airborne;
+      pitch -= 0.7 * airborne;
       float apart = max(despair, fist);
       vec3 from = hip + vec3(side * 0.085 * hips, 0.0, 0.0);
       vec3 ankle = vec3(from.x + side * 0.05 * apart, ANKLE + pace.x + hop * 1.15, pace.y);
