@@ -42,7 +42,7 @@ export const createWorld = (seed: number): World => ({ bird: { ...START }, life:
 export function stepWorld(world: World, intent: PlayerIntent, dt: number): void {
   const { life } = world;
   // Before the bird moves, so that the drop goes exactly where the player last saw the prediction.
-  if (intent.drop) releaseDrop(life, world.bird);
+  if (intent.drop) releaseDrop(life, world.bird, SOLIDS);
   world.bird = stepBird(world.bird, intent, dt, SOLIDS);
   stepPeople(life, WALK_GRAPH, world.bird, dt);
   stepPoop(life, SOLIDS, dt);

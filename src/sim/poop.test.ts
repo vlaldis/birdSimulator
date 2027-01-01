@@ -57,7 +57,7 @@ function step(life: StreetLife, seconds: number, solids: readonly Building[] = [
 /** Drops once and waits for the landing. Returns how long it took. */
 function drop(life: StreetLife, bird: BirdState, solids: readonly Building[] = [], dt = DT): number {
   life.cooldown = 0;
-  releaseDrop(life, bird);
+  releaseDrop(life, bird, solids);
   let steps = 0;
   for (; life.drops.length > 0; steps++) stepPoop(life, solids, dt);
   return steps * dt;
@@ -70,7 +70,7 @@ const chimney: Building = { x: 2, z: -26, width: 1, depth: 0.7, height: 12 };
 describe('releaseDrop', () => {
   it('starts just behind a flying bird, with its velocity', () => {
     const life = createLife();
-    releaseDrop(life, flying({ yaw: Math.PI / 2, pitch: -0.5, speed: 20 }));
+    releaseDrop(life, flying({ yaw: Math.PI / 2, pitch: -0.5, speed: 20 }), []);
     const [released] = life.drops;
     expect(released!.x).toBeCloseTo(-0.1, 9);
     expect(released!.z).toBeCloseTo(0, 9);
@@ -81,7 +81,7 @@ describe('releaseDrop', () => {
 
   it('pushes the drop backwards from a walking bird', () => {
     const life = createLife();
-    releaseDrop(life, standing(0, { speed: 0.4 }));
+    releaseDrop(life, standing(0, { speed: 0.4 }), []);
     expect(life.drops[0]!.vz).toBeCloseTo(0.6, 9);
     expect(life.drops[0]!.vy).toBe(0);
   });
@@ -89,21 +89,21 @@ describe('releaseDrop', () => {
   it('waits for the cooldown', () => {
     const life = createLife();
     const bird = flying({ y: 150 });
-    releaseDrop(life, bird);
-    releaseDrop(life, bird);
+    releaseDrop(life, bird, []);
+    releaseDrop(life, bird, []);
     expect(life.drops).toHaveLength(1);
     step(life, COOLDOWN - 2 * DT);
-    releaseDrop(life, bird);
+    releaseDrop(life, bird, []);
     expect(life.drops).toHaveLength(1);
     step(life, 3 * DT);
-    releaseDrop(life, bird);
+    releaseDrop(life, bird, []);
     expect(life.drops).toHaveLength(2);
     expect(life.drops[0]!.id).not.toBe(life.drops[1]!.id);
   });
 
   it.each(['falling', 'takingOff'] as const)('does nothing while the bird is %s', (mode) => {
     const life = createLife();
-    releaseDrop(life, flying({ mode }));
+    releaseDrop(life, flying({ mode }), []);
     expect(life).toEqual(createLife());
     const landing = emptyLanding();
     expect(predictLanding(flying({ mode }), [], [], landing)).toBe(false);
@@ -114,7 +114,7 @@ describe('releaseDrop', () => {
     const life = createLife();
     for (let i = 0; i < MAX_DROPS + 5; i++) {
       life.cooldown = 0;
-      releaseDrop(life, flying());
+      releaseDrop(life, flying(), []);
     }
     expect(life.drops).toHaveLength(MAX_DROPS);
   });
@@ -217,8 +217,11 @@ describe('hitting people', () => {
     [HIT_RADIUS - 0.01, 1],
     [HIT_RADIUS + 0.01, 0],
   ])('from a drop %f m beside them: %i', (x, hits) => {
-    const life = createLife([personAt(x, 0)]);
-    drop(life, above(10));
+    const life = createLife();
+    releaseDrop(life, above(10), []);
+    // Too late for the aim assist.
+    life.people.push(personAt(x, 0));
+    step(life, 2);
     expect(life.score.hits).toBe(hits);
     expect(life.splats).toHaveLength(1 - hits);
   });
@@ -289,6 +292,66 @@ describe('hitting people', () => {
   });
 });
 
+describe('aim assist', () => {
+  /** Where an unassisted drop from 20 m comes down, about half a metre above the street. */
+  const z = -25.2;
+  const release = (people: Person[], solids: readonly Building[] = [], bird = flying()) => {
+    const life = createLife(people);
+    releaseDrop(life, bird, solids);
+    return life.drops[0]!;
+  };
+  const unbent = release([]);
+
+  it.each([
+    ['beside', 2.2, 0],
+    ['beyond', 0, -2.2],
+    ['before', 0, 2.2],
+  ])('hits a person who stands 2.2 m %s the landing', (_, dx, dz) => {
+    const life = createLife([personAt(dx, z + dz)]);
+    drop(life, flying());
+    expect(life.score.hits).toBe(1);
+  });
+
+  it('leaves the drop alone when nobody clean is close', () => {
+    expect(release([personAt(3.5, z), personAt(0, z - 3.5)])).toEqual(unbent);
+    expect(release([personAt(1, z, { dirtyFor: 1 })])).toEqual(unbent);
+  });
+
+  it('bends only a little, and less in a short fall', () => {
+    for (const y of [3, 5, 10, 20, 60]) {
+      const bird = flying({ y });
+      const straight = release([], [], bird);
+      let bend = 0;
+      for (let x = 0; x < 4; x += 0.1) {
+        const person = personAt(x, straight.z + straight.vz * Math.sqrt((2 * (y - 0.5)) / 12));
+        const bent = release([person], [], bird);
+        bend = Math.max(bend, Math.hypot(bent.vx - straight.vx, bent.vz - straight.vz));
+      }
+      expect(bend).toBeGreaterThan(0.5);
+      expect(bend).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('prefers the person nearest to the landing, in any order', () => {
+    const near = personAt(-1, z, { id: 1 });
+    const far = personAt(1.5, z, { id: 2 });
+    for (const people of [[near, far], [far, near]]) expect(release(people).vx).toBeLessThan(0);
+  });
+
+  it('never pulls a drop through a wall, but takes the next person who is free', () => {
+    const wall: Building = { x: 1, z, width: 0.2, depth: 30, height: 15 };
+    const behind = personAt(1.6, z, { id: 1 });
+    expect(release([behind], [wall])).toEqual(unbent);
+    const free = personAt(-1.9, z, { id: 2 });
+    for (const people of [[behind, free], [free, behind]]) expect(release(people, [wall]).vx).toBeLessThan(0);
+  });
+
+  it('does not help a bird that is too low to hit anybody', () => {
+    const bird = flying({ y: 1.4 });
+    expect(release([personAt(0.3, -5)], [], bird)).toEqual(release([], [], bird));
+  });
+});
+
 describe('predictLanding', () => {
   const solids = [
     ...CITY,
@@ -321,6 +384,29 @@ describe('predictLanding', () => {
     expect(surfaces.size).toBe(3);
   });
 
+  it('agrees with the real drop also when it is bent to somebody among the houses', () => {
+    const random = { seed: 5 };
+    const people = createPeople(createWalkGraph(CITY), 1200, random).map((person) => ({ ...person, speed: 0 }));
+    const landing = emptyLanding();
+    let hits = 0;
+    for (let i = 0; i < 300; i++) {
+      const bird = flying({
+        x: Math.round(nextRandom(random) * 10 - 5) * 30 + nextRandom(random) * 12 - 6,
+        y: 5 + 30 * nextRandom(random),
+        z: nextRandom(random) * 300 - 150,
+        yaw: nextRandom(random) < 0.5 ? 0 : Math.PI,
+      });
+      predictLanding(bird, people, solids, landing);
+      const life = createLife(people.map((person) => ({ ...person })));
+      drop(life, bird, solids);
+      expect(life.score.hits).toBe(landing.willHit ? 1 : 0);
+      hits += life.score.hits;
+      const [splat] = life.splats;
+      if (splat) for (const key of ['x', 'y', 'z'] as const) expect(splat[key]).toBeCloseTo(landing[key], 6);
+    }
+    expect(hits).toBeGreaterThan(30);
+  });
+
   it('tells whether a person who walks straight on will be hit, and agrees with the real drop', () => {
     const random = { seed: 4 };
     const landing = emptyLanding();
@@ -337,7 +423,7 @@ describe('predictLanding', () => {
       predictLanding(bird, [personAt(99, 99), person], [], landing);
 
       const life = createLife([person]);
-      releaseDrop(life, bird);
+      releaseDrop(life, bird, []);
       // In fine steps, because within one step people stand still.
       while (life.drops.length > 0) {
         person.x += (Math.sin(yaw) * speed) / 1000;

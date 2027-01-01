@@ -29,6 +29,16 @@ export const SPLAT_LIFETIME = 90;
 /** Keeps a step that ends exactly on a roof from taking it for a wall. */
 const ROUNDING = 1e-6;
 
+/**
+ * A drop that would come down this close to a clean person is bent so that it hits them. People are small and the bird
+ * is fast, so without help the moment to press would be too short for anybody to react to.
+ */
+const ASSIST_RADIUS = 2.5;
+/** Largest change of the velocity, so that the bend cannot be seen in a short fall either. */
+const ASSIST_SPEED = 2;
+/** The point of a person that the bent path leads to, above the ground. */
+const AIM_HEIGHT = 0.5;
+
 const canDrop = ({ mode }: BirdState) => mode === 'flying' || mode === 'walking';
 
 /** Gives the drop the place and the velocity at which it leaves the bird. */
@@ -48,11 +58,15 @@ function launch(bird: BirdState, drop: Drop): void {
 
 const emptyDrop = (id: number): Drop => ({ id, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, fallen: 0 });
 
-/** Releases one drop, unless the last one was a moment ago or the bird is falling or taking off. */
-export function releaseDrop(life: StreetLife, bird: BirdState): void {
+/**
+ * Releases one drop, unless the last one was a moment ago or the bird is falling or taking off. It goes where
+ * `predictLanding` says.
+ */
+export function releaseDrop(life: StreetLife, bird: BirdState, solids: readonly Building[]): void {
   if (life.cooldown > 0 || !canDrop(bird) || life.drops.length >= MAX_DROPS) return;
   const drop = emptyDrop(life.nextId++);
   launch(bird, drop);
+  assist(drop, life.people, solids);
   life.drops.push(drop);
   life.cooldown = COOLDOWN;
 }
@@ -121,6 +135,34 @@ function findImpact(drop: Drop, solids: readonly Building[]): void {
       setImpact(start, 0, 1, 0);
     }
   }
+}
+
+/** Bends the path of a new drop to the nearest clean person who will be close to it, if no wall or roof is in the way. */
+function assist(drop: Drop, people: readonly Person[], solids: readonly Building[]): void {
+  if (drop.y <= AIM_HEIGHT + MIN_FALL) return;
+  const seconds = timeToHeight(drop, AIM_HEIGHT);
+  const x = drop.x + drop.vx * seconds;
+  const z = drop.z + drop.vz * seconds;
+  let { vx, vz } = drop;
+  let nearest = Math.min(ASSIST_RADIUS, ASSIST_SPEED * seconds);
+  for (let i = 0; i < people.length; i++) {
+    const person = people[i]!;
+    if (person.dirtyFor > 0) continue;
+    const walk = person.speed * seconds;
+    if (Math.abs(person.x - x) > nearest + walk || Math.abs(person.z - z) > nearest + walk) continue;
+    const thereX = person.x + Math.sin(person.yaw) * walk;
+    const thereZ = person.z - Math.cos(person.yaw) * walk;
+    const distance = Math.sqrt((thereX - x) ** 2 + (thereZ - z) ** 2);
+    if (distance >= nearest) continue;
+    drop.vx = (thereX - drop.x) / seconds;
+    drop.vz = (thereZ - drop.z) / seconds;
+    findImpact(drop, solids);
+    if (impact.seconds < seconds) continue;
+    nearest = distance;
+    ({ vx, vz } = drop);
+  }
+  drop.vx = vx;
+  drop.vz = vz;
 }
 
 /** Seconds until the drop hits someone who moves at this velocity, or Infinity. The height is that of the person. */
@@ -233,6 +275,7 @@ export function predictLanding(
 ): boolean {
   if (!canDrop(bird)) return false;
   launch(bird, predicted);
+  assist(predicted, people, solids);
   findImpact(predicted, solids);
   const { seconds, nx, ny, nz } = impact;
   out.x = predicted.x + predicted.vx * seconds;
