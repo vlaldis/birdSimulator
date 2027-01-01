@@ -83,7 +83,7 @@ function drawSheet(): Preview {
   const detailed = { near: createBuildings(CITY_DESIGN, Infinity), far: createBuildings(CITY_DESIGN, 0) };
   scene.add(createGround(CITY));
   /** Everything that moves, always with the bird in the picture. */
-  const street = showStreetLife(scene);
+  const street = showStreetLife(scene, environment.backdrop);
 
   // The lens of the game camera.
   const camera = new THREE.PerspectiveCamera(65, CELL.width / CELL.height, 0.03, 600);
@@ -168,7 +168,7 @@ function drawSheet(): Preview {
 }
 
 /** People, a drop, a splat, the landing ring and the bird. */
-function showStreetLife(scene: THREE.Scene) {
+function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[]) {
   const life: StreetLife = {
     ...createStreetLife(1),
     drops: [{ id: 1, x: 1, y: 12, z: 45, vx: 0, vy: -9, vz: -14, fallen: 5 }],
@@ -185,15 +185,13 @@ function showStreetLife(scene: THREE.Scene) {
   const loose = createLooseFeathers(NANDAY, SOLIDS).object;
   bird.add(model.object, loose, createContactSpot(NANDAY, SOLIDS).object);
   bird.visible = false;
-  // Sky and clouds are the only parts of the scene that ignore the haze.
-  const sky = scene.children.filter((child) => child instanceof THREE.Mesh && !(child.material as THREE.MeshBasicMaterial).fog);
   scene.add(people.object, poop.object, bird);
 
   let buildings: ReturnType<typeof createBuildings>;
   const splatCam = createSplatCam({
     container: document.body,
     solids: SOLIDS,
-    hidden: [...sky, bird, poop.marker],
+    hidden: [...backdrop, bird, poop.marker],
     prepare(camera) {
       people.update(life.people, camera, 1);
       buildings.update(camera.position, undefined, 'simple');
