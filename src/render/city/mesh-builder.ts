@@ -240,12 +240,12 @@ export class MeshBuilder {
   }
 
   /**
-   * Sorts the faces by direction, so that those facing away from the camera can be left out. Fine detail can be left
-   * out too.
+   * Sorts the faces by direction, so that those facing away from the camera can be left out. Without fine
+   * detail its stand-ins are drawn instead.
    */
   buildSided(): SidedGeometry {
     const index: number[] = [];
-    const all = this.sortByDirection(index, () => true);
+    const all = this.sortByDirection(index, (detail) => detail !== 'plain');
     const coarse = this.details.includes('fine') ? this.sortByDirection(index, (detail) => detail !== 'fine') : all;
     const geometry = this.buildVertices(index);
     return {

@@ -131,8 +131,6 @@ export function createPeopleView(): PeopleView {
   const view = new THREE.Matrix4();
   const sphere = new THREE.Sphere(new THREE.Vector3(), RADIUS);
   const eye = new THREE.Vector3();
-  /** Positions in the list of the close people outside the picture. */
-  const outside: number[] = [];
 
   return {
     object,
@@ -140,24 +138,23 @@ export function createPeopleView(): PeopleView {
       camera.updateMatrixWorld();
       eye.setFromMatrixPosition(camera.matrixWorld);
       frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-      near.count = far.count = outside.length = 0;
-      const measure = (person: Person) => sphere.center.set(person.x, MIDDLE, person.z).distanceTo(eye);
-      const add = (i: number, distance: number) => {
-        const person = people[i]!;
-        let known = looks[i];
-        if (known?.from !== person.look) known = looks[i] = { from: person.look, look: lookOf(person.look) };
-        const crowd = distance < NEAR_DISTANCE && near.count < near.limit ? near : far;
-        if (crowd.count < crowd.limit) crowd.add(person, known.look, alpha, sizeAt(distance));
-      };
-      for (let i = 0; i < people.length; i++) {
-        const distance = measure(people[i]!);
-        if (distance >= FADE_END) continue;
-        if (frustum.intersectsSphere(sphere)) add(i, distance);
-        else if (distance <= SHADOW_DISTANCE) outside.push(i);
+      near.count = far.count = 0;
+      // First those in the picture, then the close ones outside it.
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < people.length; i++) {
+          const person = people[i]!;
+          sphere.center.set(person.x, MIDDLE, person.z);
+          const distance = sphere.center.distanceTo(eye);
+          if (distance >= (pass === 0 ? FADE_END : SHADOW_DISTANCE) || frustum.intersectsSphere(sphere) !== (pass === 0)) continue;
+          let known = looks[i];
+          if (known?.from !== person.look) known = looks[i] = { from: person.look, look: lookOf(person.look) };
+          const crowd = distance < NEAR_DISTANCE && near.count < near.limit ? near : far;
+          if (crowd.count < crowd.limit) crowd.add(person, known.look, alpha, sizeAt(distance));
+        }
+        if (pass > 0) continue;
+        near.inPicture = near.count;
+        far.inPicture = far.count;
       }
-      near.inPicture = near.count;
-      far.inPicture = far.count;
-      for (const i of outside) add(i, measure(people[i]!));
       near.upload();
       far.upload();
     },

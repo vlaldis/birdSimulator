@@ -66,6 +66,8 @@ const CLEAR_AROUND_BIRD = [0.16, 0.34] as const;
 export const FINE_DISTANCE = 28;
 /** The bars of windows, thinner than half a pixel from further away, are drawn within this distance. */
 const BAR_DISTANCE = 150;
+/** Width of these bars. */
+const FAR_BAR = 0.08;
 /** Shadows are cast by boxes hidden behind the deepest recess of the facades. */
 export const CASTER_INSET = 0.36;
 const WHITE = new THREE.Color(0xffffff);
@@ -83,8 +85,8 @@ interface Facade {
 /** One version of a chunk. */
 interface Level {
   readonly object: THREE.Object3D;
-  /** Leaves out what the camera cannot see. */
-  update(camera: THREE.Vector3): void;
+  /** Leaves out what the camera cannot see. `hasBars` is for the windows of the far version. */
+  update(camera: THREE.Vector3, hasBars: boolean): void;
 }
 interface Placement {
   matrix: THREE.Matrix4;
@@ -160,7 +162,7 @@ export function createBuildings(designs: readonly BuildingDesign[], nearDistance
     const far = factory.createFar(chunk);
     near.object.visible = false;
     object.add(near.object, far.object);
-    return { bounds, near, far, isNear: false };
+    return { bounds, near, far, isNear: false, hasBars: false };
   });
 
   return {
@@ -171,10 +173,14 @@ export function createBuildings(designs: readonly BuildingDesign[], nearDistance
       if (isFull) factory.birdPosition.copy(bird);
       for (const level of levels) {
         const { bounds, near, far } = level;
-        if (isFull) level.isNear = bounds.distanceToPoint(camera) < nearDistance + (level.isNear ? HYSTERESIS : 0);
+        if (isFull) {
+          const distance = bounds.distanceToPoint(camera);
+          level.isNear = distance < nearDistance + (level.isNear ? HYSTERESIS : 0);
+          level.hasBars = distance < BAR_DISTANCE + (level.hasBars ? HYSTERESIS : 0);
+        }
         near.object.visible = isFull && level.isNear;
         far.object.visible = !near.object.visible;
-        (near.object.visible ? near : far).update(camera);
+        (near.object.visible ? near : far).update(camera, level.hasBars);
       }
     },
   };
@@ -306,10 +312,10 @@ function createFactory() {
     const mesh = new MeshBuilder();
     const lifts: number[] = [];
     const paint: Paint = { wall: WHITE, accent: WHITE, curtain: 0 };
-    const addFlat = (rect: Rect, color: THREE.Color, matrix: THREE.Matrix4, lift: number, top = color, isFine = false) => {
+    const addFlat = (rect: Rect, color: THREE.Color, matrix: THREE.Matrix4, lift: number, top = color, as?: 'asFine' | 'asPlain') => {
       const flat = new MeshBuilder();
       const draw = () => flat.panel(rect, 0, color, TINT.none, top);
-      if (isFine) flat.asFine(draw);
+      if (as) flat[as](draw);
       else draw();
       mesh.add(flat, matrix, paint);
       lifts.push(lift, lift, lift, lift);
@@ -360,11 +366,16 @@ function createFactory() {
           const curtain = curtainAt(seed, floor, side, index);
           // The bars of the window lighten its colour a little.
           const glass = (color: THREE.Color) => color.clone().lerp(CURTAIN, curtain).lerp(TRIM, 0.05);
-          addFlat(grown(opening, -0.08), glass(GLASS), storey, 2, glass(GLASS_TOP));
+          const pane = grown(opening, -0.08);
+          addFlat(pane, glass(GLASS), storey, 2, glass(GLASS_TOP), 'asFine');
+          // Without bars the glass is lighter by the share that they cover, so that the window keeps its brightness.
+          const covered = ((panes - 1) * FAR_BAR) / (pane[2] - pane[0]);
+          const mixed = (color: THREE.Color) => glass(color).lerp(TRIM, covered);
+          addFlat(pane, mixed(GLASS), storey, 4, mixed(GLASS_TOP), 'asPlain');
           const paneWidth = (opening[2] - opening[0]) / panes;
-          for (let pane = 1; pane < panes; pane++) {
-            const middle = opening[0] + pane * paneWidth;
-            addFlat([middle - 0.04, opening[1] + 0.08, middle + 0.04, opening[3] - 0.08], TRIM, storey, 3, TRIM, true);
+          for (let bar = 1; bar < panes; bar++) {
+            const middle = opening[0] + bar * paneWidth;
+            addFlat([middle - FAR_BAR / 2, opening[1] + 0.08, middle + FAR_BAR / 2, opening[3] - 0.08], TRIM, storey, 3, TRIM, 'asFine');
           }
           if (!style.corners) continue;
           if (index === 0) addFlat([0, 0, CORNER_WIDTH, STOREY_HEIGHT], TRIM, storey, 2);
@@ -399,9 +410,7 @@ function createFactory() {
     sided.geometry.setAttribute('lift', new THREE.BufferAttribute(new Uint8Array(lifts), 1));
     const object = new THREE.Mesh(sided.geometry, farMaterial);
     object.receiveShadow = true;
-    sided.geometry.computeBoundingBox();
-    const extent = sided.geometry.boundingBox!;
-    return { object, update: (camera) => sided.update(camera, extent.distanceToPoint(camera) < BAR_DISTANCE) };
+    return { object, update: sided.update };
   }
 
   return { createNear, createFar, birdPosition };
