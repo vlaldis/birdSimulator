@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { birdState, climbAboveRoofs, fakePointerLock, hint, ignoreRealInput, playGame } from './game';
+import { birdState, climbAboveRoofs, fakePointerLock, focusWindow, hint, ignoreRealInput, playGame } from './game';
 
 const turnRate = async (page: Page) => (await birdState(page)).turnRate;
 const pitch = async (page: Page) => (await birdState(page)).pitch;
@@ -144,7 +144,7 @@ test('dragging with the right button looks around with a captured mouse, and Esc
 for (const captured of [false, true]) {
   test(`a real right-button drag shows the bird from the front, pointer captured: ${captured}`, () => {
     test.skip(captured && !!process.env.CI, 'Real pointer lock needs a focused window');
-    return playGame(async (page) => {
+    return playGame(async (page, app) => {
       await ignoreRealInput(page, { exceptMouse: true });
       await climbAboveRoofs(page);
       const { yaw } = await birdState(page);
@@ -157,6 +157,7 @@ for (const captured of [false, true]) {
 
       await page.mouse.move(60, 180);
       if (captured) {
+        await focusWindow(app);
         await page.mouse.click(60, 180);
         await expect.poll(isCaptured).toBe(true);
       }
