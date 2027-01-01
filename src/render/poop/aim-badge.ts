@@ -4,9 +4,9 @@ import type { Aim } from './marker';
 export interface AimBadge {
   /**
    * `covered` is the height in CSS pixels at the bottom of the window where something lies over the picture. Returns
-   * how far the badge has taken over from the ring: 0 when only the ring shows, 1 when only the badge does.
+   * 1 when the badge shows the landing, and 0 when the ring has to.
    */
-  update(aim: Aim, camera: THREE.PerspectiveCamera, covered: number, dt: number): number;
+  update(aim: Aim, camera: THREE.PerspectiveCamera, covered: number, dt: number): 0 | 1;
 }
 
 /** Where to draw the badge, in CSS pixels from the middle of the window, to the right and down. */
@@ -15,7 +15,7 @@ export interface BadgePlace {
   y: number;
   /** Direction of the landing on the screen in radians, clockwise from the right. */
   angle: number;
-  /** How far the landing is beyond the edge; 0 when it can be seen. */
+  /** How far the landing is beyond the edge; negative when it is in the free part of the window. */
   outside: number;
 }
 
@@ -25,8 +25,11 @@ const HALF = 32;
 const EDGE = 48;
 /** From the middle of the badge to the bottom or the hint there. */
 const BOTTOM_EDGE = 44;
-/** The badge takes over while the ring moves this far beyond the edge. So short that the two never look like two rings. */
-const TAKE_OVER = 14;
+/**
+ * The badge takes over when the landing is this far beyond the edge, and the ring when it is as far inside. In between
+ * nothing changes, so that a landing near the edge does not switch back and forth.
+ */
+export const HANDOVER = 12;
 /** The badge stays in the lower part of the window even above a tall hint. */
 const MAX_COVERED = 0.3;
 /** How quickly the badge moves when the hint comes or goes, per second. */
@@ -46,7 +49,8 @@ export function placeBadge(
 ): BadgePlace {
   const depth = -landing.z;
   const x = (landing.x / lens.x) * (width / 2);
-  const y = (-landing.y / lens.y) * (height / 2);
+  // Exactly in the middle there is no direction to an edge, so take the one down.
+  const y = (-landing.y / lens.y) * (height / 2) || (x === 0 ? 1e-9 : 0);
   const bottom = height / 2 - Math.min(covered, height * MAX_COVERED) - BOTTOM_EDGE;
   const side = width / 2 - EDGE;
   const edge = Math.min(side / Math.abs(x), (y > 0 ? bottom : height / 2 - EDGE) / Math.abs(y));
@@ -55,10 +59,12 @@ export function placeBadge(
   out.x = x * scale;
   out.y = y * scale;
   out.angle = Math.atan2(y, x);
-  if (seen) out.outside = 0;
-  else out.outside = depth > 0 ? Math.hypot(x, y) * (1 / depth - edge) : Infinity;
+  out.outside = depth > 0 ? Math.hypot(x, y) * (1 / depth - edge) : Infinity;
   return out;
 }
+
+/** Whether the badge shows the landing instead of the ring, given whether it did in the last picture. Never both. */
+export const showsBadge = (outside: number, before: boolean) => (Math.abs(outside) > HANDOVER ? outside > 0 : before);
 
 const SVG = `
   <svg width="${HALF * 2}" height="${HALF * 2}" viewBox="-32 -32 64 64" fill="none" stroke-linejoin="round" stroke-linecap="round">
@@ -88,23 +94,22 @@ export function createAimBadge(container: HTMLElement): AimBadge {
   return {
     update(aim, camera, covered, dt) {
       free = free < 0 ? covered : free + (covered - free) * (1 - Math.exp(-RESPONSE * dt));
+      let show = false;
       if (aim.visible) {
         lens.y = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
         lens.x = lens.y * camera.aspect;
         landing.copy(aim.place).applyMatrix4(camera.matrixWorldInverse);
         placeBadge(landing, lens, window.innerWidth, window.innerHeight, free, place);
+        show = showsBadge(place.outside, visible);
       }
-      const show = aim.visible && place.outside > 0;
       if (show !== visible) element.style.display = show ? 'block' : 'none';
       visible = show;
       if (!show) return 0;
-      const share = THREE.MathUtils.smoothstep(place.outside, 0, TAKE_OVER);
-      const size = (0.6 + 0.4 * share) * (1 + (BRIGHT_SIZE - 1) * aim.brightness) * aim.pulse;
-      element.style.opacity = String(share);
+      const size = (1 + (BRIGHT_SIZE - 1) * aim.brightness) * aim.pulse;
       element.style.color = aim.color.getStyle();
       element.style.transform = `translate(${place.x}px, ${place.y}px) scale(${size})`;
       arrow.setAttribute('transform', `rotate(${THREE.MathUtils.radToDeg(place.angle)})`);
-      return share;
+      return 1;
     },
   };
 }

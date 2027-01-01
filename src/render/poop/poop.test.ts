@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Building } from '../../sim/city';
 import { DIRTY_TIME, SPLAT_LIFETIME } from '../../sim/poop';
 import { createScore } from '../../sim/score';
 import type { Person, StreetLife } from '../../sim/street-life';
 import { streakText } from '../hud';
-import { placeBadge, type BadgePlace } from './aim-badge';
+import { createAimBadge, HANDOVER, placeBadge, showsBadge, type BadgePlace } from './aim-badge';
 import { BURST_TIME, createDrops } from './drops';
 import { createGlide } from './glide';
+import { createMarker } from './marker';
 import { chooseAngle, SHOW_TIME, slideAt } from './splat-cam';
 import { splatSize } from './splats';
 import { layOnSurface } from './surface';
@@ -158,6 +159,22 @@ describe('glide', () => {
     expect(glide.place.distanceTo(landing)).toBeLessThan(0.05);
   });
 
+  it('never goes past a person when the landing jumps in two consecutive frames', () => {
+    const glide = createGlide();
+    const landing = new THREE.Vector3();
+    const before = new THREE.Vector3();
+    for (let i = 0; i < 60; i++) {
+      landing.z -= 14 * dt;
+      if (i === 20) landing.x += 0.5;
+      if (i === 21) landing.x += 2.4;
+      glide.update(landing, flat, dt);
+      expect(glide.place.x).toBeLessThanOrEqual(landing.x);
+      if (i > 0) expect(before.distanceTo(glide.place)).toBeLessThan(1);
+      before.copy(glide.place);
+    }
+    expect(glide.place.distanceTo(landing)).toBeLessThan(0.05);
+  });
+
   it('starts at the landing after a reset', () => {
     const glide = createGlide();
     for (const z of [0, 1, 2]) glide.update(new THREE.Vector3(0, 0, z), flat, dt);
@@ -172,9 +189,20 @@ describe('placeBadge', () => {
     placeBadge(new THREE.Vector3(x, y, z), { x: 1, y: 0.5 }, 1000, 500, covered, { x: 0, y: 0, angle: 0, outside: 0 });
 
   it('is not needed while the ring is in the free part of the window', () => {
-    expect(place(1, -1, -10)).toMatchObject({ x: 50, y: 50, outside: 0 });
-    expect(place(0, -3.9, -10).outside).toBe(0);
+    expect(place(1, -1, -10)).toMatchObject({ x: 50, y: 50 });
+    expect(place(1, -1, -10).outside).toBeLessThan(0);
+    expect(place(0, -3.9, -10).outside).toBeLessThan(0);
     expect(place(0, -3.9, -10, 100).outside).toBeGreaterThan(0);
+  });
+
+  it('has a place for a landing exactly in the middle of the picture, in front of the camera and behind it', () => {
+    const middle = place(0, 0, -10);
+    expect(middle.outside).toBeLessThan(0);
+    expect(middle.outside).toBeGreaterThan(-Infinity);
+    expect(Math.hypot(middle.x, middle.y)).toBeCloseTo(0);
+    const { x, y } = place(0, 0, 10);
+    expect(x).toBe(0);
+    expect(y).toBeCloseTo(250 - 44);
   });
 
   it('stays above the hint and points to a landing below', () => {
@@ -192,6 +220,50 @@ describe('placeBadge', () => {
       last = next;
     }
     expect(last.outside).toBe(Infinity);
+  });
+});
+
+describe('handover from the ring to the badge', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows exactly one of them in every picture, also while it switches', () => {
+    const element = {
+      dataset: {},
+      style: { cssText: '', display: 'none' },
+      innerHTML: '',
+      querySelector: () => ({ setAttribute: () => {} }),
+    };
+    vi.stubGlobal('document', { createElement: () => element });
+    vi.stubGlobal('window', { innerWidth: 1000, innerHeight: 500 });
+    const badge = createAimBadge({ append: () => {} } as unknown as HTMLElement);
+    const marker = createMarker();
+    const ring = (marker.object as THREE.Mesh).material as THREE.Material;
+    // Looks along -Z, so the landing leaves the picture at the bottom.
+    const camera = new THREE.PerspectiveCamera(60, 2);
+    const seen: string[] = [];
+    for (let i = 0; i <= 400; i++) {
+      const y = -8 * Math.sin((i / 400) * Math.PI);
+      marker.update({ x: 0, y, z: -10, nx: 0, ny: 1, nz: 0, seconds: 1, willHit: false }, 1 / 60);
+      marker.fade(badge.update(marker.aim, camera, 0, 1 / 60));
+      const badgeShows = element.style.display === 'block';
+      // Nothing in between either: the ring is either gone or as strong as ever.
+      expect(ring.opacity).toBe(badgeShows ? 0 : 0.5);
+      const sign = badgeShows ? 'badge' : 'ring';
+      if (seen.at(-1) !== sign) seen.push(sign);
+    }
+    expect(seen).toEqual(['ring', 'badge', 'ring']);
+  });
+
+  it('does not change while the landing sways at the edge', () => {
+    for (const before of [false, true]) {
+      let badge = before;
+      for (let i = 0; i < 100; i++) {
+        badge = showsBadge(Math.sin(i) * (HANDOVER - 1), badge);
+        expect(badge).toBe(before);
+      }
+    }
+    expect(showsBadge(HANDOVER + 1, false)).toBe(true);
+    expect(showsBadge(-HANDOVER - 1, true)).toBe(false);
   });
 });
 
