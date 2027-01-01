@@ -286,6 +286,51 @@ describe('taking off', () => {
     expect(flight.every((bird) => bird.mode === 'flying')).toBe(true);
   });
 
+  /** As high as the tallest one in the city. */
+  const block: Building = { x: 0, z: 0, width: 16, depth: 16, height: 30 };
+  const crashes = (from: Partial<BirdState>, buildings: readonly Building[]) =>
+    takeOff({ ...standing, ...from }, buildings).flight.some((bird) => bird.mode === 'falling');
+
+  it.each([
+    [8.0153, 8.2025, 0.571],
+    [-7.8829, 8.2016, 4.882],
+    [8.2112, 7.7727, 4.487],
+  ])('does not clip the corner right beside it, at %f, %f facing %f', (x, z, yaw) => {
+    expect(crashes({ x, z, yaw }, [block])).toBe(false);
+  });
+
+  it('does not crash without input anywhere around an outer corner', () => {
+    const crashed: string[] = [];
+    for (let x = 7; x <= 8.8; x += 0.1) {
+      for (let z = 7; z <= 8.8; z += 0.1) {
+        const at = { ...standing, x: x + 0.0003, z: z + 0.0007 };
+        if (gapTo(block, at) < BIRD_RADIUS) continue;
+        for (let yaw = 0; yaw < 2 * Math.PI; yaw += 0.1) {
+          if (crashes({ ...at, yaw }, [block])) crashed.push(`${at.x}, ${at.z}, ${yaw}`);
+        }
+      }
+    }
+    expect(crashed).toEqual([]);
+  });
+
+  it('finds a free direction while flush against a flat wall, whatever its heading', () => {
+    for (let yaw = 0; yaw < 2 * Math.PI; yaw += 0.05) {
+      const { launch, flight } = takeOff({ ...standing, z: 8 + BIRD_RADIUS, yaw }, [block]);
+      expect(flight.every((bird) => bird.mode === 'flying')).toBe(true);
+      // Away from the wall, and no further round than needed.
+      expect(Math.cos(launch.yaw)).toBeLessThan(0);
+      expect(Math.abs(launch.yaw - yaw)).toBeLessThan(Math.PI / 2 + Math.PI / 6);
+    }
+  });
+
+  it('does not crash when it still overlaps the wall it has just dropped beside', () => {
+    for (const gap of [0.01, 0.05, 0.1, 0.15]) {
+      for (let yaw = 0; yaw < 2 * Math.PI; yaw += 0.1) {
+        expect(crashes({ z: 8 + gap, yaw }, [block])).toBe(false);
+      }
+    }
+  });
+
   it('turns to the side the player steers to, otherwise right', () => {
     const facingWall = { ...standing, z: -9.8 };
     const right = takeOff(facingWall, [wall]).launch.yaw;

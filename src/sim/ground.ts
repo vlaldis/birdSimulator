@@ -33,9 +33,12 @@ const HOP_PITCH_RESPONSE = 6;
 
 /** The free space needed to launch: a cone that widens from the bird up to a limit. */
 const CLEAR_DISTANCE = 12;
-const CLEAR_START = 0.5;
-const CLEAR_STEP = 0.25;
-const CLEAR_BASE = 0.15;
+/** Close enough to see a corner right beside the bird. */
+const CLEAR_START = 0.1;
+/** Distance between two samples as a share of their radius, so that they overlap well. */
+const CLEAR_SPACING = 1 / 3;
+/** Just below the radius of the bird, so that it can leave a wall that it touches. */
+const CLEAR_BASE = 0.19;
 const CLEAR_WIDENING = 0.15;
 const CLEAR_MAX_RADIUS = 1;
 const LAUNCH_ANGLE_STEP = Math.PI / 12;
@@ -154,10 +157,24 @@ export function stepWalk(
   return { ...next, y: support + STAND_HEIGHT, speed: moved.vx * forwardX + moved.vz * forwardZ };
 }
 
+/** Radius around the launch position that is free of buildings, up to `CLEAR_BASE`. */
+function freeRadius(x: number, y: number, z: number, buildings: readonly Building[]): number {
+  const contact = resolveCollision(x, y, z, CLEAR_BASE, buildings);
+  return contact ? CLEAR_BASE - Math.hypot(contact.x - x, contact.y - y, contact.z - z) : CLEAR_BASE;
+}
+
 /** Free distance ahead of a bird that launches from here in this direction, up to `CLEAR_DISTANCE`. */
-function clearDistance(x: number, y: number, z: number, yaw: number, buildings: readonly Building[]): number {
-  for (let distance = CLEAR_START; distance <= CLEAR_DISTANCE; distance += CLEAR_STEP) {
-    const radius = Math.min(CLEAR_MAX_RADIUS, CLEAR_BASE + CLEAR_WIDENING * distance);
+function clearDistance(
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  startRadius: number,
+  buildings: readonly Building[],
+): number {
+  let radius: number;
+  for (let distance = CLEAR_START; distance <= CLEAR_DISTANCE; distance += radius * CLEAR_SPACING) {
+    radius = Math.min(CLEAR_MAX_RADIUS, startRadius + CLEAR_WIDENING * distance);
     if (resolveCollision(x + Math.sin(yaw) * distance, y, z - Math.cos(yaw) * distance, radius, buildings)) {
       return distance;
     }
@@ -168,13 +185,15 @@ function clearDistance(x: number, y: number, z: number, yaw: number, buildings: 
 /** The free direction nearest to the heading. Of two equally near ones, the side the player steers to, else right. */
 function findLaunchYaw(bird: BirdState, turn: number, buildings: readonly Building[]): number {
   const y = bird.y - STAND_HEIGHT + LAUNCH_HEIGHT;
+  // Smaller than usual for a bird that still overlaps a wall it dropped beside; it must be able to fly away from it.
+  const startRadius = freeRadius(bird.x, y, bird.z, buildings);
   const firstSide = turn < 0 ? -1 : 1;
   let best = bird.yaw;
   let furthest = 0;
   for (let i = 0; i <= LAUNCH_ANGLES; i++) {
     for (const side of [firstSide, -firstSide]) {
       const yaw = bird.yaw + side * i * LAUNCH_ANGLE_STEP;
-      const distance = clearDistance(bird.x, y, bird.z, yaw, buildings);
+      const distance = clearDistance(bird.x, y, bird.z, yaw, startRadius, buildings);
       if (distance === Infinity) return yaw;
       if (distance <= furthest) continue;
       furthest = distance;
