@@ -1,5 +1,6 @@
 import type { Building } from '../sim/city';
 import type { BirdState } from '../sim/flight';
+import type { LookAngles } from './look-around';
 
 interface Point {
   x: number;
@@ -24,12 +25,25 @@ const MIN_HEIGHT = 0.1;
 const LOOK_AHEAD = 0.5;
 /** Keeps a horizontal view direction when a wall pushes the camera right above the bird. */
 const MIN_LOOK_AHEAD = 0.16;
+/** The same while the player looks around: closer, so that the whole bird stays in the picture right below the camera. */
+const LOOK_MIN_LOOK_AHEAD = 0.07;
 
 /** How quickly the camera catches up with the bird, per second. The height lags by about 0.4 m in the fastest dive. */
 const YAW_RESPONSE = 5;
 const HEIGHT_RESPONSE = 38;
 /** How quickly the camera returns to its usual place once nothing blocks the view, per second. */
 const RETURN_RESPONSE = 2.5;
+/** The same while the player looks around: a push from a wall on one side means nothing on the other. */
+const LOOK_RETURN_RESPONSE = 10;
+/** Closest to the centre of the bird while the player looks around, in metres, so that the camera stays out of its body. */
+export const LOOK_MIN_DISTANCE = 0.35;
+/** The rules for looking around grow up to this angle, in radians, so that the usual view does not change with a jump. */
+export const LOOK_FULL_ANGLE = 0.5;
+/**
+ * Turned around the bird, the camera can end up on the far side of a house, with no straight way back. After this many
+ * seconds without seeing the bird it cuts to its clear place.
+ */
+const MAX_HIDDEN_TIME = 0.2;
 /** How quickly the camera changes between the distances for flying and walking, per second. */
 const DISTANCE_RESPONSE = 3;
 /**
@@ -47,6 +61,7 @@ export const CAMERA_MARGIN = 0.1;
 /** Enough for the camera to slide along the walls of a street corner. */
 const MAX_SLIDES = 3;
 const ROUNDING = 1e-6;
+const STRAIGHT: LookAngles = { yaw: 0, pitch: 0 };
 
 type Axis = keyof Point;
 
@@ -63,9 +78,11 @@ const catchUp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 
 /**
  * A camera that trails the bird with a slight lag. It is never inside a building, and leaves one between itself and
- * the bird only for the moment it needs to move around a corner.
+ * the bird only for the moment it needs to move around a corner. The player can turn it around the bird.
  */
-export function createChaseCamera(buildings: readonly Building[]): (bird: BirdState, dt: number) => ChasePose {
+export function createChaseCamera(
+  buildings: readonly Building[],
+): (bird: BirdState, dt: number, look?: LookAngles) => ChasePose {
   // Everything below is reused, so that following the bird allocates nothing.
   const position: Point = { x: 0, y: 0, z: 0 };
   /** Where the camera stood in the previous frame. */
@@ -82,6 +99,10 @@ export function createChaseCamera(buildings: readonly Building[]): (bird: BirdSt
   /** 0 = at the distance for flying, 1 = for walking. */
   let closeness = 0;
   let started = false;
+  /** From the first look around until the view is back to normal and clear. */
+  let looking = false;
+  /** Seconds since a building came between the bird and a camera that looks around. */
+  let hiddenTime = 0;
 
   // Results of the current box, see clip().
   let enter = 0;
@@ -106,14 +127,15 @@ export function createChaseCamera(buildings: readonly Building[]): (bird: BirdSt
     leave = Math.min(leave, ((along > 0 ? max : min) - from) / along);
   }
 
-  function findHit(from: Readonly<Point>) {
+  /** Keeps `space` around the line free, or as much of it as there is around its start. */
+  function findHit(from: Readonly<Point>, space = CAMERA_MARGIN) {
     hit.t = 1;
     const reach = Math.hypot(position.x - from.x, position.y - from.y, position.z - from.z) + CAMERA_MARGIN;
     for (const { x, z, width, depth, height: roof } of buildings) {
       const gap = Math.max(Math.abs(from.x - x) - width / 2, Math.abs(from.z - z) - depth / 2, from.y - roof);
       if (gap > reach) continue;
       // Between two steps the drawn bird can cut a corner; the line must still start outside the box.
-      const margin = Math.min(CAMERA_MARGIN, gap - ROUNDING);
+      const margin = Math.min(space, gap - ROUNDING);
       const halfWidth = width / 2 + margin;
       const halfDepth = depth / 2 + margin;
       enter = -Infinity;
@@ -159,7 +181,24 @@ export function createChaseCamera(buildings: readonly Building[]): (bird: BirdSt
     clearLine(last);
   }
 
-  return (bird, dt) => {
+  /** Call after the camera has moved. Cuts to the clear place when the bird has been hidden for too long. */
+  function keepBirdInView(bird: BirdState, clearX: number, clearY: number, clearZ: number, dt: number) {
+    findHit(bird, 0);
+    hiddenTime = hit.t < 1 ? hiddenTime + dt : 0;
+    if (hiddenTime <= MAX_HIDDEN_TIME) return;
+    hiddenTime = 0;
+    position.x = clearX;
+    position.y = clearY;
+    position.z = clearZ;
+  }
+
+  /** Raises the camera above a bird that it is too close to. Nothing is ever above a free spot. */
+  function keepOutOfBird(bird: BirdState, nearest: number) {
+    const level = Math.hypot(position.x - bird.x, position.z - bird.z);
+    if (Math.hypot(level, position.y - bird.y) < nearest) position.y = bird.y + Math.sqrt(nearest ** 2 - level ** 2);
+  }
+
+  return (bird, dt, look = STRAIGHT) => {
     const first = !started;
     if (first) {
       started = true;
@@ -170,14 +209,23 @@ export function createChaseCamera(buildings: readonly Building[]): (bird: BirdSt
     yaw += (bird.yaw - yaw) * catchUp(YAW_RESPONSE, dt);
     height += (bird.y - height) * catchUp(HEIGHT_RESPONSE, dt);
     closeness += ((bird.mode === 'walking' ? 1 : 0) - closeness) * catchUp(DISTANCE_RESPONSE, dt);
-    const behind = BEHIND + (WALK_BEHIND - BEHIND) * closeness;
-    const forwardX = Math.sin(yaw);
-    const forwardZ = -Math.cos(yaw);
+    const straightBehind = BEHIND + (WALK_BEHIND - BEHIND) * closeness;
+    const straightAbove = ABOVE + (WALK_ABOVE - ABOVE) * closeness;
+    // Looking up or down moves the camera along a circle around the bird.
+    const cosPitch = Math.cos(look.pitch);
+    const sinPitch = Math.sin(look.pitch);
+    const behind = straightBehind * cosPitch + straightAbove * sinPitch;
+    const raised = straightAbove * (cosPitch - 1) - straightBehind * sinPitch;
+    const lookYaw = yaw + look.yaw;
+    const forwardX = Math.sin(lookYaw);
+    const forwardZ = -Math.cos(lookYaw);
+    const turned = Math.hypot(look.yaw, look.pitch);
+    const share = Math.min(1, turned / LOOK_FULL_ANGLE);
     const usualX = bird.x - forwardX * behind;
-    const usualY = height + ABOVE + (WALK_ABOVE - ABOVE) * closeness;
+    const usualY = height + ABOVE + (WALK_ABOVE - ABOVE) * closeness + raised;
     const usualZ = bird.z - forwardZ * behind;
 
-    const keep = 1 - catchUp(RETURN_RESPONSE, dt);
+    const keep = 1 - catchUp(turned > 0 ? LOOK_RETURN_RESPONSE : RETURN_RESPONSE, dt);
     position.x = usualX + push.x * keep;
     position.y = usualY + push.y * keep;
     position.z = usualZ + push.z * keep;
@@ -188,7 +236,10 @@ export function createChaseCamera(buildings: readonly Building[]): (bird: BirdSt
     push.z = position.z - usualZ;
 
     if (!first) moveSmoothly(bird, dt);
+    looking = turned > 0 || (looking && hiddenTime > 0);
+    if (looking) keepBirdInView(bird, usualX + push.x, usualY + push.y, usualZ + push.z, dt);
     position.y = Math.max(position.y, MIN_HEIGHT);
+    keepOutOfBird(bird, LOOK_MIN_DISTANCE * share);
     last.x = position.x;
     last.y = position.y;
     last.z = position.z;
@@ -197,7 +248,8 @@ export function createChaseCamera(buildings: readonly Building[]): (bird: BirdSt
     offset.z = position.z - bird.z;
 
     const distance = Math.hypot(position.x - bird.x, position.z - bird.z);
-    const ahead = Math.max(distance * LOOK_AHEAD, MIN_LOOK_AHEAD);
+    const nearest = MIN_LOOK_AHEAD + (LOOK_MIN_LOOK_AHEAD - MIN_LOOK_AHEAD) * share;
+    const ahead = Math.max(distance * LOOK_AHEAD, nearest);
     target.x = bird.x + forwardX * ahead;
     target.y = bird.y;
     target.z = bird.z + forwardZ * ahead;
