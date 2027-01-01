@@ -1,14 +1,19 @@
 const STYLE = `
   position: fixed; left: 16px; right: 16px; bottom: 24px; width: fit-content; margin: 0 auto;
   box-sizing: border-box; padding: 10px 18px; border-radius: 12px;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 0 24px;
   background: rgb(24 38 52 / 78%); color: #fff;
-  font: 600 16px/1.4 system-ui, sans-serif; text-align: center;
+  font: 600 15px/1.5 system-ui, sans-serif; text-align: center;
   pointer-events: none; user-select: none; transition: opacity 0.25s;
 `;
 
+const POOP = 'Left click, E or gamepad X: poop';
+const LOOK = 'Right button or right stick: look around';
+
+/** A narrow window breaks lines only between the parts. */
 const TEXTS = {
-  flight: 'Click to steer with the mouse (Esc releases it) · A/D/W/S · Gamepad: left stick · Look around: hold right mouse button or right stick',
-  ground: 'Space or gamepad A: take off · W/S walk · A/D turn · Mouse or left stick also work · Look: right mouse button or right stick',
+  flight: ['Click to steer with the mouse, Esc to stop', 'W/A/S/D or left stick: steer', POOP, LOOK],
+  ground: ['Space or gamepad A: take off', 'W/A/S/D, mouse or left stick: walk', POOP, LOOK],
 };
 
 export type Hint = keyof typeof TEXTS;
@@ -17,7 +22,16 @@ export type Hint = keyof typeof TEXTS;
 export function createHint(container: HTMLElement): (hint: Hint | null) => void {
   const element = document.createElement('div');
   element.style.cssText = STYLE;
-  element.textContent = TEXTS.flight;
+  element.dataset['testid'] = 'hint';
+  const show = (hint: Hint) =>
+    element.replaceChildren(
+      ...TEXTS[hint].map((text) => {
+        const part = document.createElement('span');
+        part.textContent = text;
+        return part;
+      }),
+    );
+  show('flight');
   container.append(element);
 
   let shown: Hint | null = 'flight';
@@ -26,7 +40,7 @@ export function createHint(container: HTMLElement): (hint: Hint | null) => void 
     if (hint === shown) return;
     shown = hint;
     // A hidden hint keeps its text while it fades out.
-    if (hint) element.textContent = TEXTS[hint];
+    if (hint) show(hint);
     element.style.opacity = hint ? '1' : '0';
   };
 }

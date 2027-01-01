@@ -70,7 +70,7 @@ export function ignoreRealInput(page: Page, { exceptMouse = false } = {}): Promi
 export const birdState = (page: Page) => page.evaluate(() => window.birdSimulator.getState());
 
 /** The line with the controls at the bottom of the screen. */
-export const hint = (page: Page) => page.locator('body > div');
+export const hint = (page: Page) => page.getByTestId('hint');
 
 /** Above every building, where steering cannot end in a hit. */
 export async function climbAboveRoofs(page: Page): Promise<void> {
