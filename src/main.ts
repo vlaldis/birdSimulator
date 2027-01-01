@@ -2,7 +2,8 @@ import { createPlayerInput } from './input/player-input';
 import { createHint, type Hint } from './render/hint';
 import { createView } from './render/scene';
 import { stepBird } from './sim/bird';
-import { CITY, type Building } from './sim/city';
+import type { Building } from './sim/city';
+import { CITY_DESIGN, SOLIDS } from './sim/city-design';
 import { blendBird, START, type BirdState, type FlightIntent } from './sim/flight';
 
 const STEP = 1 / 60;
@@ -15,9 +16,15 @@ declare global {
   }
 }
 
+// Building the city blocks the page for a moment, so let it show its title first.
+await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+
 const input = createPlayerInput(window, document.body);
-const draw = createView(document.body, CITY);
+const draw = createView(document.body, CITY_DESIGN, SOLIDS);
 const showHint = createHint(document.body);
+
+/** Covers the page until the first picture is drawn. */
+let title = document.querySelector('#title');
 
 let previous: BirdState = START;
 let bird: BirdState = START;
@@ -55,13 +62,15 @@ function frame(now: number) {
   for (; pending >= STEP; pending -= STEP) {
     previous = bird;
     const intent = input.read(STEP);
-    bird = stepBird(bird, intent, STEP, CITY);
+    bird = stepBird(bird, intent, STEP, SOLIDS);
     updateFlightHint(intent);
   }
   showHint(currentHint());
   draw(blendBird(previous, bird, pending / STEP, drawn), frameSeconds);
+  title?.remove();
+  title = null;
   requestAnimationFrame(frame);
 }
 
-window.birdSimulator = { getState: () => ({ ...bird }), buildings: CITY };
+window.birdSimulator = { getState: () => ({ ...bird }), buildings: SOLIDS };
 requestAnimationFrame(frame);

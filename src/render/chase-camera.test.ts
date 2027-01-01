@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { stepBird } from '../sim/bird';
-import { CITY, type Building } from '../sim/city';
+import type { Building } from '../sim/city';
+import { SOLIDS } from '../sim/city-design';
 import { BIRD_RADIUS, blendBird, STAND_HEIGHT, START, type BirdMode, type BirdState } from '../sim/flight';
 import { CAMERA_MARGIN, createChaseCamera, MAX_SHIFT_SPEED, type ChasePose } from './chase-camera';
 
@@ -174,7 +175,7 @@ describe('createChaseCamera', () => {
     for (let seed = 1; seed <= 15; seed++) {
       let state = seed;
       const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
-      const follow = createChaseCamera(CITY);
+      const follow = createChaseCamera(SOLIDS);
       const drawn = { ...START };
       let bird: BirdState = START;
       let intent = { turn: 0, climb: 0, takeOff: false };
@@ -186,7 +187,7 @@ describe('createChaseCamera', () => {
           const home = Math.atan2(-bird.x, bird.z) - bird.yaw;
           if (Math.hypot(bird.x, bird.z) > 120) intent.turn = Math.sign(Math.sin(home));
         }
-        const next = stepBird(bird, intent, FRAME, CITY);
+        const next = stepBird(bird, intent, FRAME, SOLIDS);
         modes.add(next.mode);
         const pose = follow(blendBird(bird, next, random(), drawn), FRAME);
         bird = next;
@@ -207,7 +208,7 @@ describe('createChaseCamera', () => {
         before = { bird: { ...drawn }, position: { ...position } };
 
         lowest = Math.min(lowest, position.y);
-        for (const building of CITY) {
+        for (const building of SOLIDS) {
           if (Math.hypot(building.x - drawn.x, building.z - drawn.z) > 14) continue;
           closest = Math.min(closest, gapTo(building, position));
           if (blocked(pose, drawn, building)) expect.fail(`seed ${seed}, step ${step}: the view is blocked`);
@@ -226,5 +227,5 @@ describe('createChaseCamera', () => {
     expect(furthestShift).toBeLessThan(0.4);
     // Half of the vertical field of view is 32.5 degrees.
     expect((widestAngle * 180) / Math.PI).toBeLessThan(28);
-  });
+  }, 30_000);
 });

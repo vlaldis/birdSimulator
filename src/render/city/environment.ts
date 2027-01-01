@@ -27,8 +27,54 @@ const SHADOW_TEXEL = SHADOW_AREA / SHADOW_MAP_SIZE;
 /** The shadowed area reaches further ahead of the bird than behind it. */
 const SHADOW_AHEAD = 55;
 const SUN_DISTANCE = 160;
+const SHADOW_NEAR = 1;
+const SHADOW_FAR = SUN_DISTANCE * 2;
+/** Depth in metres by which a surface has to be behind another to lie in its shadow. */
+const SHADOW_BIAS = 0.1;
+
+/** How far towards the sun a small object looks for shadows, in metres. More than its own size. */
+const SMALL_OBJECT_REACH = 0.6;
+/** Marks the materials of small objects for the shader below. */
+const SMALL_OBJECT = 'SMALL_OBJECT';
+
+/**
+ * Where a surface looks up its shadow. Three.js moves every surface along its normal, which would hide the shadow of a
+ * bird that stands on the ground. Here only walls move; flat ground and roofs cast no shadow on themselves and undo
+ * most of `SHADOW_BIAS` instead.
+ */
+function patchShadowLookup(): void {
+  const original = 'shadowWorldNormal * directionalLightShadows[ i ].shadowNormalBias';
+  const chunk = THREE.ShaderChunk.shadowmap_vertex;
+  if (chunk.includes(SMALL_OBJECT)) return;
+  if (!chunk.includes(original)) throw new Error('The shadow shader of Three.js has changed');
+  const toSun = `vec3(${TO_SUN.toArray().map((value) => value.toFixed(5)).join(', ')})`;
+  THREE.ShaderChunk.shadowmap_vertex = chunk.replace(
+    `vec4( ${original}, 0 )`,
+    `vec4(
+      #ifdef ${SMALL_OBJECT}
+        ${toSun} * ${SMALL_OBJECT_REACH.toFixed(3)}
+      #else
+        shadowWorldNormal * vec3(1, 0, 1) * directionalLightShadows[ i ].shadowNormalBias
+          - ${toSun} * max(shadowWorldNormal.y, 0.0) * ${(SHADOW_BIAS * 0.85).toFixed(3)}
+      #endif
+    , 0)`,
+  );
+}
+
+/**
+ * Lets an object of up to about half a metre cast shadows and lie in those of others, but not in its own: the shadow
+ * map is too coarse for it.
+ */
+export function addSmallShadows(object: THREE.Object3D): void {
+  object.traverse((part) => {
+    if (!(part instanceof THREE.Mesh)) return;
+    part.castShadow = part.receiveShadow = true;
+    (part.material as THREE.Material).defines = { [SMALL_OBJECT]: '' };
+  });
+}
 
 export function createEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Environment {
+  patchShadowLookup();
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
@@ -41,12 +87,12 @@ export function createEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRende
   sun.shadow.mapSize.setScalar(SHADOW_MAP_SIZE);
   // Enough for walls that the sun only grazes.
   sun.shadow.normalBias = 0.1;
-  sun.shadow.bias = -0.0003;
+  sun.shadow.bias = -SHADOW_BIAS / (SHADOW_FAR - SHADOW_NEAR);
   const area = sun.shadow.camera;
   area.left = area.bottom = -SHADOW_AREA / 2;
   area.right = area.top = SHADOW_AREA / 2;
-  area.near = 1;
-  area.far = SUN_DISTANCE * 2;
+  area.near = SHADOW_NEAR;
+  area.far = SHADOW_FAR;
   scene.add(sun, sun.target);
 
   const clouds = createClouds();

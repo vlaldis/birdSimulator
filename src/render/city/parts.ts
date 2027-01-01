@@ -374,26 +374,29 @@ export function createCornice(width: number, overhang: number): MeshBuilder {
 
 /** Share of a roof unit's box that its body fills, sideways and upwards; a shadow box inside stays hidden. */
 export const ROOF_UNIT_CORES: Readonly<Record<RoofUnitKind, readonly [side: number, top: number]>> = {
-  chimney: [0.86, 0.7],
+  chimney: [0.86, 0.9],
   aircon: [0.8, 0.92],
-  vent: [0.36, 0.7],
+  vent: [0.6, 0.9],
 };
 
-/** Roof units of 1 x 1 x 1 m, centred on the origin, that fill the box the bird collides with. X is the long side. */
+/**
+ * Roof units of 1 x 1 x 1 m, centred on the origin, that fill the box the bird collides with. X is the long side. The
+ * tops are flat and nearly as large as the box, because the bird stands on them.
+ */
 export function createRoofUnit(kind: RoofUnitKind): MeshBuilder {
   const part = new MeshBuilder();
   if (kind === 'chimney') {
     part.box([-0.46, 0, -0.45], [0.46, 0.72, 0.45], BRICK);
     part.box([-0.48, 0.3, -0.48], [0.48, 0.36, 0.48], shade(BRICK, 0.8));
     part.box([-0.5, 0.72, -0.5], [0.5, 0.82, 0.5], TRIM);
-    for (const x of [-0.24, 0.24]) {
-      part.round([x, 0.82, 0], 1, 0.17, 0.14, 8, POT, shade(IRON, 0.5));
-    }
+    // Short pots carry a slab that keeps the rain out.
+    for (const x of [-0.24, 0.24]) part.round([x, 0.82, 0], 0.94, 0.17, 0.14, 8, POT, null);
+    part.box([-0.46, 0.94, -0.44], [0.46, 1, 0.44], shade(TRIM, 0.92));
   } else if (kind === 'aircon') {
-    part.box([-0.5, 0.1, -0.46], [0.5, 0.94, 0.46], LIGHT_METAL);
+    part.box([-0.5, 0.1, -0.46], [0.5, 0.97, 0.46], LIGHT_METAL);
     for (const x of [-0.24, 0.24]) {
-      part.box([x - 0.2, 0.94, -0.36], [x + 0.2, 0.97, 0.36], IRON);
-      for (let i = 0; i < 4; i++) part.box([x - 0.2, 0.97, i * 0.19 - 0.33], [x + 0.2, 1, i * 0.19 - 0.25], CABLE);
+      part.box([x - 0.2, 0.97, -0.36], [x + 0.2, 0.985, 0.36], IRON);
+      for (let i = 0; i < 4; i++) part.box([x - 0.2, 0.985, i * 0.19 - 0.33], [x + 0.2, 1, i * 0.19 - 0.25], CABLE);
     }
     part.box([-0.45, 0, -0.42], [0.45, 0.1, 0.42], IRON);
     for (const z of [-1, 1]) {
@@ -405,8 +408,8 @@ export function createRoofUnit(kind: RoofUnitKind): MeshBuilder {
     }
   } else {
     part.round([0, 0, 0], 0.6, 0.3, 0.3, 8, CABLE);
-    part.round([0, 0.55, 0], 0.75, 0.38, 0.5, 8, LIGHT_METAL);
-    part.round([0, 0.75, 0], 1, 0.5, 0.12, 8, LIGHT_METAL);
+    part.round([0, 0.55, 0], 0.85, 0.34, 0.5, 8, LIGHT_METAL);
+    part.round([0, 0.85, 0], 1, 0.5, 0.46, 8, LIGHT_METAL);
   }
   return part;
 }
@@ -415,9 +418,9 @@ export function createRoofUnit(kind: RoofUnitKind): MeshBuilder {
 export const PLAIN_ROOF_UNITS: Readonly<
   Record<RoofUnitKind, { readonly body: Color; readonly cap: Color; readonly capFrom: number; readonly capTo: number }>
 > = {
-  chimney: { body: BRICK, cap: TRIM, capFrom: 0.72, capTo: 0.82 },
+  chimney: { body: BRICK, cap: TRIM, capFrom: 0.86, capTo: 1 },
   aircon: { body: LIGHT_METAL, cap: shade(CABLE, 0.6), capFrom: 0.94, capTo: 1 },
-  vent: { body: CABLE, cap: LIGHT_METAL, capFrom: 0.6, capTo: 0.85 },
+  vent: { body: CABLE, cap: LIGHT_METAL, capFrom: 0.6, capTo: 1 },
 };
 
 /** Strokes of the letters used by the shop names, on a grid 3 wide and 5 high, as [left, bottom, right, top]. */

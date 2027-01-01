@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { stepBird } from './bird';
 import { CITY, type Building } from './city';
+import { SOLIDS } from './city-design';
 import { resolveWalls } from './collision';
 import { BIRD_RADIUS, STAND_HEIGHT, START, type BirdMode, type BirdState, type PlayerIntent } from './flight';
 
@@ -361,14 +362,9 @@ describe('taking off', () => {
 });
 
 describe('long play', () => {
-  const chimneys = CITY.map((building, i): Building => {
-    const offset = (i % 5) * 2.5 - 5;
-    return { x: building.x + offset, z: building.z - offset / 2, width: 0.7, depth: 1, height: building.height + 1.5 };
-  });
-
   it.each([
     ['the city', CITY],
-    ['the city with chimneys', [...chimneys, ...CITY]],
+    ['the city with its roof units', SOLIDS],
   ])('never enters a building in %s', (_name, buildings) => {
     const seen = new Set<BirdMode>();
     const transitions = new Set<string>();
@@ -409,5 +405,5 @@ describe('long play', () => {
     expect(transitions).toEqual(
       new Set(['flying > falling', 'falling > walking', 'walking > falling', 'walking > takingOff', 'takingOff > flying']),
     );
-  });
+  }, 30_000);
 });

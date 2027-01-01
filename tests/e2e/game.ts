@@ -1,10 +1,29 @@
-import { _electron as electron, expect, type Page } from '@playwright/test';
+import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test';
+
+/**
+ * Size of the window during tests. Software rendering needs about 0.5 s for a full-size picture of the city, and the
+ * game slows down below 4 frames per second. Only the size differs: the tests draw everything that players see.
+ */
+const SMALL_WINDOW = [640, 360] as const;
+/** The size in which the desktop game opens. */
+export const FULL_WINDOW = [1280, 720] as const;
+
+/** Resizes the window and waits until the game draws in the new size. */
+export async function resizeWindow(app: ElectronApplication, page: Page, size: readonly [number, number]): Promise<void> {
+  await app.evaluate(({ BrowserWindow }, [width, height]) => {
+    BrowserWindow.getAllWindows()[0]!.setContentSize(width, height);
+  }, size);
+  await page.waitForFunction(([width]) => {
+    const canvas = document.querySelector('canvas');
+    return window.innerWidth === width && canvas?.width === width;
+  }, size);
+}
 
 /** Starts the desktop game, runs the test in its window and fails on any error in the page. */
-export async function playGame(play: (page: Page) => Promise<void>): Promise<void> {
+export async function playGame(play: (page: Page, app: ElectronApplication) => Promise<void>): Promise<void> {
   // Software rendering: CI machines have no GPU. Without choosing it for ANGLE, the GPU process there crashes at the
   // start and takes the WebGL context of the game with it.
-  const args = ['.', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+  const args = ['.', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--force-device-scale-factor=1'];
   if (process.platform === 'linux') args.push('--no-sandbox');
   const app = await electron.launch({ args });
   try {
@@ -13,7 +32,8 @@ export async function playGame(play: (page: Page) => Promise<void>): Promise<voi
     page.on('pageerror', (error) => errors.push(error.message));
     await page.waitForFunction(() => window.birdSimulator !== undefined, undefined, { timeout: 20_000 });
     await requireWebGL(page);
-    await play(page);
+    await resizeWindow(app, page, SMALL_WINDOW);
+    await play(page, app);
     await requireWebGL(page);
     expect(errors).toEqual([]);
   } finally {
