@@ -68,6 +68,8 @@ export function sincePeck({ reaction, reactionAge, peckSafeFor }: Person): numbe
 class Crowd {
   readonly mesh: THREE.Mesh;
   count = 0;
+  /** Those after the first `inPicture` are only drawn for their shadows. */
+  inPicture = 0;
   private readonly data: Float32Array;
   private readonly buffer: THREE.InstancedInterleavedBuffer;
 
@@ -90,6 +92,12 @@ class Crowd {
     this.mesh.castShadow = this.mesh.receiveShadow = true;
     // Chosen person by person instead.
     this.mesh.frustumCulled = false;
+    this.mesh.onBeforeShadow = () => {
+      geometry.instanceCount = this.count;
+    };
+    this.mesh.onAfterShadow = () => {
+      geometry.instanceCount = this.inPicture;
+    };
   }
 
   add(person: Person, look: Look, alpha: number, size: number, camera: THREE.Vector3, bird?: Readonly<THREE.Vector3>): void {
@@ -119,7 +127,7 @@ class Crowd {
   }
 
   upload(): void {
-    this.geometry.instanceCount = this.count;
+    this.geometry.instanceCount = this.inPicture;
     if (this.count === 0) return;
     this.buffer.clearUpdateRanges();
     this.buffer.addUpdateRange(0, this.count * VALUES);
@@ -151,15 +159,21 @@ export function createPeopleView(): PeopleView {
       cleared.copy(bird ?? eye);
       frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       near.count = far.count = 0;
-      for (let i = 0; i < people.length; i++) {
-        const person = people[i]!;
-        sphere.center.set(person.x, MIDDLE, person.z);
-        const distance = sphere.center.distanceTo(eye);
-        if (distance >= FADE_END || (distance > SHADOW_DISTANCE && !frustum.intersectsSphere(sphere))) continue;
-        let known = looks[i];
-        if (known?.from !== person.look) known = looks[i] = { from: person.look, look: lookOf(person.look) };
-        const crowd = distance < NEAR_DISTANCE && near.count < near.limit ? near : far;
-        if (crowd.count < crowd.limit) crowd.add(person, known.look, alpha, sizeAt(distance), eye, bird);
+      // First those in the picture, then the close ones outside it.
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < people.length; i++) {
+          const person = people[i]!;
+          sphere.center.set(person.x, MIDDLE, person.z);
+          const distance = sphere.center.distanceTo(eye);
+          if (distance >= (pass === 0 ? FADE_END : SHADOW_DISTANCE) || frustum.intersectsSphere(sphere) !== (pass === 0)) continue;
+          let known = looks[i];
+          if (known?.from !== person.look) known = looks[i] = { from: person.look, look: lookOf(person.look) };
+          const crowd = distance < NEAR_DISTANCE && near.count < near.limit ? near : far;
+          if (crowd.count < crowd.limit) crowd.add(person, known.look, alpha, sizeAt(distance), eye, bird);
+        }
+        if (pass > 0) continue;
+        near.inPicture = near.count;
+        far.inPicture = far.count;
       }
       near.upload();
       far.upload();

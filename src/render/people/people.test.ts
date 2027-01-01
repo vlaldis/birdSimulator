@@ -23,14 +23,22 @@ const placed = (x: number, z: number): Person => {
   return Object.assign(person, { x, z, previousX: x, previousZ: z });
 };
 
-/** How many people the view draws in each version, seen from the origin towards -Z. */
-function drawn(people: Person[]): { near: number; far: number } {
+/** How many people the view draws in each version, seen from the origin towards -Z, and how many cast shadows. */
+function drawn(people: Person[]): { near: number; far: number; shadows: number } {
   const view = createPeopleView();
   const camera = new THREE.PerspectiveCamera(65, 16 / 9, 0.03, 600);
   camera.position.y = 1;
   view.update(people, camera, 1);
-  const [near, far] = view.object.children.map((mesh) => ((mesh as THREE.Mesh).geometry as THREE.InstancedBufferGeometry).instanceCount);
-  return { near: near!, far: far! };
+  const meshes = view.object.children as THREE.Mesh<THREE.InstancedBufferGeometry>[];
+  const count = () => meshes.map(({ geometry }) => geometry.instanceCount) as [number, number];
+  const [near, far] = count();
+  // As the renderer does around the shadow pass.
+  const call = (hook: 'onBeforeShadow' | 'onAfterShadow') => meshes.forEach((mesh) => (mesh[hook] as () => void)());
+  call('onBeforeShadow');
+  const shadows = count()[0] + count()[1];
+  call('onAfterShadow');
+  expect(count()).toEqual([near, far]);
+  return { near, far, shadows };
 }
 
 describe('models of people', () => {
@@ -115,15 +123,15 @@ describe('people in front of the bird', () => {
 
 describe('view of people', () => {
   it('draws close people in detail and leaves out those behind the fade', () => {
-    expect(drawn([placed(0, -NEAR_DISTANCE + 1)])).toEqual({ near: 1, far: 0 });
-    expect(drawn([placed(0, -NEAR_DISTANCE - 1)])).toEqual({ near: 0, far: 1 });
-    expect(drawn([placed(0, -FADE_END + 1)])).toEqual({ near: 0, far: 1 });
-    expect(drawn([placed(0, -FADE_END - 1)])).toEqual({ near: 0, far: 0 });
+    expect(drawn([placed(0, -NEAR_DISTANCE + 1)])).toEqual({ near: 1, far: 0, shadows: 1 });
+    expect(drawn([placed(0, -NEAR_DISTANCE - 1)])).toEqual({ near: 0, far: 1, shadows: 1 });
+    expect(drawn([placed(0, -FADE_END + 1)])).toEqual({ near: 0, far: 1, shadows: 1 });
+    expect(drawn([placed(0, -FADE_END - 1)])).toEqual({ near: 0, far: 0, shadows: 0 });
   });
 
   it('leaves out distant people behind the camera, but keeps the shadows of close ones', () => {
-    expect(drawn([placed(0, 100)])).toEqual({ near: 0, far: 0 });
-    expect(drawn([placed(0, 40)])).toEqual({ near: 0, far: 1 });
+    expect(drawn([placed(0, 100)])).toEqual({ near: 0, far: 0, shadows: 0 });
+    expect(drawn([placed(0, 40), placed(0, 10), placed(0, -40)])).toEqual({ near: 0, far: 1, shadows: 3 });
   });
 
   it('shrinks people only where they are tiny', () => {

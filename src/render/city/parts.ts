@@ -1,6 +1,6 @@
 import { Color } from 'three';
 import type { RoofUnitKind } from '../../sim/city-design';
-import { MeshBuilder, RECESS, shade, TINT, type Point, type Rect } from './mesh-builder';
+import { MeshBuilder, RECESS, shade, TINT, type Point, type Rect, type Tint } from './mesh-builder';
 
 /** Size the facade parts are drawn in; placing them stretches them a little. */
 export const BAY_WIDTH = 3.2;
@@ -44,6 +44,10 @@ export const WINDOWS: readonly { opening: Rect; panes: number; accents: readonly
   { opening: [0.55, 0.95, 2.65, 2.45], panes: 3, accents: [[0.55, 0.3, 2.65, 0.8]] },
 ];
 export const SURROUND = 0.1;
+/** Width of the wooden frame around the panes. */
+const WINDOW_FRAME = 0.08;
+/** Height of the bar across the window with shutters. */
+const CROSSBAR = 1.95;
 export const grown = (rect: Rect, by: number) => inset(rect, -by);
 
 /** A pane with a slanted reflection, darker towards the bottom. */
@@ -70,9 +74,13 @@ function addPane(part: MeshBuilder, [left, bottom, right, top]: Rect, z: number)
 /** A frame in the opening with `panes` side by side and an optional crossbar. */
 function addWindow(part: MeshBuilder, opening: Rect, panes: number, crossbar?: number): void {
   const front = GLASS_DEPTH + 0.05;
-  const [left, bottom, right, top] = inset(opening, 0.08);
+  const [left, bottom, right, top] = inset(opening, WINDOW_FRAME);
   part.frame(opening, front, [left, bottom, right, top], front, FRAME);
   part.asFine(() => part.frame([left, bottom, right, top], front, [left, bottom, right, top], GLASS_DEPTH, FRAME, TINT.none, RECESS));
+  part.asLasting(() => addPanes(part, [left, bottom, right, top], panes, front, crossbar));
+}
+
+function addPanes(part: MeshBuilder, [left, bottom, right, top]: Rect, panes: number, front: number, crossbar?: number): void {
   const width = (right - left) / panes;
   for (let i = 0; i < panes; i++) {
     const pane: Rect = [left + i * width, bottom, left + (i + 1) * width, top];
@@ -97,24 +105,35 @@ function addBar(part: MeshBuilder, rect: Rect, front: number): void {
   });
 }
 
+/** What lies around the panes as it looks from so far away that the switch to or from the real ones is not seen. */
+function addPlainWindow(part: MeshBuilder, style: 0 | 1): void {
+  const { opening, accents } = WINDOWS[style]!;
+  // Recess and window frame in one slope.
+  part.frame(opening, 0.03, inset(opening, WINDOW_FRAME), GLASS_DEPTH, TRIM, TINT.none, [1, 0.88, 0.92, 0.88]);
+  for (const rect of accents) part.panel(rect, 0.045, shade(WHITE, 0.88), TINT.accent);
+}
+
 /** One storey high piece of wall with a window. */
 export function createBay(style: 0 | 1): MeshBuilder {
   const part = new MeshBuilder();
   const { opening, panes, accents } = WINDOWS[style]!;
   const surround = grown(opening, SURROUND);
-  part.frame([0, 0, BAY_WIDTH, STOREY_HEIGHT], 0, surround, 0, WHITE, TINT.wall);
+  part.asLasting(() => {
+    part.frame([0, 0, BAY_WIDTH, STOREY_HEIGHT], 0, surround, 0, WHITE, TINT.wall);
+    // Continues in the next bay, so it needs no ends.
+    part.panel([0, 0, BAY_WIDTH, 0.12], 0.045, TRIM);
+  });
+  part.asPlain(() => addPlainWindow(part, style));
   // Stone around the window, then into the recess.
   part.asFine(() => part.frame(surround, 0, surround, 0.03, TRIM));
-  part.frame(surround, 0.03, opening, 0.03, TRIM);
+  part.asLasting(() => part.frame(surround, 0.03, opening, 0.03, TRIM));
   part.frame(opening, 0.03, opening, GLASS_DEPTH + 0.05, TRIM, TINT.none, RECESS);
-  part.block([surround[0] - 0.06, opening[1] - 0.12, surround[2] + 0.06, opening[1]], 0, LEDGE, TRIM);
-  // Continues in the next bay, so it needs no ends.
-  part.panel([0, 0, BAY_WIDTH, 0.12], 0.045, TRIM);
+  addLastingBlock(part, [surround[0] - 0.06, opening[1] - 0.12, surround[2] + 0.06, opening[1]], LEDGE, TRIM);
   part.quad([0, 0.12, 0.045], [BAY_WIDTH, 0.12, 0.045], [BAY_WIDTH, 0.12, 0], [0, 0.12, 0], TRIM);
   part.asFine(() => part.quad([0, 0, 0], [BAY_WIDTH, 0, 0], [BAY_WIDTH, 0, 0.045], [0, 0, 0.045], TRIM));
 
   if (style === 0) {
-    addWindow(part, opening, panes, 1.95);
+    addWindow(part, opening, panes, CROSSBAR);
     for (const shutter of accents) {
       part.block(shutter, 0, 0.045, WHITE, TINT.accent);
       const [left, bottom, right, top] = inset(shutter, 0.07);
@@ -235,9 +254,11 @@ export const GOODS_PLACES: readonly (readonly Point[])[] = DISPLAYS.map((window)
 function addDisplay(part: MeshBuilder, window: Rect): void {
   const opening = grown(window, 0.09);
   const [left, , right] = window;
-  part.frame(opening, 0, window, 0, WHITE, TINT.accent);
-  part.frame(window, 0, window, DISPLAY_DEPTH, shade(DISPLAY, 0.9), TINT.none, RECESS);
-  part.panel(window, DISPLAY_DEPTH, shade(DISPLAY, 0.72), TINT.none, DISPLAY);
+  part.asLasting(() => {
+    part.frame(opening, 0, window, 0, WHITE, TINT.accent);
+    part.frame(window, 0, window, DISPLAY_DEPTH, shade(DISPLAY, 0.9), TINT.none, RECESS);
+    part.panel(window, DISPLAY_DEPTH, shade(DISPLAY, 0.72), TINT.none, DISPLAY);
+  });
   const shelf = shelfHeight(window);
   part.block([left, shelf - 0.04, right, shelf], DISPLAY_DEPTH, DISPLAY_DEPTH + 0.18, shade(TRIM, 0.85));
 }
@@ -247,23 +268,29 @@ export const SIGN: Rect = [0.2, 3.05, 3, 3.6];
 export const SIGN_FRONT = 0.02;
 const SHOPFRONT: Rect = [0.2, 0, 3, 2.92];
 
+/** A block on the wall whose front is visible from afar. */
+function addLastingBlock(part: MeshBuilder, rect: Rect, front: number, color: Color, tint: Tint = TINT.none): void {
+  part.asLasting(() => part.panel(rect, front, color, tint));
+  part.asFine(() => part.frame(rect, 0, rect, front, color, tint));
+}
+
 /** Ground floor with a shop: with its entrance (0), or a wide window under a striped blind (1). */
 export function createShop(kind: 0 | 1): MeshBuilder {
   const part = new MeshBuilder();
-  part.frame([0, 0, BAY_WIDTH, GROUND_HEIGHT], 0, SHOPFRONT, 0, WHITE, TINT.wall);
+  part.asLasting(() => part.frame([0, 0, BAY_WIDTH, GROUND_HEIGHT], 0, SHOPFRONT, 0, WHITE, TINT.wall));
   // The board of the sign lies over the plain wall above the shop.
-  part.block(SIGN, 0, SIGN_FRONT, WHITE, TINT.accent);
-  part.block([0.12, 3.6, 3.08, 3.7], 0, LEDGE, TRIM);
+  addLastingBlock(part, SIGN, SIGN_FRONT, WHITE, TINT.accent);
+  addLastingBlock(part, [0.12, 3.6, 3.08, 3.7], LEDGE, TRIM);
   if (kind === 0) {
     addDisplay(part, DISPLAYS[0]!);
-    part.panel([0.2, 0, 2, 0.55], 0, shade(WHITE, 0.85), TINT.accent);
+    part.asLasting(() => part.panel([0.2, 0, 2, 0.55], 0, shade(WHITE, 0.85), TINT.accent));
     part.panel([0.32, 0.12, 1.88, 0.43], 0.03, WHITE, TINT.accent);
     addGlassDoor(part, [2, 0, 3, 2.92]);
   } else {
     addDisplay(part, DISPLAYS[1]!);
-    part.panel([0.2, 0, 3, 0.45], 0, shade(WHITE, 0.85), TINT.accent);
+    part.asLasting(() => part.panel([0.2, 0, 3, 0.45], 0, shade(WHITE, 0.85), TINT.accent));
     part.panel([0.32, 0.1, 2.88, 0.35], 0.03, WHITE, TINT.accent);
-    addBlind(part);
+    part.asLasting(() => addBlind(part));
   }
   return part;
 }
@@ -273,6 +300,12 @@ function addGlassDoor(part: MeshBuilder, door: Rect): void {
   const pane: Rect = [left + 0.13, 0.5, right - 0.13, 2.25];
   const light: Rect = [left + 0.13, 2.4, right - 0.13, top - 0.1];
   const front = GLASS_DEPTH + 0.06;
+  part.asPlain(() => {
+    const glass: Rect = [pane[0], pane[1], pane[2], light[3]];
+    part.frame(door, 0, glass, GLASS_DEPTH, shade(WHITE, 0.95), TINT.accent);
+    addPane(part, glass, GLASS_DEPTH);
+    part.panel([glass[0], pane[3], glass[2], light[1]], front, WHITE, TINT.accent);
+  });
   part.frame(door, 0, door, front, WHITE, TINT.accent, RECESS);
   part.frame([left, 0, right, 2.33], front, pane, front, WHITE, TINT.accent);
   part.frame([left, 2.33, right, top], front, light, front, WHITE, TINT.accent);

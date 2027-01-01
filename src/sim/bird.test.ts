@@ -281,10 +281,11 @@ describe('low units and narrow gaps', () => {
 describe('taking off', () => {
   /** Takes off with one press and no other input; returns the states up to one second of flight. */
   function takeOff(from: BirdState, buildings: readonly Building[], turn = 0) {
-    const states = play(from, buildings, 4, { ...TAKE_OFF, turn }, NOTHING);
-    const launch = states.findIndex((bird) => bird.mode === 'flying');
-    expect(launch).toBeGreaterThan(0);
-    return { hop: states.slice(0, launch), launch: states[launch]!, flight: states.slice(launch, launch + 60) };
+    const hop: BirdState[] = [];
+    let bird = stepBird(from, { ...TAKE_OFF, turn }, STEP, buildings);
+    for (; bird.mode !== 'flying' && hop.length < 4 / STEP; bird = stepBird(bird, NOTHING, STEP, buildings)) hop.push(bird);
+    if (hop.length === 0 || bird.mode !== 'flying') expect.fail(`no take-off from ${from.x}, ${from.z}: ${bird.mode}`);
+    return { hop, launch: bird, flight: [bird, ...play(bird, buildings, 59 * STEP)] };
   }
 
   it('hops straight up and flies off ahead on an open street', () => {
@@ -417,6 +418,8 @@ describe('long play', () => {
         if (mode !== bird.mode) transitions.add(`${mode} > ${bird.mode}`);
 
         for (const building of buildings) {
+          // More than a metre away.
+          if (Math.abs(bird.x - building.x) > building.width / 2 + 1 || Math.abs(bird.z - building.z) > building.depth / 2 + 1) continue;
           const over = Math.max(bird.y - building.height, 0);
           const gap = Math.hypot(gapTo(building, bird), over);
           const enough = bird.mode === 'flying' ? gap >= BIRD_RADIUS - 1e-9 : gap > 0;

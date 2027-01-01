@@ -14,12 +14,23 @@ export const SIDES = [
 /** A mesh that draws only the directions the camera can see. */
 export interface SidedGeometry {
   readonly geometry: THREE.BufferGeometry;
-  update(camera: THREE.Vector3): void;
+  update(camera: THREE.Vector3, withFine?: boolean): void;
 }
 
 /** Which colour of the building multiplies the colour of a vertex. */
 export const TINT = { none: 0, wall: 1, accent: 2, glass: 3 } as const;
 export type Tint = (typeof TINT)[keyof typeof TINT];
+
+/** When to draw a quad: `plain` only from afar, `coarse` except from afar, `fine` only from close up. In index order. */
+const DETAILS = ['plain', 'always', 'coarse', 'fine'] as const;
+type Detail = (typeof DETAILS)[number];
+
+/** Parts of an index, as [start, count]. */
+export interface DetailRanges {
+  readonly plain: readonly [number, number];
+  readonly coarse: readonly [number, number];
+  readonly full: readonly [number, number];
+}
 
 /** Steps per metre of the height stored with foliage, which may grow up to 0.6 m. */
 export const FOLIAGE_STEPS = 400;
@@ -54,9 +65,9 @@ export class MeshBuilder {
   private readonly normals: number[] = [];
   private readonly colors: number[] = [];
   private readonly tints: number[] = [];
-  /** Per quad: whether it is only worth drawing from close up. */
-  private readonly fine: boolean[] = [];
-  private drawingFine = false;
+  /** Per quad. */
+  private readonly details: Detail[] = [];
+  private detail: Detail = 'coarse';
   /** Per vertex: 0, or for foliage 1 plus its height above the ground in steps of `1 / FOLIAGE_STEPS` metres. */
   private readonly foliage: number[] = [];
   private foliageGround: number | null = null;
@@ -65,11 +76,26 @@ export class MeshBuilder {
     return this.tints.length;
   }
 
-  /** Marks everything that `draw` adds as fine detail, which `build` puts last. */
+  /** Marks everything that `draw` adds as fine detail, drawn only from close up. */
   asFine(draw: () => void): void {
-    this.drawingFine = true;
+    this.as('fine', draw);
+  }
+
+  /** Marks everything that `draw` adds as a stand-in from afar for what is not marked. */
+  asPlain(draw: () => void): void {
+    this.as('plain', draw);
+  }
+
+  /** Marks everything that `draw` adds as visible from afar too. */
+  asLasting(draw: () => void): void {
+    this.as('always', draw);
+  }
+
+  private as(detail: Detail, draw: () => void): void {
+    const before = this.detail;
+    this.detail = detail;
     draw();
-    this.drawingFine = false;
+    this.detail = before;
   }
 
   /** Marks everything that `draw` adds as foliage growing at this height, see `createFoliageMaterial`. */
@@ -83,7 +109,7 @@ export class MeshBuilder {
   quad(a: Point, b: Point, c: Point, d: Point, color: THREE.Color, tint: Tint = TINT.none, top = color): void {
     normal.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     normal.cross(edge.set(c[0] - a[0], c[1] - a[1], c[2] - a[2])).normalize();
-    this.fine.push(this.drawingFine);
+    this.details.push(this.detail);
     [a, b, c, d].forEach((point, corner) => {
       const { r, g, b: blue } = corner < 2 ? color : top;
       this.positions.push(...point);
@@ -121,15 +147,15 @@ export class MeshBuilder {
     this.asFine(() => this.frame(rect, back, rect, front, color, tint));
   }
 
-  /** A closed upright box in world directions, without a bottom. */
-  box(from: Point, to: Point, color: THREE.Color, tint: Tint = TINT.none): void {
+  /** An upright box in world directions, without a bottom. `isOpen` leaves out the top where something covers it. */
+  box(from: Point, to: Point, color: THREE.Color, tint: Tint = TINT.none, isOpen = false): void {
     const [x0, y0, z0] = from;
     const [x1, y1, z1] = to;
     this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], color, tint);
     this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], color, tint);
     this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], color, tint);
     this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], color, tint);
-    this.floor(x0, z0, x1, z1, y1, color, tint);
+    if (!isOpen) this.floor(x0, z0, x1, z1, y1, color, tint);
   }
 
   /** A level rectangle facing up. */
@@ -165,7 +191,7 @@ export class MeshBuilder {
   /** Adds a placed copy of another shape in its final colours. */
   add(part: MeshBuilder, matrix: THREE.Matrix4, paint: Paint): void {
     normalMatrix.getNormalMatrix(matrix);
-    this.fine.push(...part.fine);
+    this.details.push(...part.details);
     this.foliage.push(...part.foliage);
     for (let i = 0; i < part.tints.length; i++) {
       position.fromArray(part.positions, i * 3).applyMatrix4(matrix);
@@ -191,29 +217,72 @@ export class MeshBuilder {
     if (!same(2, 3) && !same(3, 0)) index.push(corner, corner + 2, corner + 3);
   }
 
-  /** `userData.coarseCount` is the length of the index without the fine detail. */
+  /** `userData.ranges` holds the parts of the index for the levels of detail. */
   build(): THREE.BufferGeometry {
     const index: number[] = [];
-    this.fine.forEach((fine, quad) => {
-      if (!fine) this.addTriangles(quad, index);
+    const ends = DETAILS.map((detail) => {
+      this.details.forEach((of, quad) => {
+        if (of === detail) this.addTriangles(quad, index);
+      });
+      return index.length;
     });
-    const coarseCount = index.length;
-    this.fine.forEach((fine, quad) => {
-      if (fine) this.addTriangles(quad, index);
-    });
+    const [plain, always, coarse, fine] = ends as [number, number, number, number];
+    const ranges: DetailRanges = {
+      // Without a stand-in the part itself stays.
+      plain: plain > 0 ? [0, always] : [0, coarse],
+      coarse: [plain, coarse - plain],
+      full: [plain, fine - plain],
+    };
     const geometry = this.buildVertices(index);
-    geometry.userData['coarseCount'] = coarseCount;
+    geometry.setDrawRange(...ranges.full);
+    geometry.userData['ranges'] = ranges;
     return geometry;
   }
 
-  /** Sorts the faces by direction, so that those facing away from the camera can be left out. */
+  /**
+   * Sorts the faces by direction, so that those facing away from the camera can be left out. Without fine
+   * detail its stand-ins are drawn instead.
+   */
   buildSided(): SidedGeometry {
+    const index: number[] = [];
+    const all = this.sortByDirection(index, (detail) => detail !== 'plain');
+    const coarse = this.details.includes('fine') ? this.sortByDirection(index, (detail) => detail !== 'fine') : all;
+    const geometry = this.buildVertices(index);
+    return {
+      geometry,
+      update(camera, withFine = true) {
+        const { start, base, block, sides, limits, levels } = withFine ? all : coarse;
+        const facing = (side: number) => {
+          const { axis, direction } = SIDES[side % 4]!;
+          return camera[axis] * direction > limits[side % 4]!;
+        };
+        let first = 0;
+        while (first < 4 && !(facing(first) && !facing(first + 3))) first++;
+        // Either all sides are visible or none.
+        if (first === 4) first = 0;
+        // Above and between two houses only opposite sides can be visible. Then the block is drawn to its end.
+        const areOpposite = facing(first) && facing(first + 2) && !facing(first + 1);
+        let count = base;
+        for (let i = 0; i < 4 && (areOpposite || facing(first + i)); i++) count += sides[(first + i) % 4]!;
+        let skipped = 0;
+        for (const { height, end } of levels) {
+          if (height <= camera.y) break;
+          skipped = end;
+        }
+        geometry.setDrawRange(start + first * block + skipped, count - skipped);
+      },
+    };
+  }
+
+  /** Appends four blocks to the index, one for every side to start with, and returns how to find the parts in them. */
+  private sortByDirection(index: number[], isDrawn: (detail: Detail) => boolean) {
     const other: number[] = [];
-    const up: number[] = [];
+    /** Triangles of the faces that look up, by height. */
+    const floors = new Map<number, number[]>();
     const sides: number[][] = [[], [], [], []];
     const limits = [Infinity, Infinity, Infinity, Infinity];
-    let lowest = Infinity;
-    this.fine.forEach((_, quad) => {
+    this.details.forEach((detail, quad) => {
+      if (!isDrawn(detail)) return;
       const [x, y, z] = [0, 1, 2].map((axis) => this.normals[quad * 12 + axis]!) as [number, number, number];
       const side = [-z, x, z, -x].findIndex((along) => along > 0.999);
       if (side >= 0) {
@@ -222,37 +291,27 @@ export class MeshBuilder {
         limits[side] = Math.min(limits[side]!, plane);
         this.addTriangles(quad, sides[side]!);
       } else if (y > 0.999) {
-        lowest = Math.min(lowest, this.positions[quad * 12 + 1]!);
-        this.addTriangles(quad, up);
+        const height = this.positions[quad * 12 + 1]!;
+        const floor = floors.get(height) ?? [];
+        floors.set(height, floor);
+        this.addTriangles(quad, floor);
       } else {
         this.addTriangles(quad, other);
       }
     });
-    const base = [...other, ...up];
+    // The highest first, so that those above the camera can be skipped.
+    const up: number[] = [];
+    const levels = [...floors].sort(([a], [b]) => b - a).map(([height, floor]) => {
+      for (const corner of floor) up.push(corner);
+      return { height, end: up.length };
+    });
+    const base = [...up, ...other];
+    const start = index.length;
     // The visible sides are nearly always next to each other, so one block for every first side covers them in one draw.
-    const index = SIDES.flatMap((_, first) => [...base, ...SIDES.flatMap((_, i) => sides[(first + i) % 4]!)]);
-    const geometry = this.buildVertices(index);
-    const block = index.length / 4;
-
-    return {
-      geometry,
-      update(camera) {
-        const facing = (side: number) => {
-          const { axis, direction } = SIDES[side % 4]!;
-          return camera[axis] * direction > limits[side % 4]!;
-        };
-        let first = 0;
-        while (first < 4 && !(facing(first) && !facing(first + 3))) first++;
-        // Either all sides are visible or none.
-        const start = first < 4 ? first : 0;
-        // Above and between two houses only opposite sides can be visible. Then the block is drawn to its end.
-        const areOpposite = facing(start) && facing(start + 2) && !facing(start + 1);
-        let count = base.length;
-        for (let i = 0; i < 4 && (areOpposite || facing(start + i)); i++) count += sides[(start + i) % 4]!.length;
-        const skipped = other.length === 0 && camera.y < lowest ? up.length : 0;
-        geometry.setDrawRange(start * block + skipped, count - skipped);
-      },
-    };
+    for (let first = 0; first < 4; first++) {
+      for (const list of [base, ...SIDES.map((_, i) => sides[(first + i) % 4]!)]) for (const corner of list) index.push(corner);
+    }
+    return { start, base: base.length, block: (index.length - start) / 4, sides: sides.map(({ length }) => length), limits, levels };
   }
 
   private buildVertices(index: readonly number[]): THREE.BufferGeometry {

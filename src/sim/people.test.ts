@@ -127,7 +127,8 @@ describe('stepPeople', () => {
     expect(restored).toEqual(a);
     const other = createLife(30, 6, quarterGraph);
     expect(other.people[0]).not.toEqual(createLife(30, 5, quarterGraph).people[0]);
-  });
+    // The work itself is long: twenty minutes of a busy quarter.
+  }, 30_000);
 
   it('keeps a dense crowd out of walls and off the road, moving smoothly and apart', () => {
     // About twice as many as in the game.
@@ -156,7 +157,8 @@ describe('stepPeople', () => {
     expect(overlaps).toBeLessThan(50);
     const travelled = life.people.map((person, i) => distance(person, before[i]!));
     expect(travelled.filter((metres) => metres > 10).length).toBeGreaterThan(150);
-  });
+    // The work itself is long: 1.4 million steps of a person.
+  }, 30_000);
 
   it('uses the zebras', () => {
     const life = createLife(100, 3, quarterGraph);
