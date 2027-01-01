@@ -34,8 +34,8 @@ const SHADOW_BIAS = 0.1;
 
 /** How far towards the sun a small object looks for shadows, in metres. More than its own size. */
 const SMALL_OBJECT_REACH = 0.6;
-/** Marks the materials of small objects for the shader below. */
-const SMALL_OBJECT = 'SMALL_OBJECT';
+/** A define that marks the materials of small objects for the shader below. */
+export const SMALL_OBJECT = 'SMALL_OBJECT';
 
 /**
  * Where a surface looks up its shadow. Three.js moves every surface along its normal, which would hide the shadow of a

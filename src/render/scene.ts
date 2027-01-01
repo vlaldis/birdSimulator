@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Building } from '../sim/city';
 import type { BuildingDesign } from '../sim/city-design';
 import type { BirdState } from '../sim/flight';
+import { createContactSpot } from './bird/contact-spot';
 import { createLooseFeathers } from './bird/feathers';
 import { createBird } from './bird/model';
 import { NANDAY } from './bird/species';
@@ -31,7 +32,8 @@ export function createView(
   addSmallShadows(bird.object);
   const feathers = createLooseFeathers(NANDAY, solids);
   feathers.object.receiveShadow = true;
-  scene.add(bird.object, feathers.object);
+  const spot = createContactSpot(NANDAY, solids);
+  scene.add(bird.object, feathers.object, spot.object);
 
   const camera = new THREE.PerspectiveCamera(65, 1, CAMERA_NEAR, 600);
   const resize = () => {
@@ -50,6 +52,7 @@ export function createView(
     bird.object.rotation.y = -state.yaw;
     bird.update(state, frameSeconds);
     feathers.update(state, frameSeconds);
+    spot.update(state);
     const { position, target } = follow(state, frameSeconds);
     camera.position.set(position.x, position.y, position.z);
     camera.lookAt(target.x, target.y, target.z);
