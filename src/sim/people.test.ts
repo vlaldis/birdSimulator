@@ -3,7 +3,8 @@ import { stepBird } from './bird';
 import { CITY } from './city';
 import { START, STAND_HEIGHT, type BirdState } from './flight';
 import { createPeople, OUTRAGE_DURATION, stepPeople } from './people';
-import type { Person, StreetLife } from './street-life';
+import { createScore } from './score';
+import type { Person, Player, StreetLife } from './street-life';
 import { createWalkGraph, PAVEMENT, STREET, ZEBRA_LENGTH, ZEBRA_START } from './streets';
 
 const DT = 1 / 60;
@@ -20,15 +21,23 @@ function createLife(count: number, seed = 1, nodes = graph): StreetLife {
     people: createPeople(nodes, count, random),
     drops: [],
     splats: [],
-    score: { hits: 0, streak: 0, bestStreak: 0, lastHitPerson: -1, lastHitAge: 0 },
-    cooldown: 0,
     nextId: 0,
   };
 }
 
-function walk(life: StreetLife, seconds: number, nodes = graph, bird: BirdState = START, check?: () => void): void {
+const playerWith = (bird: BirdState): Player => ({ bird, score: createScore(), cooldown: 0 });
+
+/** `birds` is the bird of every player. */
+function walk(
+  life: StreetLife,
+  seconds: number,
+  nodes = graph,
+  birds: BirdState | readonly BirdState[] = START,
+  check?: () => void,
+): void {
+  const players = [birds].flat().map(playerWith);
   for (let i = 0; i < Math.round(seconds / DT); i++) {
-    stepPeople(life, nodes, bird, DT);
+    stepPeople(life, nodes, players, DT);
     check?.();
   }
 }
@@ -215,7 +224,7 @@ describe('stepPeople', () => {
       let closest = Infinity;
       for (let i = 0; i < 60 * 8; i++) {
         bird = stepBird(bird, { turn: 0, climb: -1, takeOff: false }, DT, []);
-        stepPeople(life, straight, bird, DT);
+        stepPeople(life, straight, [playerWith(bird)], DT);
         expect(distance(person, before)).toBeLessThan(3 * DT);
         before = { x: person.x, z: person.z };
         if (bird.mode === 'walking') closest = Math.min(closest, distance(person, bird));
@@ -239,7 +248,7 @@ describe('stepPeople', () => {
     const life = createLife(1, 1, straight);
     const [person] = life.people as [Person];
     place(person, 10, 1, 0.5);
-    Object.assign(person, { reaction: 'outraged', reactionAge: 0, dirtyFor: 45 });
+    Object.assign(person, { reaction: 'outraged', reactionAge: 0, dirtyFor: 45, provokedBy: 0 });
     const bird = { ...START, x: 30, z: -10.2 };
     walk(life, OUTRAGE_DURATION - 0.1, straight, bird);
     expect(person.reaction).toBe('outraged');
@@ -252,5 +261,31 @@ describe('stepPeople', () => {
     walk(life, 45, straight, bird);
     expect(person.dirtyFor).toBe(0);
     expect(person.speed).toBeCloseTo(1.4, 1);
+  });
+
+  it('walks around every bird on the ground', () => {
+    const life = createLife(1, 1, straight);
+    const [person] = life.people as [Person];
+    place(person, 10, 1, 0.5);
+    const standing: BirdState = { ...START, mode: 'walking', x: 0.5, y: STAND_HEIGHT, z: -14, speed: 0 };
+    const birds = [START, standing, { ...standing, x: -0.3, z: -18 }];
+    let closest = Infinity;
+    walk(life, 9, straight, birds, () => {
+      closest = Math.min(closest, ...birds.slice(1).map((bird) => distance(person, bird)));
+    });
+    expect(-person.z).toBeGreaterThan(21);
+    expect(closest).toBeGreaterThan(0.45);
+  });
+
+  it.each([
+    [0, Math.PI / 2],
+    [1, -Math.PI / 2],
+  ])('turns an outraged person to the bird of player %i, who hit them', (provokedBy, yaw) => {
+    const life = createLife(1, 1, straight);
+    const [person] = life.people as [Person];
+    place(person, 10, 1, 0.5);
+    Object.assign(person, { reaction: 'outraged', provokedBy });
+    walk(life, OUTRAGE_DURATION - 0.1, straight, [{ ...START, x: 30, z: -10.2 }, { ...START, x: -30, z: -10.2 }]);
+    expect(person.yaw).toBeCloseTo(yaw, 1);
   });
 });

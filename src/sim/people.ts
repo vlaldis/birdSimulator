@@ -1,6 +1,6 @@
 import { clamp, ease, type BirdState } from './flight';
 import { nextRandom, type RandomState } from './random';
-import type { Person, StreetLife } from './street-life';
+import type { Person, Player, StreetLife } from './street-life';
 import type { WalkNode } from './streets';
 
 const WALK_SPEED = { min: 1.1, max: 1.7 };
@@ -115,6 +115,7 @@ export function createPeople(graph: readonly WalkNode[], count: number, random: 
       reaction: 'none',
       reactionAge: 0,
       dirtyFor: 0,
+      provokedBy: -1,
     });
   }
   return people;
@@ -248,7 +249,7 @@ function consider(
   }
 }
 
-function lookAround(person: Person, index: number, people: readonly Person[], bird: BirdState, wantedSpeed: number): void {
+function lookAround(person: Person, index: number, people: readonly Person[], players: readonly Player[], wantedSpeed: number): void {
   surroundings.obstacles = 0;
   surroundings.maxSpeed = Infinity;
   surroundings.pushX = 0;
@@ -270,9 +271,12 @@ function lookAround(person: Person, index: number, people: readonly Person[], bi
       }
     }
   }
-  if (bird.mode === 'flying' || bird.y > BIRD_REACH) return;
-  if (Math.abs(bird.x - centreX) > LOOK_REACH || Math.abs(bird.z - centreZ) > LOOK_REACH) return;
-  consider(person, wantedSpeed, bird.x, bird.z, bird.yaw, bird.speed, false);
+  for (let i = 0; i < players.length; i++) {
+    const { bird } = players[i]!;
+    if (bird.mode === 'flying' || bird.y > BIRD_REACH) continue;
+    if (Math.abs(bird.x - centreX) > LOOK_REACH || Math.abs(bird.z - centreZ) > LOOK_REACH) continue;
+    consider(person, wantedSpeed, bird.x, bird.z, bird.yaw, bird.speed, false);
+  }
 }
 
 function isFree(lane: number): boolean {
@@ -355,7 +359,7 @@ function stepWalker(
   index: number,
   life: StreetLife,
   graph: readonly WalkNode[],
-  bird: BirdState,
+  players: readonly Player[],
   dt: number,
 ): void {
   measureLine(person, graph);
@@ -370,7 +374,7 @@ function stepWalker(
   }
 
   const wantedSpeed = person.walkSpeed * (person.dirtyFor > 0 ? HURRY : 1);
-  lookAround(person, index, life.people, bird, wantedSpeed);
+  lookAround(person, index, life.people, players, wantedSpeed);
   const lane = Math.abs(angle) > CORNER_ANGLE ? person.side : findLane(person.side);
   const turn = wrap(approachAngle(lane, Math.abs(angle)) - angle);
   if (turn !== 0) {
@@ -385,10 +389,10 @@ function stepWalker(
   advance(person, Math.min(wantedSpeed * pace, surroundings.maxSpeed), graph, dt);
 }
 
-/** Stops, and faces the bird to shake a fist at it. */
-function stepOutrage(person: Person, graph: readonly WalkNode[], bird: BirdState, dt: number): void {
+/** Stops, and faces the bird that did it to shake a fist at it. */
+function stepOutrage(person: Person, graph: readonly WalkNode[], bird: BirdState | undefined, dt: number): void {
   person.reactionAge += dt;
-  if (person.reactionAge > JUMP_DURATION) {
+  if (bird && person.reactionAge > JUMP_DURATION) {
     const turn = wrap(Math.atan2(bird.x - person.x, person.z - bird.z) - person.yaw);
     person.yaw += clamp(ease(0, turn, FACE_RESPONSE, dt), -TURN_RATE * dt, TURN_RATE * dt);
   }
@@ -399,8 +403,13 @@ function stepOutrage(person: Person, graph: readonly WalkNode[], bird: BirdState
   person.reactionAge = 0;
 }
 
-/** Everyone walks on along the streets, around each other and around a bird on the ground. */
-export function stepPeople(life: StreetLife, graph: readonly WalkNode[], bird: BirdState, dt: number): void {
+/** Everyone walks on along the streets, around each other and around every bird on the ground. */
+export function stepPeople(
+  life: StreetLife,
+  graph: readonly WalkNode[],
+  players: readonly Player[],
+  dt: number,
+): void {
   const { people } = life;
   fillGrid(people);
   for (let i = 0; i < people.length; i++) {
@@ -412,7 +421,7 @@ export function stepPeople(life: StreetLife, graph: readonly WalkNode[], bird: B
   for (let i = 0; i < people.length; i++) {
     const person = people[i]!;
     person.dirtyFor = Math.max(0, person.dirtyFor - dt);
-    if (person.reaction === 'outraged') stepOutrage(person, graph, bird, dt);
-    else stepWalker(person, i, life, graph, bird, dt);
+    if (person.reaction === 'outraged') stepOutrage(person, graph, players[person.provokedBy]?.bird, dt);
+    else stepWalker(person, i, life, graph, players, dt);
   }
 }

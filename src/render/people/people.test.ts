@@ -1,11 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CITY } from '../../sim/city';
-import { START } from '../../sim/flight';
 import { createPeople, stepPeople } from '../../sim/people';
-import { createScore } from '../../sim/score';
 import type { Person, StreetLife } from '../../sim/street-life';
 import { createWalkGraph } from '../../sim/streets';
+import { createPlayer } from '../../sim/world';
 import { createFarPerson, createNearPerson, JOINT } from './geometry';
 import { solidityOf } from './in-the-way';
 import { createPeopleView, FADE_END, FADE_START, NEAR_DISTANCE, sizeAt, strideAt } from './people';
@@ -15,7 +14,7 @@ const graph = createWalkGraph(CITY);
 function createLife(count: number): StreetLife {
   const random = { seed: 5 };
   const people = createPeople(graph, count, random);
-  return { random, people, drops: [], splats: [], score: createScore(), cooldown: 0, nextId: 0 };
+  return { random, people, drops: [], splats: [], nextId: 0 };
 }
 
 const placed = (x: number, z: number): Person => {
@@ -138,7 +137,7 @@ describe('strideAt', () => {
     const life = createLife(40);
     const before = life.people.map(({ stride }) => stride);
     let compared = 0;
-    stepPeople(life, graph, { ...START }, 1 / 60);
+    stepPeople(life, graph, [createPlayer()], 1 / 60);
     life.people.forEach((person, i) => {
       const pushed = Math.hypot(person.x - person.previousX, person.z - person.previousZ) * 60 - person.speed;
       if (Math.abs(pushed) > 1e-6) return;
