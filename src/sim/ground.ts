@@ -15,6 +15,10 @@ const WALK_THRESHOLD = 0.15;
 const WALK_TURN_RATE = 2.5;
 /** How quickly walking and turning approach their targets, per second. */
 const WALK_RESPONSE = 10;
+/** The same for a bird that comes to rest just before an edge. */
+const EDGE_BRAKING = 20;
+/** In metres. */
+const EDGE_PRECISION = 0.002;
 /** How quickly the body levels out after a hit, per second. */
 const LEVEL_RESPONSE = 5;
 
@@ -117,6 +121,27 @@ export function fallDuration(bird: BirdState, dt: number, buildings: readonly Bu
   return steps * dt;
 }
 
+/**
+ * Distance that a bird coasting at this speed has before the edge of what it stands on, in metres, and no more than it
+ * needs to brake evenly.
+ */
+function roomToCoast(bird: BirdState, speed: number, buildings: readonly Building[]): number {
+  const needed = Math.abs(speed) / EDGE_BRAKING;
+  const feet = bird.y - STAND_HEIGHT;
+  const isOn = (distance: number) => {
+    const along = Math.sign(speed) * distance;
+    return supportHeight(bird.x + Math.sin(bird.yaw) * along, bird.z - Math.cos(bird.yaw) * along, feet, buildings) >= feet - ROUNDING;
+  };
+  if (isOn(needed)) return needed;
+  let room = 0;
+  for (let part = needed / 2; part > EDGE_PRECISION; part /= 2) if (isOn(room + part)) room += part;
+  return room;
+}
+
+/** Whether a bird that touches down at this speed can stop before the edge. */
+export const canStop = (bird: BirdState, speed: number, buildings: readonly Building[]) =>
+  roomToCoast(bird, speed, buildings) >= Math.abs(speed) / EDGE_BRAKING;
+
 /** Speed along the heading that the player asks for. */
 function walkingSpeed(climb: number): number {
   if (Math.abs(climb) < WALK_THRESHOLD) return 0;
@@ -146,7 +171,9 @@ export function stepWalk(
   const wanted = holdsDown ? 0 : walkingSpeed(intent.climb);
   const free = moveAtWalls(bird, forwardX * wanted, forwardZ * wanted, dt, buildings);
   const possible = free.vx * forwardX + free.vz * forwardZ;
-  const speed = ease(bird.speed, possible, WALK_RESPONSE, dt);
+  const eased = ease(bird.speed, possible, WALK_RESPONSE, dt);
+  const braking = wanted === 0 ? roomToCoast({ ...bird, yaw }, eased, buildings) * EDGE_BRAKING : Infinity;
+  const speed = clamp(eased, -braking, braking);
   let vx = forwardX * speed;
   let vz = forwardZ * speed;
   if (Math.abs(possible) > ROUNDING) {

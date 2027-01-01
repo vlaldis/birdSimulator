@@ -17,7 +17,7 @@ import {
   type BirdState,
   type FlightIntent,
 } from './flight';
-import { moveAtWalls } from './ground';
+import { canStop, moveAtWalls } from './ground';
 
 /** Weaker input than this calls the landing off. Much less than what starts it, because a pushed mouse centres itself. */
 const KEEP_INTENT = -0.1;
@@ -77,8 +77,10 @@ function move(bird: BirdState, dt: number, buildings: readonly Building[]): Bird
   if (y > standing) return { ...moved, y };
   if (vy < -HARD_TOUCH) return startFall({ ...moved, y: standing }, { nx: 0, ny: 1, nz: 0 }, vy);
   const speed = free.vx * Math.sin(bird.yaw) - free.vz * Math.cos(bird.yaw);
-  if (speed > FASTEST_TOUCHDOWN) return { ...moved, y: standing, pitch: 0, speed };
-  return { ...moved, mode: 'walking', y: standing, pitch: 0, speed, holdsDown: true };
+  const touching: BirdState = { ...moved, y: standing, pitch: 0, speed };
+  // Without room to stop it runs past the edge and flies on.
+  if (speed > FASTEST_TOUCHDOWN || !canStop(touching, speed, buildings)) return touching;
+  return { ...touching, mode: 'walking', holdsDown: true };
 }
 
 /**

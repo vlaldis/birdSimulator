@@ -5,7 +5,7 @@ import { createHud } from './render/hud';
 import { createView, type Picture } from './render/scene';
 import type { Building } from './sim/city';
 import { CITY_DESIGN, SOLIDS } from './sim/city-design';
-import { blendBird, isAirborne, type BirdState, type FlightIntent } from './sim/flight';
+import { blendBird, isAirborne, surfaceBelow, type BirdState, type FlightIntent } from './sim/flight';
 import type { Landing, StreetLife } from './sim/street-life';
 import { createWorld, predictDrop, stepWorld, type World } from './sim/world';
 
@@ -66,8 +66,11 @@ let last = performance.now();
 let pending = 0;
 
 let flightHintVisible = true;
-/** Until the first landing, the way to land is shown again whenever the bird flies this low, in metres. */
+/** Until the first landing, the way to land is shown again when the bird flies this low above the street or a roof. */
 const LAND_HINT_HEIGHT = 6;
+/** Seconds that it stays, so that it does not blink while roofs and streets pass below. */
+const LAND_HINT_TIME = 2;
+let landHintLeft = 0;
 let hasLanded = false;
 let wasSteering = false;
 let wasCaptured = false;
@@ -85,11 +88,11 @@ function updateFlightHint({ turn, climb }: FlightIntent) {
 
 /** On the ground always the way back into the air; nothing while the player has no control. */
 function currentHint(): Hint | null {
-  const { mode, y } = world.bird;
+  const { mode } = world.bird;
   if (mode === 'walking') return 'ground';
   if (!isAirborne(mode)) return null;
   if (flightHintVisible) return 'flight';
-  return !hasLanded && y < LAND_HINT_HEIGHT ? 'land' : null;
+  return !hasLanded && landHintLeft > 0 ? 'land' : null;
 }
 
 function frame(now: number) {
@@ -107,6 +110,8 @@ function frame(now: number) {
     const intent = input.read(STEP);
     stepWorld(world, intent, STEP);
     if (previous.mode === 'landing' && world.bird.mode === 'walking') hasLanded = true;
+    const isLow = world.bird.y - surfaceBelow(world.bird, SOLIDS) < LAND_HINT_HEIGHT;
+    landHintLeft = isLow ? LAND_HINT_TIME : landHintLeft - STEP;
     updateFlightHint(intent);
   }
   const hint = currentHint();

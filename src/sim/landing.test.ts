@@ -126,6 +126,30 @@ describe('landing', () => {
     expect(states.at(-1)!.y).toBe(STAND_HEIGHT);
   });
 
+  it.each([0, 0.2, 0.4])('lands on the street after a take-off from a roof with down pressed %f s later', (pressed) => {
+    const roof: Building = { ...ROOF, height: 12 };
+    const from: BirdState = { ...START, mode: 'walking', x: 0, y: 12 + STAND_HEIGHT, z: -15, speed: 0 };
+    const states = play(from, 12, (time) => ({ ...(time < pressed ? NOTHING : DOWN), takeOff: time === 0 }), [roof]);
+    expect(modes(states)).toEqual(['walking', 'takingOff', 'flying', 'landing', 'walking']);
+    expect(states.at(-1)!.y).toBe(STAND_HEIGHT);
+  });
+
+  it('brakes over several steps when it lands just before an edge', () => {
+    const roof: Building = { x: 0, z: 0, width: 16, depth: 16, height: 10 };
+    let stops = 0;
+    for (let z = -1; z > -4; z -= 0.02) {
+      const states = play(flying(12, { z, pitch: -0.5, speed: 20 }), 4, DOWN, [roof]);
+      expect(modes(states), `from ${z}`).not.toContain('falling');
+      states.slice(1).forEach((bird, i) => {
+        const before = states[i]!;
+        if (before.mode !== 'walking') return;
+        expect(before.speed - bird.speed, `from ${z}, step ${i}`).toBeLessThan(1.5);
+      });
+      if (states.at(-1)!.y > 10 && states.at(-1)!.z < -7.7) stops++;
+    }
+    expect(stops).toBeGreaterThan(3);
+  });
+
   it('never stands still for a step when a landing is called off or runs past an edge', () => {
     const calledOff = play(flying(3), 4, (time) => (time < 0.4 ? DOWN : NOTHING));
     const overrun = play(flying(11, { z: -18 }), 3, DOWN, [ROOF]);

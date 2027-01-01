@@ -50,8 +50,8 @@ export interface BirdState {
   /** The heading to fly off in, used only while taking off and otherwise 0. */
   launchYaw: number;
   /**
-   * Down has been held since the last landing or take-off. Until the player lets go of it once, it neither walks the
-   * bird backwards nor lands it again.
+   * Down has been held since the last landing or take-off. It neither walks the bird backwards nor lands it again until
+   * the player lets go of it, or until the bird has flown clear of the surface it left.
    */
   holdsDown: boolean;
 }
@@ -228,7 +228,7 @@ export function stepFlight(
   const pitch = Math.min(raised, pitchLimit(MAX_HEIGHT - bird.y));
   const speed = ease(bird.speed, targetSpeed(pitch), SPEED_RESPONSE, dt);
   const parts = movesPerStep(speed, dt);
-  const holdsDown = bird.holdsDown && isDownHeld(intent);
+  const holdsDown = bird.holdsDown && isDownHeld(intent) && bird.y - surfaceBelow(bird, buildings) <= LAND_HEIGHT;
   let moved: BirdState = { ...bird, yaw, pitch, speed, turnRate, holdsDown };
   for (let i = 0; i < parts && moved.mode === 'flying'; i++) moved = move(moved, dt / parts, buildings);
   return moved.mode === 'flying' && wantsToLand(moved, intent, buildings) ? { ...moved, mode: 'landing' } : moved;
