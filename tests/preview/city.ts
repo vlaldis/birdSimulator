@@ -14,6 +14,7 @@ import { CITY } from '../../src/sim/city';
 import { CITY_DESIGN, SOLIDS } from '../../src/sim/city-design';
 import { START, type BirdState } from '../../src/sim/flight';
 import type { Landing, StreetLife } from '../../src/sim/street-life';
+import { MAX_DROPS, MAX_SPLATS } from '../../src/sim/poop';
 import { createStreetLife } from '../../src/sim/world';
 import type { Preview } from './preview';
 
@@ -167,13 +168,23 @@ function drawSheet(): Preview {
   return { picture: sheet.toDataURL('image/png'), report, problems };
 }
 
-/** People, a drop, a splat, the landing ring and the bird. */
+/** As much as can be there at once: people, drops, bursts, splats, the landing ring and the bird. */
 function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[]) {
   const life: StreetLife = {
     ...createStreetLife(1),
-    drops: [{ id: 1, x: 1, y: 12, z: 45, vx: 0, vy: -9, vz: -14, fallen: 5 }],
-    splats: [{ id: 2, x: -1, y: 0, z: 40, nx: 0, ny: 1, nz: 0, age: 5 }],
-    nextId: 3,
+    drops: Array.from({ length: MAX_DROPS }, (_, id) => ({ id, x: 1, y: 12 + id, z: 45 + id, vx: 0, vy: -9, vz: -14, fallen: 5 })),
+    // Two are so fresh that they still burst.
+    splats: Array.from({ length: MAX_SPLATS }, (_, i) => ({
+      id: MAX_DROPS + i,
+      x: ((i * 0.618) % 1) * 12 - 6,
+      y: 0,
+      z: 55 - i,
+      nx: 0,
+      ny: 1,
+      nz: 0,
+      age: i < MAX_SPLATS - 2 ? 5 : 0.2,
+    })),
+    nextId: MAX_DROPS + MAX_SPLATS,
   };
   const landing: Landing = { x: 1, y: 0, z: 30, nx: 0, ny: 1, nz: 0, seconds: 1, willHit: false };
   const state: BirdState = { ...START };

@@ -38,9 +38,17 @@ function createDropGeometry(): THREE.BufferGeometry {
     [0.6, 0.95],
     [0, 2.6],
   ].map(([x, y]) => new THREE.Vector2(x, y));
-  const geometry = new THREE.LatheGeometry(profile, 7).toNonIndexed();
+  const lathe = new THREE.LatheGeometry(profile, 7).toNonIndexed().getAttribute('position');
+  const corners: number[] = [];
+  const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  for (let i = 0; i < lathe.count; i += 3) {
+    [a, b, c].forEach((corner, j) => corner.fromBufferAttribute(lathe, i + j));
+    // At both ends of the drop every second triangle has no area.
+    if (new THREE.Triangle(a, b, c).getArea() > 1e-6) corners.push(...a, ...b, ...c);
+  }
+  const positions = new THREE.Float32BufferAttribute(corners, 3);
+  const geometry = new THREE.BufferGeometry().setAttribute('position', positions);
   geometry.computeVertexNormals();
-  const positions = geometry.getAttribute('position');
   const colors = new Float32Array(positions.count * 3);
   const white = new THREE.Color(WHITE);
   const olive = new THREE.Color(OLIVE);

@@ -50,33 +50,28 @@ function createSplatGeometry(): THREE.BufferGeometry {
   const rim = new THREE.Color(RIM);
   const olive = new THREE.Color(OLIVE);
 
-  const outline = LOBES.flatMap((length, i) => {
-    const angle = (i / LOBES.length) * 2 * Math.PI;
+  const step = (2 * Math.PI) / LOBES.length;
+  const hub = (i: number) => at(0.17, (i - 0.5) * step, 0.02);
+  const notch = (i: number) => at(NOTCH, (i - 0.5) * step, 0);
+  LOBES.forEach((length, i) => {
     const end = LOBE_END / length;
-    return [
-      [angle - end, length],
-      [angle + end, length],
-      [angle + Math.PI / LOBES.length, NOTCH],
-    ] as const;
+    const [left, right] = [at(length, i * step - end, 0), at(length, i * step + end, 0)];
+    triangle([0, 0.03, 0], hub(i), hub(i + 1), white);
+    triangle(hub(i), notch(i), left, rim);
+    triangle(hub(i), left, right, rim);
+    triangle(hub(i), right, hub(i + 1), white);
+    triangle(hub(i + 1), right, notch(i + 1), rim);
   });
-  outline.forEach(([from, radius], i) => {
-    const [angle, next] = outline[(i + 1) % outline.length]!;
-    const to = i + 1 < outline.length ? angle : angle + 2 * Math.PI;
-    const [a, b] = [at(0.17, from, 0.02), at(0.17, to, 0.02)];
-    triangle([0, 0.03, 0], a, b, white);
-    triangle(a, at(radius, from, 0), at(next, to, 0), rim);
-    triangle(a, at(next, to, 0), b, i % 2 ? white : rim);
-  });
+  /** Flat, from as few triangles as possible: there can be many splats. */
+  const disc = (radius: number, corners: number, height: number, x: number, z: number, color: THREE.Color) => {
+    const corner = (i: number) => at(radius, (i / corners) * 2 * Math.PI, height, x, z);
+    for (let i = 1; i < corners - 1; i++) triangle(corner(0), corner(i), corner(i + 1), color);
+  };
   // The dark middle, a little aside.
-  for (let i = 0; i < 7; i++) {
-    const edge = (turn: number) => at(0.085, (turn / 7) * 2 * Math.PI, 0.034, 0.02, 0.01);
-    triangle([0.02, 0.038, 0.01], edge(i), edge(i + 1), olive);
-  }
+  disc(0.09, 7, 0.036, 0.02, 0.01, olive);
   for (const [distance, angle, size] of SPECKS) {
     const [x, , z] = at(distance, angle, 0);
-    for (let i = 0; i < 5; i++) {
-      triangle([x, 0.012, z], at(size, (i / 5) * 2 * Math.PI, 0, x, z), at(size, ((i + 1) / 5) * 2 * Math.PI, 0, x, z), white);
-    }
+    disc(size * 1.1, 4, 0.006, x, z, white);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
