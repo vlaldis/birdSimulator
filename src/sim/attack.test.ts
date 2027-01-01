@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ATTACK_COOLDOWN,
   createAttack,
+  HELP_TIME,
   PECK_DURATION,
   PECK_SAFE_TIME,
   startAttack,
@@ -72,7 +73,7 @@ function mark({ life, players, solids }: Game): void {
 }
 
 function step({ life, players, solids }: Game, intent = NOTHING): void {
-  for (const player of players) player.bird = stepBird(player.bird, steerAttack(life, player, intent), STEP, solids);
+  for (const player of players) player.bird = stepBird(player.bird, steerAttack(life, player, intent, solids), STEP, solids);
   for (let i = 0; i < players.length; i++) stepAttack(life, players, i, solids, STEP);
 }
 
@@ -99,8 +100,8 @@ describe('the target in flight', () => {
 
   it('is not somebody too far to the side, or too steeply below', () => {
     expect(targetOf([personAt(0, 4, -11)])).toBe(0);
-    expect(targetOf([personAt(0, 8, -11)])).toBe(-1);
-    expect(targetOf([personAt(0, 0, -11)], { y: 9 })).toBe(0);
+    expect(targetOf([personAt(0, 12, -7)])).toBe(-1);
+    expect(targetOf([personAt(0, 0, -15)], { y: 9 })).toBe(0);
     expect(targetOf([personAt(0, 0, -4)], { y: 9 })).toBe(-1);
   });
 
@@ -108,6 +109,25 @@ describe('the target in flight', () => {
     const people = [personAt(0, 0, -13)];
     expect(targetOf(people, { mode: 'landing', y: 2, speed: 13 })).toBe(0);
     expect(targetOf(people, { mode: 'landing', y: 2, speed: 4 })).toBe(-1);
+  });
+
+  it('can still be attacked a moment after the mark appears', () => {
+    const late: string[] = [];
+    let marked = 0;
+    for (const y of [1.5, 3, 6, 10])
+      for (let x = -6; x <= 6; x += 1.5) {
+        const current = game([personAt(0, x, -24)], [{ y }]);
+        const [player] = current.players as [Player];
+        for (let i = 0; i < 100 && player.attack.target < 0; i++) step(current);
+        if (player.attack.target < 0) continue;
+        marked++;
+        for (let time = 0; time < 0.25; time += STEP) step(current);
+        press(current);
+        finishSwoops(current);
+        if (player.attack.target !== 0) late.push(JSON.stringify({ x, y }));
+      }
+    expect(late).toEqual([]);
+    expect(marked).toBeGreaterThan(30);
   });
 
   it('is not behind a wall, nor right in front of one', () => {
@@ -145,10 +165,11 @@ describe('the target in flight', () => {
 
 describe('a swoop', () => {
   it.each([
-    [1.2, -6],
+    [1.2, -10],
     [3, -8],
     [5, -12],
-    [9, -11.5],
+    [9, -15],
+    [12, -16.5],
   ])('from %f m reaches the head and startles the person once', (y, z) => {
     const current = game([personAt(0, 1, z)], [{ y }]);
     const [player] = current.players as [Player];
@@ -184,19 +205,51 @@ describe('a swoop', () => {
     expect(marked).toBeGreaterThan(200);
   });
 
-  it('ignores the player until the peck, then obeys and turns back to the old heading', () => {
-    const current = game([personAt(0, 3, -12)]);
+  it('ignores the player until the peck, then turns back to the old heading by itself and stops helping', () => {
+    const current = game([personAt(0, 4, -14)]);
     const [player] = current.players as [Player];
     press(current);
     finishSwoops(current, { ...NOTHING, turn: -1, climb: 1 });
     expect(player.attack.target).toBe(0);
-    const { yaw } = player.bird;
-    expect(yaw).toBeGreaterThan(0.1);
-    for (let i = 0; i < 30; i++) step(current);
-    expect(player.bird.yaw).toBeLessThan(yaw / 2);
+    expect(player.bird.yaw).toBeGreaterThan(0.2);
+    for (let i = 0; i < 90; i++) step(current);
+    expect(player.bird.yaw).toBeCloseTo(0, 1);
     expect(player.attack.returnYaw).toBeNull();
-    const intent = { ...NOTHING, turn: 0.4 };
-    expect(steerAttack(current.life, player, intent)).toBe(intent);
+    const intent = { ...NOTHING, turn: 0.05 };
+    expect(steerAttack(current.life, player, intent, [])).toBe(intent);
+  });
+
+  it.each([1, -1, 0.1])('obeys a turn of %f at once after the peck, and for good', (turn) => {
+    const current = game([personAt(0, 4, -14)]);
+    const [player] = current.players as [Player];
+    press(current);
+    finishSwoops(current);
+    expect(player.attack).toMatchObject({ phase: 'peck', returnYaw: 0 });
+    const intent = { ...NOTHING, turn };
+    expect(steerAttack(current.life, player, intent, [])).toBe(intent);
+    expect(steerAttack(current.life, player, NOTHING, [])).toBe(NOTHING);
+  });
+
+  it('leaves climbing to the player while it helps back', () => {
+    const current = game([personAt(0, 4, -14)]);
+    const [player] = current.players as [Player];
+    press(current);
+    finishSwoops(current);
+    const { turn, climb } = steerAttack(current.life, player, { ...NOTHING, climb: 0.7 }, []);
+    expect(turn).toBeLessThan(0);
+    expect(climb).toBe(0.7);
+  });
+
+  it('helps past a wall on the old heading, and not for ever', () => {
+    const current = game([personAt(0, 4, -14)]);
+    const [player] = current.players as [Player];
+    press(current);
+    finishSwoops(current);
+    current.solids.push({ x: player.bird.x, z: player.bird.z - 25, width: 8, depth: 8, height: 20 });
+    for (let i = 0; i <= HELP_TIME / STEP + 1; i++) step(current);
+    expect(player.attack.returnYaw).toBeNull();
+    for (let i = 0; i < 60; i++) step(current);
+    expect(player.bird.mode).toBe('flying');
   });
 
   it('gives up in time when the person gets away', () => {

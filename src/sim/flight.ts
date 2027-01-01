@@ -14,8 +14,8 @@ export interface BirdIntent extends FlightIntent {
   /** True for one step per press. */
   takeOff: boolean;
   /**
-   * The bird steers itself at somebody's head, see `steerAttack`. It neither lands nor levels out early above the
-   * street, because nobody's head is below the lowest flight.
+   * The bird steers itself at somebody's head, see `steerAttack`. It turns tighter, and it neither lands nor
+   * levels out early above the street, because nobody's head is below the lowest flight.
    */
   swoops?: boolean;
 }
@@ -79,7 +79,9 @@ const MAX_SPEED = 22;
 /** How quickly each value approaches its target, per second. */
 const TURN_RESPONSE = 6;
 const PITCH_RESPONSE = 5;
-/** The nose follows faster in a swoop, so that it also reaches people from above the first floors. */
+/** The bird turns tighter and its nose follows faster in a swoop, which makes up for the late moment of the press. */
+const SWOOP_TURN_RATE = 3;
+const SWOOP_TURN_RESPONSE = 10;
 const SWOOP_PITCH_RESPONSE = 10;
 export const SPEED_RESPONSE = 1;
 
@@ -190,8 +192,14 @@ export function startFall(bird: BirdState, { nx, ny, nz }: Omit<Contact, 'x' | '
 }
 
 /** Turns by the same rules in flight and while landing. */
-export function steer(bird: BirdState, turn: number, dt: number): Pick<BirdState, 'yaw' | 'turnRate'> {
-  const turnRate = ease(bird.turnRate, clamp(turn, -1, 1) * MAX_TURN_RATE, TURN_RESPONSE, dt);
+export function steer(
+  bird: BirdState,
+  turn: number,
+  dt: number,
+  fastest = MAX_TURN_RATE,
+  response = TURN_RESPONSE,
+): Pick<BirdState, 'yaw' | 'turnRate'> {
+  const turnRate = ease(bird.turnRate, clamp(turn, -1, 1) * fastest, response, dt);
   return { turnRate, yaw: bird.yaw + turnRate * dt };
 }
 
@@ -231,7 +239,9 @@ export function stepFlight(
 ): BirdState {
   const swoops = intent.swoops ?? false;
   const response = swoops ? SWOOP_PITCH_RESPONSE : PITCH_RESPONSE;
-  const { yaw, turnRate } = steer(bird, intent.turn, dt);
+  const { yaw, turnRate } = swoops
+    ? steer(bird, intent.turn, dt, SWOOP_TURN_RATE, SWOOP_TURN_RESPONSE)
+    : steer(bird, intent.turn, dt);
   const steered = ease(bird.pitch, clamp(intent.climb, -1, 1) * MAX_PITCH, response, dt);
   // Eased, because the lowest pitch jumps where the edge of a roof passes below.
   const flared = flarePitch(bird, steered, swoops, buildings);

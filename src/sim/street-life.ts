@@ -90,7 +90,7 @@ export interface Attack {
    * the one who was pecked. -1 is nobody.
    */
   target: number;
-  /** Heading from before a swoop, which the bird helps the player back to after it. Null at any other time. */
+  /** Heading from before a swoop, which the bird turns back to after it. Null once it is there or the player steers. */
   returnYaw: number | null;
 }
 
