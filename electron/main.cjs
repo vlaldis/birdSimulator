@@ -12,6 +12,14 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 
+// Two running games cannot share the stored players: the second one would show none and lose its own.
+if (!app.requestSingleInstanceLock()) app.exit();
+app.on('second-instance', () => {
+  const [window] = BrowserWindow.getAllWindows();
+  if (window?.isMinimized()) window.restore();
+  window?.focus();
+});
+
 app.whenReady().then(() => {
   protocol.handle('app', (request) => {
     const file = path.join(dist, decodeURIComponent(new URL(request.url).pathname));

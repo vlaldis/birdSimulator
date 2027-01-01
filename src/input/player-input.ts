@@ -9,6 +9,11 @@ export interface PlayerInput {
   read(dt: number): PlayerIntent;
   /** Call once per drawn frame. */
   readLook(frameSeconds: number): LookIntent;
+  /**
+   * Pass false while a menu is open: then nothing steers or captures the mouse. What is held or was pressed before a
+   * change does not count after it, such as the button that closed the menu.
+   */
+  setActive(active: boolean): void;
   readonly mouseCaptured: boolean;
 }
 
@@ -23,11 +28,13 @@ export function combineIntents(...intents: readonly FlightIntent[]): FlightInten
 }
 
 export function createPlayerInput(target: Window, surface: HTMLElement): PlayerInput {
-  const readKeyboard = createKeyboard(target);
+  let active = true;
+  const isActive = () => active;
+  const readKeyboard = createKeyboard(target, isActive);
   const readGamepad = createGamepad(target);
   const readGamepadLook = createGamepadLook(target);
-  const mouse = createMouse(target, surface);
-  return {
+  const mouse = createMouse(target, surface, isActive);
+  const input: PlayerInput = {
     read(dt) {
       const keyboard = readKeyboard();
       const gamepad = readGamepad();
@@ -49,8 +56,15 @@ export function createPlayerInput(target: Window, surface: HTMLElement): PlayerI
         active: gamepad.active || drag.active,
       };
     },
+    setActive(now) {
+      active = now;
+      if (!active) mouse.release();
+      input.read(0);
+      input.readLook(0);
+    },
     get mouseCaptured() {
       return mouse.captured;
     },
   };
+  return input;
 }

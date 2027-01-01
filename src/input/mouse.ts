@@ -38,14 +38,17 @@ export interface Mouse {
   readAttack(): boolean;
   /** The view turned by dragging since the last call. */
   readLook(): LookIntent;
+  /** Ends everything that the mouse does and gives it back. */
+  release(): void;
   readonly captured: boolean;
 }
 
 /**
  * Steers with the mouse while the pointer is captured, and attacks with the left button; a click on the surface captures
- * it. Dragging with the right button turns the view instead of steering, captured or not.
+ * it. Dragging with the right button turns the view instead of steering, captured or not. While it is not active, it
+ * ignores all buttons.
  */
-export function createMouse(target: Window, surface: HTMLElement): Mouse {
+export function createMouse(target: Window, surface: HTMLElement, isActive = () => true): Mouse {
   const { document } = target;
   let stick: FlightIntent = { turn: 0, climb: 0 };
   const isCaptured = () => document.pointerLockElement === surface;
@@ -69,6 +72,7 @@ export function createMouse(target: Window, surface: HTMLElement): Mouse {
   };
 
   surface.addEventListener('mousedown', (event) => {
+    if (!isActive()) return;
     // The press of the click that captures the pointer comes before the capture, so it does nothing else.
     if (event.button === LEFT_BUTTON && isCaptured()) attacks = true;
     if (event.button !== RIGHT_BUTTON) return;
@@ -81,7 +85,7 @@ export function createMouse(target: Window, surface: HTMLElement): Mouse {
   target.addEventListener('contextmenu', (event) => event.preventDefault());
   surface.addEventListener('click', (event) => {
     // Chromium also reports a click of the right button when it is released while the pointer is captured.
-    if (isCaptured() || dragging || event.button === RIGHT_BUTTON) return;
+    if (!isActive() || isCaptured() || dragging || event.button === RIGHT_BUTTON) return;
     // Chromium refuses for about a second after Escape. The player can simply click again.
     // Browsers on phones may not have it at all.
     Promise.resolve(surface.requestPointerLock?.()).catch(() => {});
@@ -103,9 +107,11 @@ export function createMouse(target: Window, surface: HTMLElement): Mouse {
   document.addEventListener('pointerlockchange', () => {
     // The news of a capture comes a frame late, when the player may already be dragging. Only a loss ends anything.
     if (!isCaptured()) reset();
+    else if (!isActive()) release();
   });
 
   return {
+    release,
     read(dt) {
       const current = stick;
       stick = centreStick(stick, dt);

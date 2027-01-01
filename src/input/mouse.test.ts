@@ -37,7 +37,7 @@ describe('centreStick', () => {
 });
 
 /** Just enough of a browser: an exit is granted at once, a request when `grant` allows it. */
-function setUp(grant = true) {
+function setUp(grant = true, isActive?: () => boolean) {
   const surface = Object.assign(new EventTarget(), {
     requestPointerLock: vi.fn(async () => {
       if (!grant) throw new Error('refused');
@@ -54,7 +54,7 @@ function setUp(grant = true) {
     document.dispatchEvent(new Event('pointerlockchange'));
   };
   const target = Object.assign(new EventTarget(), { document });
-  const mouse = createMouse(target as unknown as Window, surface as unknown as HTMLElement);
+  const mouse = createMouse(target as unknown as Window, surface as unknown as HTMLElement, isActive);
   return {
     mouse,
     surface,
@@ -64,6 +64,7 @@ function setUp(grant = true) {
       target.dispatchEvent(Object.assign(new Event('mousemove'), { movementX, movementY, buttons })),
     press: (button = 2) => surface.dispatchEvent(Object.assign(new Event('mousedown'), { button })),
     release: (button = 2) => target.dispatchEvent(Object.assign(new Event('mouseup'), { button })),
+    setLock,
     losePointer: () => setLock(null),
     openMenu: () => {
       const event = new Event('contextmenu', { cancelable: true });
@@ -111,6 +112,20 @@ describe('createMouse', () => {
     click();
     click();
     expect(surface.requestPointerLock).toHaveBeenCalledTimes(1);
+  });
+
+  it('cannot be captured while it is not active, also when the capture was asked for before', () => {
+    let active = false;
+    const { mouse, surface, click, setLock } = setUp(true, () => active);
+    click();
+    expect(surface.requestPointerLock).not.toHaveBeenCalled();
+    setLock(surface);
+    expect(mouse.captured).toBe(false);
+    active = true;
+    click();
+    expect(mouse.captured).toBe(true);
+    mouse.release();
+    expect(mouse.captured).toBe(false);
   });
 
   it('survives a refused capture', async () => {
