@@ -3,8 +3,8 @@ import { SOLIDS } from './city-design';
 import { STAND_HEIGHT, START, type BirdState, type PlayerIntent } from './flight';
 import { COOLDOWN } from './poop';
 import { nextRandom } from './random';
-import type { Landing } from './street-life';
-import { createWorld, predictDrop, stepWorld, type World } from './world';
+import type { Landing, Player } from './street-life';
+import { createPlayer, createWorld, predictDrop, stepWorld, type World } from './world';
 
 const STEP = 1 / 60;
 const NOTHING: PlayerIntent = { turn: 0, climb: 0, takeOff: false, drop: false };
@@ -13,7 +13,8 @@ const COOLDOWN_STEPS = Math.round(COOLDOWN / STEP);
 
 function worldWith(bird: Partial<BirdState>, seed = 1): World {
   const world = createWorld(seed);
-  world.bird = { ...world.bird, ...bird };
+  const [player] = world.players as [Player];
+  player.bird = { ...player.bird, ...bird };
   return world;
 }
 
@@ -30,26 +31,33 @@ function play(world: World, steps: number, seed: number): void {
   let intent = NOTHING;
   for (let i = 0; i < steps; i++) {
     if (i % 30 === 0) intent = { ...NOTHING, turn: nextRandom(random) * 2 - 1, climb: nextRandom(random) * 2 - 1.2 };
-    stepWorld(world, { ...intent, drop: nextRandom(random) < 0.05, takeOff: nextRandom(random) < 0.02 }, STEP);
+    const intents = world.players.map((_, player) => ({
+      ...intent,
+      turn: player === 0 ? intent.turn : -intent.turn,
+      drop: nextRandom(random) < 0.05,
+      takeOff: nextRandom(random) < 0.02,
+    }));
+    stepWorld(world, intents, STEP);
   }
 }
 
 describe('createWorld', () => {
-  it('starts with a flying bird, 1,200 people and nothing dropped', () => {
-    const { bird, life } = createWorld(1);
-    expect(bird).toEqual(START);
+  it('starts with one player in flight, 1,200 people and nothing dropped', () => {
+    const { players, life } = createWorld(1);
+    expect(players).toHaveLength(1);
+    expect(players[0]).toMatchObject({ bird: START, cooldown: 0, score: { hits: 0, streak: 0, lastHitPerson: -1 } });
     expect(life.people).toHaveLength(1200);
-    expect(life).toMatchObject({ drops: [], splats: [], cooldown: 0, score: { hits: 0, streak: 0, lastHitPerson: -1 } });
+    expect(life).toMatchObject({ drops: [], splats: [], nextId: 0 });
   });
 });
 
 describe('stepWorld', () => {
   it('moves the bird and the people', () => {
     const world = createWorld(1);
-    const before = { bird: world.bird, person: { ...world.life.people[0]! } };
-    stepWorld(world, NOTHING, STEP);
+    const before = { bird: world.players[0]!.bird, person: { ...world.life.people[0]! } };
+    stepWorld(world, [NOTHING], STEP);
     expect(before.bird).toEqual(START);
-    expect(world.bird.z).toBeLessThan(START.z);
+    expect(world.players[0]!.bird.z).toBeLessThan(START.z);
     const [person] = world.life.people;
     expect([person!.x, person!.z]).not.toEqual([before.person.x, before.person.z]);
     expect(world.life.drops).toHaveLength(0);
@@ -61,31 +69,32 @@ describe('stepWorld', () => {
     ['walking on the street', ON_STREET],
   ])('drops while %s', (_, bird) => {
     const world = worldWith(bird);
-    stepWorld(world, DROP, STEP);
+    stepWorld(world, [DROP], STEP);
     expect(world.life.drops).toHaveLength(1);
   });
 
   it.each(['falling', 'takingOff'] as const)('loses a press while %s', (mode) => {
     const world = worldWith({ mode, y: 30, launchYaw: 3 });
-    stepWorld(world, DROP, STEP);
-    expect(world.life).toMatchObject({ drops: [], cooldown: 0, nextId: 0 });
+    stepWorld(world, [DROP], STEP);
+    expect(world.life).toMatchObject({ drops: [], nextId: 0 });
+    expect(world.players[0]!.cooldown).toBe(0);
   });
 
   it('drops once more when the press comes in the same step as the take-off', () => {
     const world = worldWith(ON_ROOF);
-    stepWorld(world, { ...DROP, takeOff: true }, STEP);
-    expect(world.bird.mode).toBe('takingOff');
+    stepWorld(world, [{ ...DROP, takeOff: true }], STEP);
+    expect(world.players[0]!.bird.mode).toBe('takingOff');
     expect(world.life.drops).toHaveLength(1);
   });
 
   it('loses a press during the cooldown instead of saving it for later', () => {
     const world = worldWith({ y: 100 });
-    stepWorld(world, DROP, STEP);
-    for (let i = 1; i < COOLDOWN_STEPS; i++) stepWorld(world, DROP, STEP);
+    stepWorld(world, [DROP], STEP);
+    for (let i = 1; i < COOLDOWN_STEPS; i++) stepWorld(world, [DROP], STEP);
     expect(world.life.nextId).toBe(1);
-    for (let i = 0; i < 5; i++) stepWorld(world, NOTHING, STEP);
+    for (let i = 0; i < 5; i++) stepWorld(world, [NOTHING], STEP);
     expect(world.life.nextId).toBe(1);
-    stepWorld(world, DROP, STEP);
+    stepWorld(world, [DROP], STEP);
     expect(world.life.nextId).toBe(2);
   });
 
@@ -94,9 +103,9 @@ describe('stepWorld', () => {
     const landing = emptyLanding();
     // Nobody in the way.
     world.life.people = [];
-    expect(predictDrop(world, landing)).toBe(true);
-    stepWorld(world, DROP, STEP);
-    while (world.life.drops.length > 0) stepWorld(world, NOTHING, STEP);
+    expect(predictDrop(world.players[0]!.bird, world.life, landing)).toBe(true);
+    stepWorld(world, [DROP], STEP);
+    while (world.life.drops.length > 0) stepWorld(world, [NOTHING], STEP);
     const [splat] = world.life.splats;
     for (const key of ['x', 'y', 'z', 'nx', 'ny', 'nz'] as const) expect(splat![key]).toBeCloseTo(landing[key], 6);
   });
@@ -107,22 +116,22 @@ describe('stepWorld', () => {
     const victim = world.life.people[0]!;
     world.life.people = [victim];
     // Right above them, while they stand still.
-    world.bird = { ...world.bird, x: victim.x, y: 6, z: victim.z, speed: 0 };
+    world.players[0]!.bird = { ...world.players[0]!.bird, x: victim.x, y: 6, z: victim.z, speed: 0 };
     Object.assign(victim, { speed: 0, reaction: 'outraged', reactionAge: 0 });
-    predictDrop(world, landing);
+    predictDrop(world.players[0]!.bird, world.life, landing);
     expect(landing.willHit).toBe(true);
-    stepWorld(world, DROP, STEP);
-    while (world.life.drops.length > 0) stepWorld(world, NOTHING, STEP);
-    expect(world.life.score).toMatchObject({ hits: 1, streak: 1, lastHitPerson: victim.id });
+    stepWorld(world, [DROP], STEP);
+    while (world.life.drops.length > 0) stepWorld(world, [NOTHING], STEP);
+    expect(world.players[0]!.score).toMatchObject({ hits: 1, streak: 1, lastHitPerson: victim.id });
   });
 
   it('keeps the streak of a bird that drops on the roof it walks on', () => {
     const world = worldWith(ON_ROOF);
-    world.life.score.streak = 3;
-    stepWorld(world, DROP, STEP);
-    for (let i = 0; i < 30; i++) stepWorld(world, NOTHING, STEP);
+    world.players[0]!.score.streak = 3;
+    stepWorld(world, [DROP], STEP);
+    for (let i = 0; i < 30; i++) stepWorld(world, [NOTHING], STEP);
     expect(world.life.splats).toHaveLength(1);
-    expect(world.life.score.streak).toBe(3);
+    expect(world.players[0]!.score.streak).toBe(3);
   });
 
   it('gives the same result for the same seed and input, also when saved and loaded in between', () => {
@@ -141,5 +150,55 @@ describe('stepWorld', () => {
     play(loaded, 300, 2);
     expect(JSON.stringify(loaded)).toBe(JSON.stringify(a));
     expect(JSON.stringify(createWorld(6).life.people)).not.toBe(JSON.stringify(createWorld(5).life.people));
+  });
+});
+
+describe('stepWorld with two players', () => {
+  function twoPlayers(seed = 1): World {
+    const world = createWorld(seed);
+    const second = createPlayer();
+    // In the next street.
+    second.bird = { ...second.bird, x: 30 };
+    world.players.push(second);
+    return world;
+  }
+
+  it('gives each bird only its own intent', () => {
+    const both = twoPlayers();
+    const alone = createWorld(1);
+    const intent = { ...NOTHING, turn: 0.3, climb: 0.5 };
+    for (let i = 0; i < 60; i++) {
+      stepWorld(both, [intent, i === 10 ? DROP : NOTHING], STEP);
+      stepWorld(alone, [intent], STEP);
+    }
+    expect(both.players[0]).toEqual(alone.players[0]);
+    expect(both.players[1]!.bird).toMatchObject({ x: 30, yaw: 0, y: START.y });
+    expect(both.life.drops.map(({ owner }) => owner)).toEqual([1]);
+  });
+
+  it('lets both drop in the same step, and keeps the fall of one apart from the flight of the other', () => {
+    const world = twoPlayers();
+    world.players[0]!.bird = { ...START, ...ON_ROOF, x: house.x + 30, y: house.height + 5, mode: 'falling' };
+    stepWorld(world, [DROP, DROP], STEP);
+    expect(world.players.map(({ bird }) => bird.mode)).toEqual(['falling', 'flying']);
+    expect(world.life.drops.map(({ owner }) => owner)).toEqual([1]);
+    world.players[0]!.bird = { ...START };
+    world.players[1]!.cooldown = 0;
+    stepWorld(world, [DROP, DROP], STEP);
+    expect(world.life.drops.map(({ owner }) => owner)).toEqual([1, 0, 1]);
+  });
+
+  it('gives the same result for the same seed and input, also when saved and loaded in between', () => {
+    const a = twoPlayers(5);
+    const b = twoPlayers(5);
+    for (const { life } of [a, b]) life.people.length = 200;
+    play(a, 300, 1);
+    play(b, 300, 1);
+    const saved = JSON.stringify(b);
+    expect(saved).toBe(JSON.stringify(a));
+    const loaded = JSON.parse(saved) as World;
+    play(a, 300, 2);
+    play(loaded, 300, 2);
+    expect(JSON.stringify(loaded)).toBe(JSON.stringify(a));
   });
 });

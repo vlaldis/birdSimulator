@@ -2,7 +2,7 @@ import type { Building } from './city';
 import { isAirborne, velocity, type BirdState } from './flight';
 import { MAX_PERSON_HEIGHT } from './people';
 import { countHit, countMiss } from './score';
-import type { Drop, Landing, Person, StreetLife } from './street-life';
+import type { Drop, Landing, Person, Player, Score, StreetLife } from './street-life';
 
 const GRAVITY = 12;
 /** Least time between two drops. */
@@ -12,7 +12,7 @@ export const TAIL = 0.1;
 /** Extra speed backwards of a drop from a walking bird, so that it can hit the pavement from the edge of a roof. */
 const WALKING_PUSH = 1;
 /** More than can be in the air at the same time in normal play. */
-export const MAX_DROPS = 24;
+export const MAX_DROPS = 32;
 
 /** Forgiving: about three times the width of a person. */
 export const HIT_RADIUS = 0.7;
@@ -56,19 +56,26 @@ function launch(bird: BirdState, drop: Drop): void {
   drop.fallen = 0;
 }
 
-const emptyDrop = (id: number): Drop => ({ id, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, fallen: 0 });
+const emptyDrop = (id: number, owner: number): Drop => ({ id, owner, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, fallen: 0 });
 
 /**
  * Releases one drop, unless the last one was a moment ago or the bird is falling or taking off. It goes where
  * `predictLanding` says.
  */
-export function releaseDrop(life: StreetLife, bird: BirdState, solids: readonly Building[]): void {
-  if (life.cooldown > 0 || !canDrop(bird) || life.drops.length >= MAX_DROPS) return;
-  const drop = emptyDrop(life.nextId++);
+export function releaseDrop(
+  life: StreetLife,
+  players: readonly Player[],
+  owner: number,
+  solids: readonly Building[],
+): void {
+  const player = players[owner]!;
+  const { bird } = player;
+  if (player.cooldown > 0 || !canDrop(bird) || life.drops.length >= MAX_DROPS) return;
+  const drop = emptyDrop(life.nextId++, owner);
   launch(bird, drop);
   assist(drop, life.people, solids);
   life.drops.push(drop);
-  life.cooldown = COOLDOWN;
+  player.cooldown = COOLDOWN;
 }
 
 /** Seconds until the drop comes down to a height that its path reaches. */
@@ -188,8 +195,9 @@ function timeToPerson(drop: Drop, person: Person, vx: number, vz: number): numbe
   return seconds <= leave ? seconds : Infinity;
 }
 
-function hitPerson(life: StreetLife, person: Person): void {
-  countHit(life.score, person);
+function hitPerson(person: Person, owner: number, score: Score): void {
+  countHit(score, person);
+  person.provokedBy = owner;
   person.dirtyFor = DIRTY_TIME;
   if (person.reaction === 'outraged') return;
   person.reaction = 'outraged';
@@ -212,7 +220,7 @@ function addSplat(life: StreetLife, drop: Drop): void {
 }
 
 /** Moves a drop by one step. Returns false when it has hit something. */
-function stepDrop(life: StreetLife, drop: Drop, solids: readonly Building[], dt: number): boolean {
+function stepDrop(life: StreetLife, drop: Drop, score: Score, solids: readonly Building[], dt: number): boolean {
   findImpact(drop, solids);
   const limit = Math.min(impact.seconds, dt);
   const fall = fallAfter(drop, dt);
@@ -227,13 +235,13 @@ function stepDrop(life: StreetLife, drop: Drop, solids: readonly Building[], dt:
       soonest = seconds;
     }
     if (victim) {
-      hitPerson(life, victim);
+      hitPerson(victim, drop.owner, score);
       return false;
     }
   }
   if (impact.seconds <= dt) {
     addSplat(life, drop);
-    if (drop.fallen + fallAfter(drop, impact.seconds) >= MIN_FALL) countMiss(life.score);
+    if (drop.fallen + fallAfter(drop, impact.seconds) >= MIN_FALL) countMiss(score);
     return false;
   }
   drop.x += drop.vx * dt;
@@ -244,11 +252,19 @@ function stepDrop(life: StreetLife, drop: Drop, solids: readonly Building[], dt:
   return true;
 }
 
-/** Advances drops, splats, the cooldown and the time since the last hit. */
-export function stepPoop(life: StreetLife, solids: readonly Building[], dt: number): void {
-  const { drops, splats, score } = life;
-  life.cooldown = Math.max(0, life.cooldown - dt);
-  if (score.lastHitPerson >= 0) score.lastHitAge += dt;
+/** Advances drops and splats, and the cooldown and the time since the last hit of every player. */
+export function stepPoop(
+  life: StreetLife,
+  players: readonly Player[],
+  solids: readonly Building[],
+  dt: number,
+): void {
+  const { drops, splats } = life;
+  for (let i = 0; i < players.length; i++) {
+    const player = players[i]!;
+    player.cooldown = Math.max(0, player.cooldown - dt);
+    if (player.score.lastHitPerson >= 0) player.score.lastHitAge += dt;
+  }
 
   for (let i = 0; i < splats.length; i++) splats[i]!.age += dt;
   while (splats.length > 0 && splats[0]!.age >= SPLAT_LIFETIME) splats.shift();
@@ -256,12 +272,12 @@ export function stepPoop(life: StreetLife, solids: readonly Building[], dt: numb
   let kept = 0;
   for (let i = 0; i < drops.length; i++) {
     const drop = drops[i]!;
-    if (stepDrop(life, drop, solids, dt)) drops[kept++] = drop;
+    if (stepDrop(life, drop, players[drop.owner]!.score, solids, dt)) drops[kept++] = drop;
   }
   drops.length = kept;
 }
 
-const predicted = emptyDrop(-1);
+const predicted = emptyDrop(-1, -1);
 
 /**
  * Writes to `out` where a drop released now would land. Returns false, without touching `out`, when the bird cannot

@@ -6,8 +6,8 @@ import { createView, type Picture } from './render/scene';
 import type { Building } from './sim/city';
 import { CITY_DESIGN, SOLIDS } from './sim/city-design';
 import { blendBird, isAirborne, surfaceBelow, type BirdState, type FlightIntent } from './sim/flight';
-import type { Landing, StreetLife } from './sim/street-life';
-import { createWorld, predictDrop, stepWorld, type World } from './sim/world';
+import type { Landing, Score, StreetLife } from './sim/street-life';
+import { createWorld, predictDrop, stepWorld } from './sim/world';
 
 const STEP = 1 / 60;
 const MAX_FRAME = 0.25;
@@ -16,12 +16,13 @@ const SEED = 1;
 
 declare global {
   interface Window {
-    /** Read-only view of the game state for end-to-end tests. */
+    /** Read-only view of the game state for end-to-end tests. `player` is an index, by default the first one. */
     birdSimulator: {
-      getState: () => BirdState;
+      getState: (player?: number) => BirdState;
+      getScore: (player?: number) => Score;
       getStreetLife: () => StreetLife;
       /** Null before the first picture. */
-      getCamera: () => { x: number; y: number; z: number } | null;
+      getCamera: (player?: number) => { x: number; y: number; z: number } | null;
       buildings: readonly Building[];
       /** Name of the graphics card that draws the game, or of the software that stands in for it. */
       getGraphicsCard: () => string;
@@ -48,13 +49,15 @@ const showScore = createHud(document.body);
 let title = document.querySelector('#title');
 
 const world = createWorld(SEED);
-let previous = world.bird;
+const player = world.players[0]!;
+let previous = player.bird;
 /** Reused every frame: the bird between the last two steps, so that motion looks even at any refresh rate. */
-const drawn: World = { bird: { ...world.bird }, life: world.life };
+const drawn: BirdState = { ...player.bird };
 const landing: Landing = { x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, seconds: 0, willHit: false };
 const picture: Picture = {
-  bird: drawn.bird,
-  life: drawn.life,
+  bird: drawn,
+  score: player.score,
+  life: world.life,
   landing: null,
   alpha: 0,
   frameSeconds: 0,
@@ -88,7 +91,7 @@ function updateFlightHint({ turn, climb }: FlightIntent) {
 
 /** On the ground always the way back into the air; nothing while the player has no control. */
 function currentHint(): Hint | null {
-  const { mode } = world.bird;
+  const { mode } = player.bird;
   if (mode === 'walking') return 'ground';
   if (!isAirborne(mode)) return null;
   if (flightHintVisible) return 'flight';
@@ -106,22 +109,22 @@ function frame(now: number) {
   pending += frameSeconds;
   last = now;
   for (; pending >= STEP; pending -= STEP) {
-    previous = world.bird;
+    previous = player.bird;
     const intent = input.read(STEP);
-    stepWorld(world, intent, STEP);
-    if (previous.mode === 'landing' && world.bird.mode === 'walking') hasLanded = true;
-    const isLow = world.bird.y - surfaceBelow(world.bird, SOLIDS) < LAND_HINT_HEIGHT;
+    stepWorld(world, [intent], STEP);
+    if (previous.mode === 'landing' && player.bird.mode === 'walking') hasLanded = true;
+    const isLow = player.bird.y - surfaceBelow(player.bird, SOLIDS) < LAND_HINT_HEIGHT;
     landHintLeft = isLow ? LAND_HINT_TIME : landHintLeft - STEP;
     updateFlightHint(intent);
   }
   const hint = currentHint();
   showHint(hint);
   picture.covered = hint ? hintHeight : 0;
-  showScore(world.life.score);
+  showScore(player.score);
   picture.alpha = pending / STEP;
-  blendBird(previous, world.bird, picture.alpha, drawn.bird);
+  blendBird(previous, player.bird, picture.alpha, drawn);
   // Only in flight, and from the bird as it is drawn, so that the marker moves as evenly as the bird.
-  picture.landing = isAirborne(world.bird.mode) && predictDrop(drawn, landing) ? landing : null;
+  picture.landing = isAirborne(player.bird.mode) && predictDrop(drawn, world.life, landing) ? landing : null;
   picture.frameSeconds = frameSeconds;
   picture.look = input.readLook(frameSeconds);
   camera = draw(picture);
@@ -129,9 +132,11 @@ function frame(now: number) {
 }
 
 window.birdSimulator = {
-  getState: () => ({ ...world.bird }),
+  getState: (player = 0) => ({ ...world.players[player]!.bird }),
+  getScore: (player = 0) => ({ ...world.players[player]!.score }),
   getStreetLife: () => structuredClone(world.life),
-  getCamera: () => camera && { ...camera.position },
+  // Only the first player has a picture so far.
+  getCamera: (player = 0) => (player === 0 && camera ? { ...camera.position } : null),
   buildings: SOLIDS,
   getGraphicsCard: () => {
     const gl = document.querySelector('canvas')!.getContext('webgl2')!;

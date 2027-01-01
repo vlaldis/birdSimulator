@@ -15,6 +15,7 @@ import { CITY_DESIGN, SOLIDS } from '../../src/sim/city-design';
 import { START, type BirdState } from '../../src/sim/flight';
 import type { Landing, StreetLife } from '../../src/sim/street-life';
 import { MAX_DROPS, MAX_SPLATS } from '../../src/sim/poop';
+import { createScore } from '../../src/sim/score';
 import { createStreetLife } from '../../src/sim/world';
 import type { Preview } from './preview';
 
@@ -172,7 +173,7 @@ function drawSheet(): Preview {
 function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[]) {
   const life: StreetLife = {
     ...createStreetLife(1),
-    drops: Array.from({ length: MAX_DROPS }, (_, id) => ({ id, x: 1, y: 12 + id, z: 45 + id, vx: 0, vy: -9, vz: -14, fallen: 5 })),
+    drops: Array.from({ length: MAX_DROPS }, (_, id) => ({ id, x: 1, y: 12 + id, z: 45 + id, vx: 0, vy: -9, vz: -14, fallen: 5, owner: 0 })),
     // Two are so fresh that they still burst.
     splats: Array.from({ length: MAX_SPLATS }, (_, i) => ({
       id: MAX_DROPS + i,
@@ -186,6 +187,7 @@ function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[])
     })),
     nextId: MAX_DROPS + MAX_SPLATS,
   };
+  const score = createScore();
   const landing: Landing = { x: 1, y: 0, z: 30, nx: 0, ny: 1, nz: 0, seconds: 1, willHit: false };
   const state: BirdState = { ...START };
   const people = createPeopleView();
@@ -222,10 +224,10 @@ function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[])
       const victim = life.people.reduce((a, b) => (distance(b) < distance(a) ? b : a));
       const before = { ...victim };
       Object.assign(victim, { reaction: 'outraged', reactionAge: 0.3, dirtyFor: 44.7, speed: 0 });
-      life.score.hits++;
-      life.score.lastHitPerson = victim.id;
-      life.score.lastHitAge = 0.3;
-      splatCam.update(life, { ...state, x: victim.x, z: victim.z, yaw }, 1, 0);
+      score.hits++;
+      score.lastHitPerson = victim.id;
+      score.lastHitAge = 0.3;
+      splatCam.update(life, score, { ...state, x: victim.x, z: victim.z, yaw }, 1, 0);
       splatCam.render(renderer, scene);
       Object.assign(victim, before);
     },

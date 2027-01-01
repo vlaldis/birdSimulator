@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Building } from '../../sim/city';
 import { DIRTY_TIME, SPLAT_LIFETIME } from '../../sim/poop';
-import { createScore } from '../../sim/score';
 import type { Person, StreetLife } from '../../sim/street-life';
 import { streakText } from '../hud';
 import { placeBadge, type BadgePlace } from './aim-badge';
@@ -37,8 +36,6 @@ describe('drops', () => {
     people: [],
     drops: [],
     splats: [],
-    score: createScore(),
-    cooldown: 0,
     nextId: 0,
     ...changes,
   });
@@ -59,7 +56,7 @@ describe('drops', () => {
   });
 
   it('leave at the drawn tail, never rise and join their real path before they can hit', () => {
-    const drop = { id: 1, x: 2, y: 20, z: 3, vx: 0, vy: 0, vz: -14, fallen: 0 };
+    const drop = { id: 1, x: 2, y: 20, z: 3, vx: 0, vy: 0, vz: -14, fallen: 0, owner: 0 };
     const falling = life({ drops: [drop] });
     const matrix = new THREE.Matrix4();
     const place = new THREE.Vector3();

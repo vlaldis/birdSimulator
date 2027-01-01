@@ -14,9 +14,9 @@ import {
   stepPoop,
 } from './poop';
 import { nextRandom } from './random';
-import { createScore } from './score';
-import type { Landing, Person, StreetLife } from './street-life';
+import type { Landing, Person, Player, StreetLife } from './street-life';
 import { createWalkGraph } from './streets';
+import { createPlayer } from './world';
 
 const DT = 1 / 60;
 const [template] = createPeople(createWalkGraph(CITY), 1, { seed: 1 });
@@ -32,13 +32,20 @@ const personAt = (x: number, z: number, more: Partial<Person> = {}): Person => (
   ...more,
 });
 
-const createLife = (people: Person[] = []): StreetLife => ({
+/** What all players share, together with the players. */
+interface Game extends StreetLife {
+  players: Player[];
+  /** The first and usually the only one. */
+  player: Player;
+}
+
+const createLife = (people: Person[] = [], player: Player = createPlayer()): Game => ({
+  player,
+  players: [player],
   random: { seed: 1 },
   people,
   drops: [],
   splats: [],
-  score: createScore(),
-  cooldown: 0,
   nextId: 0,
 });
 
@@ -50,16 +57,21 @@ const above = (height: number): BirdState => flying({ y: height, speed: 0, z: -0
 
 const emptyLanding = (): Landing => ({ x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0, seconds: 0, willHit: false });
 
-function step(life: StreetLife, seconds: number, solids: readonly Building[] = []): void {
-  for (let i = 0; i < Math.round(seconds / DT); i++) stepPoop(life, solids, DT);
+function releaseFrom(life: Game, bird: BirdState, solids: readonly Building[], owner = 0): void {
+  life.players[owner]!.bird = bird;
+  releaseDrop(life, life.players, owner, solids);
+}
+
+function step(life: Game, seconds: number, solids: readonly Building[] = []): void {
+  for (let i = 0; i < Math.round(seconds / DT); i++) stepPoop(life, life.players, solids, DT);
 }
 
 /** Drops once and waits for the landing. Returns how long it took. */
-function drop(life: StreetLife, bird: BirdState, solids: readonly Building[] = [], dt = DT): number {
-  life.cooldown = 0;
-  releaseDrop(life, bird, solids);
+function drop(life: Game, bird: BirdState, solids: readonly Building[] = [], dt = DT): number {
+  life.player.cooldown = 0;
+  releaseFrom(life, bird, solids);
   let steps = 0;
-  for (; life.drops.length > 0; steps++) stepPoop(life, solids, dt);
+  for (; life.drops.length > 0; steps++) stepPoop(life, life.players, solids, dt);
   return steps * dt;
 }
 
@@ -70,7 +82,7 @@ const chimney: Building = { x: 2, z: -26, width: 1, depth: 0.7, height: 12 };
 describe('releaseDrop', () => {
   it('starts just behind a flying bird, with its velocity', () => {
     const life = createLife();
-    releaseDrop(life, flying({ yaw: Math.PI / 2, pitch: -0.5, speed: 20 }), []);
+    releaseFrom(life, flying({ yaw: Math.PI / 2, pitch: -0.5, speed: 20 }), []);
     const [released] = life.drops;
     expect(released!.x).toBeCloseTo(-0.1, 9);
     expect(released!.z).toBeCloseTo(0, 9);
@@ -81,7 +93,7 @@ describe('releaseDrop', () => {
 
   it('pushes the drop backwards from a walking bird', () => {
     const life = createLife();
-    releaseDrop(life, standing(0, { speed: 0.4 }), []);
+    releaseFrom(life, standing(0, { speed: 0.4 }), []);
     expect(life.drops[0]!.vz).toBeCloseTo(0.6, 9);
     expect(life.drops[0]!.vy).toBe(0);
   });
@@ -94,7 +106,7 @@ describe('releaseDrop', () => {
       const life = createLife(people.map((person) => ({ ...person })));
       const landing = emptyLanding();
       expect(predictLanding(bird, people, [], landing)).toBe(true);
-      releaseDrop(life, bird, []);
+      releaseFrom(life, bird, []);
       return { drops: life.drops, landing };
     });
     expect(results[1]!.drops).toHaveLength(1);
@@ -104,22 +116,22 @@ describe('releaseDrop', () => {
   it('waits for the cooldown', () => {
     const life = createLife();
     const bird = flying({ y: 150 });
-    releaseDrop(life, bird, []);
-    releaseDrop(life, bird, []);
+    releaseFrom(life, bird, []);
+    releaseFrom(life, bird, []);
     expect(life.drops).toHaveLength(1);
     step(life, COOLDOWN - 2 * DT);
-    releaseDrop(life, bird, []);
+    releaseFrom(life, bird, []);
     expect(life.drops).toHaveLength(1);
     step(life, 3 * DT);
-    releaseDrop(life, bird, []);
+    releaseFrom(life, bird, []);
     expect(life.drops).toHaveLength(2);
     expect(life.drops[0]!.id).not.toBe(life.drops[1]!.id);
   });
 
   it.each(['falling', 'takingOff'] as const)('does nothing while the bird is %s', (mode) => {
     const life = createLife();
-    releaseDrop(life, flying({ mode }), []);
-    expect(life).toEqual(createLife());
+    releaseFrom(life, flying({ mode }), []);
+    expect(life).toMatchObject({ drops: [], nextId: 0, player: { cooldown: 0 } });
     const landing = emptyLanding();
     expect(predictLanding(flying({ mode }), [], [], landing)).toBe(false);
     expect(landing).toEqual(emptyLanding());
@@ -128,8 +140,8 @@ describe('releaseDrop', () => {
   it('limits the drops in the air', () => {
     const life = createLife();
     for (let i = 0; i < MAX_DROPS + 5; i++) {
-      life.cooldown = 0;
-      releaseDrop(life, flying(), []);
+      life.player.cooldown = 0;
+      releaseFrom(life, flying(), []);
     }
     expect(life.drops).toHaveLength(MAX_DROPS);
   });
@@ -222,10 +234,10 @@ describe('hitting people', () => {
     drop(life, above(10));
     expect(life.people[1]).toMatchObject({ reaction: 'outraged', reactionAge: 0, dirtyFor: DIRTY_TIME });
     expect(life.people[0]).toEqual(personAt(5, 5));
-    expect(life.score).toMatchObject({ hits: 1, streak: 1, lastHitPerson: 7, lastHitAge: 0 });
+    expect(life.player.score).toMatchObject({ hits: 1, streak: 1, lastHitPerson: 7, lastHitAge: 0 });
     expect(life.splats).toHaveLength(0);
     step(life, 1);
-    expect(life.score.lastHitAge).toBeCloseTo(1, 6);
+    expect(life.player.score.lastHitAge).toBeCloseTo(1, 6);
   });
 
   it.each([
@@ -233,42 +245,42 @@ describe('hitting people', () => {
     [HIT_RADIUS + 0.01, 0],
   ])('from a drop %f m beside them: %i', (x, hits) => {
     const life = createLife();
-    releaseDrop(life, above(10), []);
+    releaseFrom(life, above(10), []);
     // Too late for the aim assist.
     life.people.push(personAt(x, 0));
     step(life, 2);
-    expect(life.score.hits).toBe(hits);
+    expect(life.player.score.hits).toBe(hits);
     expect(life.splats).toHaveLength(1 - hits);
   });
 
   it('works in very long steps and at great speed', () => {
     const life = createLife([personAt(0, -20)]);
     drop(life, flying({ y: 21, z: 0.9, pitch: -Math.PI / 4, speed: 300 }), [], 0.5);
-    expect(life.score.hits).toBe(1);
+    expect(life.player.score.hits).toBe(1);
   });
 
   it('needs a fall of 1 m', () => {
     // The last chance is at the feet.
     const low = createLife([personAt(0, 0)]);
     drop(low, above(0.99));
-    expect(low.score.hits).toBe(0);
+    expect(low.player.score.hits).toBe(0);
     expect(low.splats).toHaveLength(1);
     const high = createLife([personAt(0, 0)]);
     drop(high, above(1.01));
-    expect(high.score.hits).toBe(1);
+    expect(high.player.score.hits).toBe(1);
   });
 
   it('hits only one person, the first in the way', () => {
     const life = createLife([personAt(0, -25.4, { id: 1 }), personAt(0, -24.9, { id: 2 })]);
     drop(life, flying());
-    expect(life.score).toMatchObject({ hits: 1, lastHitPerson: 2 });
+    expect(life.player.score).toMatchObject({ hits: 1, lastHitPerson: 2 });
     expect(life.people[0]!.reaction).toBe('none');
   });
 
   it('does not reach a person behind a wall', () => {
     const life = createLife([personAt(0, -22.7)]);
     drop(life, flying({ y: 3, z: -15 }), [{ ...house, z: -29.9 }]);
-    expect(life.score.hits).toBe(0);
+    expect(life.player.score.hits).toBe(0);
     expect(life.splats[0]!.nz).toBe(1);
   });
 
@@ -279,18 +291,18 @@ describe('hitting people', () => {
     person.reaction = 'none';
     person.dirtyFor = 10;
     drop(life, above(10));
-    expect(life.score).toMatchObject({ hits: 1, streak: 1 });
+    expect(life.player.score).toMatchObject({ hits: 1, streak: 1 });
     expect(person).toMatchObject({ reaction: 'outraged', dirtyFor: DIRTY_TIME });
     person.dirtyFor = 0;
     drop(life, above(10));
-    expect(life.score).toMatchObject({ hits: 2, streak: 2 });
+    expect(life.player.score).toMatchObject({ hits: 2, streak: 2 });
   });
 
   it('ends the streak with a miss', () => {
     const life = createLife([personAt(0, 0)]);
     drop(life, above(10));
     drop(life, flying({ x: 50 }));
-    expect(life.score).toMatchObject({ hits: 1, streak: 0, bestStreak: 1 });
+    expect(life.player.score).toMatchObject({ hits: 1, streak: 0, bestStreak: 1 });
   });
 
   it.each([
@@ -303,7 +315,48 @@ describe('hitting people', () => {
     drop(life, above(10));
     drop(life, bird, [house]);
     expect(life.splats).toHaveLength(1);
-    expect(life.score.streak).toBe(streak);
+    expect(life.player.score.streak).toBe(streak);
+  });
+});
+
+describe('two players', () => {
+  const twoPlayers = (people: Person[]) => {
+    const life = createLife(people);
+    life.players.push(createPlayer());
+    return life;
+  };
+  const scores = (life: Game) => life.players.map(({ score }) => score);
+
+  it('have their own cooldown', () => {
+    const life = twoPlayers([]);
+    releaseFrom(life, flying(), [], 0);
+    releaseFrom(life, flying(), [], 1);
+    releaseFrom(life, flying(), [], 1);
+    expect(life.drops.map(({ owner }) => owner)).toEqual([0, 1]);
+  });
+
+  it('have their own hits, misses and series', () => {
+    const life = twoPlayers([personAt(0, 0)]);
+    life.players[0]!.score.streak = 2;
+    releaseFrom(life, flying({ x: 50 }), [], 0);
+    releaseFrom(life, above(10), [], 1);
+    step(life, 3);
+    expect(life.drops).toHaveLength(0);
+    expect(scores(life)).toMatchObject([
+      { hits: 0, streak: 0, lastHitPerson: -1, lastHitAge: 0 },
+      { hits: 1, streak: 1, lastHitPerson: template!.id },
+    ]);
+    expect(life.people[0]!.provokedBy).toBe(1);
+  });
+
+  it('count a person only once when both hit them in the same step', () => {
+    const life = twoPlayers([personAt(0, 0)]);
+    releaseFrom(life, above(10), [], 1);
+    releaseFrom(life, above(10), [], 0);
+    step(life, 3);
+    expect(scores(life)).toMatchObject([{ hits: 0, streak: 0 }, { hits: 1, streak: 1 }]);
+    // They shake a fist at whoever hit them last.
+    expect(life.people[0]!.provokedBy).toBe(0);
   });
 });
 
@@ -312,7 +365,7 @@ describe('aim assist', () => {
   const z = -25.2;
   const release = (people: Person[], solids: readonly Building[] = [], bird = flying()) => {
     const life = createLife(people);
-    releaseDrop(life, bird, solids);
+    releaseFrom(life, bird, solids);
     return life.drops[0]!;
   };
   const unbent = release([]);
@@ -324,7 +377,7 @@ describe('aim assist', () => {
   ])('hits a person who stands 2.2 m %s the landing', (_, dx, dz) => {
     const life = createLife([personAt(dx, z + dz)]);
     drop(life, flying());
-    expect(life.score.hits).toBe(1);
+    expect(life.player.score.hits).toBe(1);
   });
 
   it('leaves the drop alone when nobody clean is close', () => {
@@ -414,8 +467,8 @@ describe('predictLanding', () => {
       predictLanding(bird, people, solids, landing);
       const life = createLife(people.map((person) => ({ ...person })));
       drop(life, bird, solids);
-      expect(life.score.hits).toBe(landing.willHit ? 1 : 0);
-      hits += life.score.hits;
+      expect(life.player.score.hits).toBe(landing.willHit ? 1 : 0);
+      hits += life.player.score.hits;
       const [splat] = life.splats;
       if (splat) for (const key of ['x', 'y', 'z'] as const) expect(splat[key]).toBeCloseTo(landing[key], 6);
     }
@@ -438,16 +491,16 @@ describe('predictLanding', () => {
       predictLanding(bird, [personAt(99, 99), person], [], landing);
 
       const life = createLife([person]);
-      releaseDrop(life, bird, []);
+      releaseFrom(life, bird, []);
       // In fine steps, because within one step people stand still.
       while (life.drops.length > 0) {
         person.x += (Math.sin(yaw) * speed) / 1000;
         person.z -= (Math.cos(yaw) * speed) / 1000;
-        stepPoop(life, [], 1 / 1000);
+        stepPoop(life, life.players, [], 1 / 1000);
       }
       // A very close call may go either way.
-      if ((life.score.hits === 1) !== landing.willHit) hits -= 100;
-      else hits += life.score.hits;
+      if ((life.player.score.hits === 1) !== landing.willHit) hits -= 100;
+      else hits += life.player.score.hits;
     }
     expect(hits).toBeGreaterThan(100);
   });
