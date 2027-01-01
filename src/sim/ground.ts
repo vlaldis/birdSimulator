@@ -1,6 +1,6 @@
 import type { Building } from './city';
 import { resolveCollision, resolveWalls, supportHeight } from './collision';
-import { BIRD_RADIUS, clamp, ease, STAND_HEIGHT, type BirdIntent, type BirdState } from './flight';
+import { BIRD_RADIUS, clamp, ease, isDownHeld, STAND_HEIGHT, type BirdIntent, type BirdState, type FlightIntent } from './flight';
 
 /** Much stronger than real gravity, so that a fall is a quick joke and not a wait. */
 const GRAVITY = 25;
@@ -15,6 +15,10 @@ const WALK_THRESHOLD = 0.15;
 const WALK_TURN_RATE = 2.5;
 /** How quickly walking and turning approach their targets, per second. */
 const WALK_RESPONSE = 10;
+/** The same for a bird that comes to rest just before an edge. */
+const EDGE_BRAKING = 20;
+/** In metres. */
+const EDGE_PRECISION = 0.002;
 /** How quickly the body levels out after a hit, per second. */
 const LEVEL_RESPONSE = 5;
 
@@ -57,7 +61,7 @@ interface Move {
  * Moves the bird horizontally. Walls cancel all movement into them, but only slowly push out a bird that already
  * overlaps them, for example after it dropped off the edge of a roof.
  */
-function moveAtWalls(bird: BirdState, vx: number, vz: number, dt: number, buildings: readonly Building[]): Move {
+export function moveAtWalls(bird: BirdState, vx: number, vz: number, dt: number, buildings: readonly Building[]): Move {
   const feet = bird.y - STAND_HEIGHT;
   const wallAt = (x: number, z: number) => {
     const contact = resolveWalls(x, z, feet, BIRD_RADIUS, buildings);
@@ -117,6 +121,27 @@ export function fallDuration(bird: BirdState, dt: number, buildings: readonly Bu
   return steps * dt;
 }
 
+/**
+ * Distance that a bird coasting at this speed has before the edge of what it stands on, in metres, and no more than it
+ * needs to brake evenly.
+ */
+function roomToCoast(bird: BirdState, speed: number, buildings: readonly Building[]): number {
+  const needed = Math.abs(speed) / EDGE_BRAKING;
+  const feet = bird.y - STAND_HEIGHT;
+  const isOn = (distance: number) => {
+    const along = Math.sign(speed) * distance;
+    return supportHeight(bird.x + Math.sin(bird.yaw) * along, bird.z - Math.cos(bird.yaw) * along, feet, buildings) >= feet - ROUNDING;
+  };
+  if (isOn(needed)) return needed;
+  let room = 0;
+  for (let part = needed / 2; part > EDGE_PRECISION; part /= 2) if (isOn(room + part)) room += part;
+  return room;
+}
+
+/** Whether a bird that touches down at this speed can stop before the edge. */
+export const canStop = (bird: BirdState, speed: number, buildings: readonly Building[]) =>
+  roomToCoast(bird, speed, buildings) >= Math.abs(speed) / EDGE_BRAKING;
+
 /** Speed along the heading that the player asks for. */
 function walkingSpeed(climb: number): number {
   if (Math.abs(climb) < WALK_THRESHOLD) return 0;
@@ -142,10 +167,13 @@ export function stepWalk(
 
   // Ease towards the speed that the walls allow. Easing towards the wanted speed and losing a part of it to the wall
   // in every step would leave a bird that walks along a wall at a crawl.
-  const wanted = walkingSpeed(intent.climb);
+  const holdsDown = bird.holdsDown && isDownHeld(intent);
+  const wanted = holdsDown ? 0 : walkingSpeed(intent.climb);
   const free = moveAtWalls(bird, forwardX * wanted, forwardZ * wanted, dt, buildings);
   const possible = free.vx * forwardX + free.vz * forwardZ;
-  const speed = ease(bird.speed, possible, WALK_RESPONSE, dt);
+  const eased = ease(bird.speed, possible, WALK_RESPONSE, dt);
+  const braking = wanted === 0 ? roomToCoast({ ...bird, yaw }, eased, buildings) * EDGE_BRAKING : Infinity;
+  const speed = clamp(eased, -braking, braking);
   let vx = forwardX * speed;
   let vz = forwardZ * speed;
   if (Math.abs(possible) > ROUNDING) {
@@ -158,9 +186,11 @@ export function stepWalk(
   const moved = moveAtWalls(bird, vx, vz, dt, buildings);
   const feet = bird.y - STAND_HEIGHT;
   const support = supportHeight(moved.x, moved.z, feet, buildings);
-  const next: BirdState = { ...bird, x: moved.x, z: moved.z, yaw, pitch, turnRate };
+  const next: BirdState = { ...bird, x: moved.x, z: moved.z, yaw, pitch, turnRate, holdsDown };
   if (support < feet - ROUNDING) {
-    return { ...next, mode: 'falling', speed: 0, turnRate: 0, vx: moved.vx, vy: 0, vz: moved.vz };
+    // A bird that only comes to rest, such as after a landing, stops at the edge.
+    if (wanted === 0) return { ...bird, yaw, pitch, turnRate, holdsDown, speed: 0 };
+    return { ...next, mode: 'falling', speed: 0, turnRate: 0, holdsDown: false, vx: moved.vx, vy: 0, vz: moved.vz };
   }
   return { ...next, y: support + STAND_HEIGHT, speed: moved.vx * forwardX + moved.vz * forwardZ };
 }
@@ -212,13 +242,18 @@ function findLaunchYaw(bird: BirdState, turn: number, buildings: readonly Buildi
 }
 
 /** A hop straight up, during which the bird turns to its launch heading and then starts to fly. */
-export function stepTakeOff(bird: BirdState, dt: number, buildings: readonly Building[]): BirdState {
+export function stepTakeOff(
+  bird: BirdState,
+  intent: FlightIntent,
+  dt: number,
+  buildings: readonly Building[],
+): BirdState {
   const launchHeight = supportHeight(bird.x, bird.z, bird.y - STAND_HEIGHT, buildings) + LAUNCH_HEIGHT;
   const y = Math.min(bird.y + HOP_SPEED * dt, launchHeight);
   const remaining = bird.launchYaw - bird.yaw;
   const yaw = bird.yaw + clamp(remaining, -HOP_TURN_RATE * dt, HOP_TURN_RATE * dt);
   const pitch = ease(bird.pitch, LAUNCH_PITCH, HOP_PITCH_RESPONSE, dt);
-  const next: BirdState = { ...bird, y, yaw, pitch };
+  const next: BirdState = { ...bird, y, yaw, pitch, holdsDown: isDownHeld(intent) };
   if (y < launchHeight || Math.abs(bird.launchYaw - yaw) > ROUNDING) return next;
   return { ...next, mode: 'flying', speed: LAUNCH_SPEED, launchYaw: 0 };
 }

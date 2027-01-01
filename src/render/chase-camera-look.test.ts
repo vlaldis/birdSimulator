@@ -212,18 +212,18 @@ describe('looking around with the chase camera', () => {
       trip.modes.forEach((mode) => modes.add(mode));
       front += trip.front;
     }
-    expect(modes.size).toBe(4);
+    expect(modes.size).toBe(5);
     expect(front).toBeGreaterThan(500);
   });
 
   it('cuts to a clear place when the camera got stuck behind a house', () => {
-    // Found among 3000 trips: without the cut, a house hides the bird for too long in each of these.
-    const shifts = [202, 275, 1708, 1893, 2023].map((seed) => {
+    // Found among 1700 trips: without the cut, a house hides the bird for too long in each of these.
+    const shifts = [242, 560, 982, 1010, 1377].map((seed) => {
       const trip = travel(seed);
       expect(trip.problem, `seed ${seed}`).toBeNull();
       return trip.furthestShift;
     });
     // A change of the city or the flight can move the trips away from such places. Then look for other seeds.
-    expect(Math.max(...shifts), 'no trip needs the cut any more').toBeGreaterThan(4 * MAX_SHIFT_SPEED * FRAME);
+    expect(Math.min(...shifts), 'no trip needs the cut any more').toBeGreaterThan(4 * MAX_SHIFT_SPEED * FRAME);
   });
 });

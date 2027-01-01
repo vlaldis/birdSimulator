@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { BirdMode } from '../../src/sim/flight';
-import { ignoreRealInput, playGame } from './game';
+import { birdState, ignoreRealInput, playGame } from './game';
 
 /**
  * Takes a picture and checks that the bird is in it, by the share of its own colours around the place where the camera
@@ -70,6 +70,24 @@ test('the bird can be seen climbing, turning both ways and diving', () =>
     await fly(page, 'right-turn', 'KeyD', 'turnRate', 1.8);
     await fly(page, 'left-turn', 'KeyA', 'turnRate', -1.8);
     await fly(page, 'dive', 'KeyS', 'pitch', -0.6);
+  }));
+
+test('the bird lands on the street while S is held and takes off again', () =>
+  playGame(async (page) => {
+    await ignoreRealInput(page);
+    await press(page, 'KeyS');
+    await waitForMode(page, 'landing');
+    await page.screenshot({ path: test.info().outputPath('landing.png') });
+    await waitForMode(page, 'walking');
+    const landed = await birdState(page);
+    expect(landed.y).toBeCloseTo(0.07);
+    // Still held, and the bird does not walk back.
+    await page.waitForTimeout(700);
+    expect((await birdState(page)).speed).toBeGreaterThan(-0.01);
+    await page.screenshot({ path: test.info().outputPath('landed.png') });
+    await release(page, 'KeyS');
+    await press(page, 'Space');
+    await waitForMode(page, 'flying');
   }));
 
 test('the bird can be seen falling, standing, walking and taking off', () =>

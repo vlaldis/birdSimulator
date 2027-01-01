@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Building } from '../../sim/city';
 import { supportHeight } from '../../sim/collision';
-import type { BirdState } from '../../sim/flight';
+import { isAirborne, type BirdState } from '../../sim/flight';
 import { addFeather, FacetBuilder } from './geometry';
 import { somersaults } from './pose';
 import type { BirdSpecies } from './species';
@@ -79,7 +79,7 @@ export function createLooseFeathers(species: BirdSpecies, solids: readonly Build
     object,
     update(bird, dt) {
       if (bird.mode !== mode) {
-        const hit = mode === 'flying' && bird.mode === 'falling';
+        const hit = mode !== undefined && isAirborne(mode) && bird.mode === 'falling';
         const landed = mode === 'falling' && bird.mode === 'walking';
         if (bird.mode === 'falling') hard = somersaults(bird.landsIn, mode) > 0;
         mode = bird.mode;

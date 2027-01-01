@@ -16,9 +16,9 @@ npm start
 
 | Device | In the air | On the ground |
 | --- | --- | --- |
-| Keyboard | `A`/`D` turn, `W`/`S` climb and descend, `E` poops | `A`/`D` turn, `W`/`S` walk forward and back, `E` poops, `Space` takes off |
-| Mouse | Right and left turn, up and down climb and descend | Right and left turn, up and down walk forward and back |
-| Gamepad | Left stick; up climbs; `X` (the left face button) or the right trigger poops | Left stick walks and turns, `X` or the right trigger poops, `A` (the bottom face button) takes off |
+| Keyboard | `A`/`D` turn, `W`/`S` climb and descend, hold `S` near the ground to land, `E` poops | `A`/`D` turn, `W`/`S` walk forward and back, `E` poops, `Space` takes off |
+| Mouse | Right and left turn, up and down climb and descend, keep moving down near the ground to land | Right and left turn, up and down walk forward and back |
+| Gamepad | Left stick; up climbs, hold it down near the ground to land; `X` (the left face button) or the right trigger poops | Left stick walks and turns, `X` or the right trigger poops, `A` (the bottom face button) takes off |
 
 In flight, a ring on the ground shows where a poop released now would land. It turns bright yellow when it would hit somebody; a drop that would land close to a person is drawn to them. The number in the top left corner counts the people you have hit, and how many in a row. Somebody who is still dirty does not count again until they are clean.
 
@@ -26,7 +26,7 @@ To look at the bird from any side, hold the right mouse button and drag, or use 
 
 Click in the game to steer with the mouse; `Esc` releases the pointer. All devices work at the same time.
 
-Let go in flight and the bird levels out by itself. Diving gains speed and climbing loses it. A bird that touches a building falls to the street or the roof below and walks there until you take off again.
+Let go in flight and the bird levels out by itself. Diving gains speed and climbing loses it. Holding down close to the street or a flat roof lands the bird; letting go before it stands flies on, and steering down only a little skims along 1 m above the surface. A bird that flies into a building falls to the street or the roof below and walks there until you take off again.
 
 ## Develop
 

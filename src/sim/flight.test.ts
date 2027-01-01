@@ -91,7 +91,8 @@ describe('stepFlight', () => {
   });
 
   it('flares out above the ground', () => {
-    const states = fly(high, DIVE, 20);
+    // Just too weak to land.
+    const states = fly(high, { turn: 0, climb: -0.49 }, 40);
     const last = states.at(-1)!;
     // Reaching exactly 1 m would mean that the safety clamp stopped the bird, not the flare.
     expect(Math.min(...states.map((bird) => bird.y))).toBeGreaterThan(1);
@@ -175,8 +176,13 @@ describe('stepFlight near buildings', () => {
     expect(bird.vx).toBeGreaterThan(0);
   });
 
-  it('falls straight down after touching a roof from above', () => {
-    const bird = flyUntilHit([roof], { y: 14 }, DIVE);
+  it('starts to land close to a roof only with a clear wish to go down', () => {
+    expect(flyUntilHit([roof], { y: 14 }, DIVE)).toMatchObject({ mode: 'landing' });
+    expect(flyUntilHit([roof], { y: 14 }, { turn: 0, climb: -0.49 }).mode).toBe('flying');
+  });
+
+  it('falls straight down after hitting a roof hard from above', () => {
+    const bird = flyUntilHit([roof], { y: 10.3, pitch: -0.75, speed: 22 }, DIVE);
     expect(bird.mode).toBe('falling');
     expect(bird.y).toBeCloseTo(10 + BIRD_RADIUS);
     expect(bird.vy).toBeCloseTo(0);
@@ -229,15 +235,15 @@ describe('stepFlight near buildings', () => {
 describe('blendBird', () => {
   const from: BirdState = {
     mode: 'falling', x: 0, y: 10, z: -4, yaw: 6, pitch: -0.5, speed: 10, turnRate: -2,
-    vx: 1, vy: -6, vz: 3, landsIn: 0.4, launchYaw: 0,
+    vx: 1, vy: -6, vz: 3, landsIn: 0.4, launchYaw: 0, holdsDown: false,
   };
   const to: BirdState = {
     mode: 'walking', x: 2, y: 20, z: -8, yaw: 7, pitch: 0.5, speed: 20, turnRate: 2,
-    vx: 3, vy: -8, vz: 1, landsIn: 0, launchYaw: 4,
+    vx: 3, vy: -8, vz: 1, landsIn: 0, launchYaw: 4, holdsDown: true,
   };
 
   it('returns the ends exactly', () => {
-    expect(blendBird(from, to, 0, { ...START })).toEqual({ ...from, mode: 'walking', landsIn: 0 });
+    expect(blendBird(from, to, 0, { ...START })).toEqual({ ...from, mode: 'walking', landsIn: 0, holdsDown: true });
     expect(blendBird(from, to, 1, { ...START })).toEqual(to);
   });
 
@@ -246,7 +252,7 @@ describe('blendBird', () => {
     expect(blendBird(from, to, 0.5, out)).toBe(out);
     expect(out).toEqual({
       mode: 'walking', x: 1, y: 15, z: -6, yaw: 6.5, pitch: 0, speed: 15, turnRate: 0,
-      vx: 2, vy: -7, vz: 2, landsIn: 0, launchYaw: 2,
+      vx: 2, vy: -7, vz: 2, landsIn: 0, launchYaw: 2, holdsDown: true,
     });
   });
 

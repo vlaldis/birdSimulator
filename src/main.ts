@@ -5,7 +5,7 @@ import { createHud } from './render/hud';
 import { createView, type Picture } from './render/scene';
 import type { Building } from './sim/city';
 import { CITY_DESIGN, SOLIDS } from './sim/city-design';
-import { blendBird, type BirdState, type FlightIntent } from './sim/flight';
+import { blendBird, isAirborne, surfaceBelow, type BirdState, type FlightIntent } from './sim/flight';
 import type { Landing, StreetLife } from './sim/street-life';
 import { createWorld, predictDrop, stepWorld, type World } from './sim/world';
 
@@ -66,6 +66,12 @@ let last = performance.now();
 let pending = 0;
 
 let flightHintVisible = true;
+/** Until the first landing, the way to land is shown again when the bird flies this low above the street or a roof. */
+const LAND_HINT_HEIGHT = 6;
+/** Seconds that it stays, so that it does not blink while roofs and streets pass below. */
+const LAND_HINT_TIME = 2;
+let landHintLeft = 0;
+let hasLanded = false;
 let wasSteering = false;
 let wasCaptured = false;
 
@@ -84,7 +90,9 @@ function updateFlightHint({ turn, climb }: FlightIntent) {
 function currentHint(): Hint | null {
   const { mode } = world.bird;
   if (mode === 'walking') return 'ground';
-  return mode === 'flying' && flightHintVisible ? 'flight' : null;
+  if (!isAirborne(mode)) return null;
+  if (flightHintVisible) return 'flight';
+  return !hasLanded && landHintLeft > 0 ? 'land' : null;
 }
 
 function frame(now: number) {
@@ -101,6 +109,9 @@ function frame(now: number) {
     previous = world.bird;
     const intent = input.read(STEP);
     stepWorld(world, intent, STEP);
+    if (previous.mode === 'landing' && world.bird.mode === 'walking') hasLanded = true;
+    const isLow = world.bird.y - surfaceBelow(world.bird, SOLIDS) < LAND_HINT_HEIGHT;
+    landHintLeft = isLow ? LAND_HINT_TIME : landHintLeft - STEP;
     updateFlightHint(intent);
   }
   const hint = currentHint();
@@ -110,7 +121,7 @@ function frame(now: number) {
   picture.alpha = pending / STEP;
   blendBird(previous, world.bird, picture.alpha, drawn.bird);
   // Only in flight, and from the bird as it is drawn, so that the marker moves as evenly as the bird.
-  picture.landing = world.bird.mode === 'flying' && predictDrop(drawn, landing) ? landing : null;
+  picture.landing = isAirborne(world.bird.mode) && predictDrop(drawn, landing) ? landing : null;
   picture.frameSeconds = frameSeconds;
   picture.look = input.readLook(frameSeconds);
   camera = draw(picture);

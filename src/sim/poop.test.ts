@@ -86,6 +86,21 @@ describe('releaseDrop', () => {
     expect(life.drops[0]!.vy).toBe(0);
   });
 
+  it('works during a landing as in flight, with the same marker', () => {
+    const more = { y: 2.5, pitch: -0.4, speed: 8 };
+    const people = [personAt(0.5, -5)];
+    const results = (['flying', 'landing'] as const).map((mode) => {
+      const bird = flying({ ...more, mode });
+      const life = createLife(people.map((person) => ({ ...person })));
+      const landing = emptyLanding();
+      expect(predictLanding(bird, people, [], landing)).toBe(true);
+      releaseDrop(life, bird, []);
+      return { drops: life.drops, landing };
+    });
+    expect(results[1]!.drops).toHaveLength(1);
+    expect(results[1]).toEqual(results[0]);
+  });
+
   it('waits for the cooldown', () => {
     const life = createLife();
     const bird = flying({ y: 150 });

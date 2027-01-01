@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { stepBird } from './bird';
 import { CITY } from './city';
 import { START, STAND_HEIGHT, type BirdState } from './flight';
 import { createPeople, OUTRAGE_DURATION, stepPeople } from './people';
@@ -201,6 +202,28 @@ describe('stepPeople', () => {
     walk(life, 6, straight, bird, () => (closest = Math.min(closest, distance(person, bird))));
     expect(-person.z).toBeGreaterThan(17);
     expect(closest).toBeGreaterThan(0.45);
+  });
+
+  it('walks around a bird that lands in front of them, without a jump', () => {
+    for (const start of [-16, -18, -20]) {
+      const life = createLife(1, 1, straight);
+      const [person] = life.people as [Person];
+      place(person, 10, 1, 0);
+      // Towards the person, down to the pavement about 5 m further on.
+      let bird: BirdState = { ...START, x: 0, y: 2, z: start - 5, yaw: Math.PI };
+      let before = { x: person.x, z: person.z };
+      let closest = Infinity;
+      for (let i = 0; i < 60 * 8; i++) {
+        bird = stepBird(bird, { turn: 0, climb: -1, takeOff: false }, DT, []);
+        stepPeople(life, straight, bird, DT);
+        expect(distance(person, before)).toBeLessThan(3 * DT);
+        before = { x: person.x, z: person.z };
+        if (bird.mode === 'walking') closest = Math.min(closest, distance(person, bird));
+      }
+      expect(bird.mode).toBe('walking');
+      expect(-person.z).toBeGreaterThan(17);
+      expect(closest).toBeGreaterThan(0.4);
+    }
   });
 
   it('ignores a bird in the air or on a roof', () => {

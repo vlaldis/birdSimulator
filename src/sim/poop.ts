@@ -1,5 +1,5 @@
 import type { Building } from './city';
-import { velocity, type BirdState } from './flight';
+import { isAirborne, velocity, type BirdState } from './flight';
 import { MAX_PERSON_HEIGHT } from './people';
 import { countHit, countMiss } from './score';
 import type { Drop, Landing, Person, StreetLife } from './street-life';
@@ -39,7 +39,7 @@ const ASSIST_SPEED = 2;
 /** The point of a person that the bent path leads to, above the ground. */
 const AIM_HEIGHT = 0.5;
 
-const canDrop = ({ mode }: BirdState) => mode === 'flying' || mode === 'walking';
+const canDrop = ({ mode }: BirdState) => isAirborne(mode) || mode === 'walking';
 
 /** Gives the drop the place and the velocity at which it leaves the bird. */
 function launch(bird: BirdState, drop: Drop): void {

@@ -59,7 +59,7 @@ const CREEP = 0.25;
 /** People closer than this drift apart, at up to this speed. */
 const CROWDED = 0.5;
 const PUSH_SPEED = 1;
-/** Only a bird on the ground is in the way. */
+/** Only a bird on the ground, or about to touch it, is in the way. */
 const BIRD_REACH = 1;
 
 /** The grid of neighbours repeats, which is harmless because its copies are further apart than people look. */
