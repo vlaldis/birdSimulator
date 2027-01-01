@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import type { Building } from '../../sim/city';
 import { isAirborne, type BirdState } from '../../sim/flight';
-import type { Person, StreetLife } from '../../sim/street-life';
+import type { Person, Score, StreetLife } from '../../sim/street-life';
 import { CAMERA_NEAR } from '../chase-camera';
 
 export interface SplatCam {
   /** Shows the last person hit for a moment. Call it after the step, before `render`. */
-  update(life: StreetLife, bird: Readonly<BirdState>, alpha: number, dt: number): void;
+  update(life: StreetLife, score: Readonly<Score>, bird: Readonly<BirdState>, alpha: number, dt: number): void;
   /** Draws the panel over the finished picture, if it is open. */
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void;
 }
@@ -168,7 +168,7 @@ export function createSplatCam({ container, solids, hidden, prepare }: SplatCamO
   let shownAtHit = 0;
 
   return {
-    update({ people, score }, bird, alpha) {
+    update({ people }, score, bird, alpha) {
       const open = score.lastHitPerson >= 0 && score.lastHitAge < SHOW_TIME;
       // Ids are positions in the list unless somebody reorders it.
       const person = open ? findPerson(people, score.lastHitPerson) : undefined;

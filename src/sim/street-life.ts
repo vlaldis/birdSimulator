@@ -1,3 +1,4 @@
+import type { BirdState } from './flight';
 import type { RandomState } from './random';
 
 // Plain JSON data, changed in place so that a step allocates nothing. Metres, seconds, radians.
@@ -30,10 +31,14 @@ export interface Person {
   reactionAge: number;
   /** Time until clean again; 0 is clean. */
   dirtyFor: number;
+  /** Index of the player who hit them last, or -1. */
+  provokedBy: number;
 }
 
 export interface Drop {
   id: number;
+  /** Index of the player who released it. */
+  owner: number;
   x: number;
   y: number;
   z: number;
@@ -69,14 +74,21 @@ export interface Score {
   lastHitAge: number;
 }
 
+/** Everything that belongs to one player. Players are told apart by their index in the world. */
+export interface Player {
+  /** Replaced, never changed in place, so the one from before a step can be kept for blending. */
+  bird: BirdState;
+  score: Score;
+  /** Time until the next drop may be released. */
+  cooldown: number;
+}
+
+/** What all players share. */
 export interface StreetLife {
   random: RandomState;
   people: Person[];
   drops: Drop[];
   splats: Splat[];
-  score: Score;
-  /** Time until the next drop may be released. */
-  cooldown: number;
   /** Id for the next drop or splat. */
   nextId: number;
 }

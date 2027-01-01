@@ -16,9 +16,16 @@ The source of truth for what the game should be. Agents decide open details in t
 - Controls: keyboard and mouse, or a gamepad.
 - The left mouse button is an attack on a person and an attack on food. The attack uses the beak; pooping has its own control.
 - The player can look at the bird from all sides: with the secondary stick on a gamepad, and with the usual mouse control on a PC.
-- The game runs on a local computer, offline. There is no online version.
+- The game runs as an offline desktop game and as a web version in a browser.
+- The web version opens after logging in. A name is enough.
+- There is no database at first: a player's data is stored in the browser under their name.
+- Players can be switched on one device.
+- Two players can play on one computer with a split screen.
+- A river runs through the city. Along it there are water works, lakes, waterfalls, bridges and similar sights.
 - The look is colourful, stylised low-poly. Models and animations are generated in code. See "Look and animation".
 - The first bird is the nanday conure.
+
+The web version, the split screen and the river are planned and not built yet.
 
 ## Look and animation
 
@@ -36,7 +43,7 @@ Approved by the owner.
 
 Chosen by agents, not by the owner. Change them when the owner says otherwise.
 
-- Single player, third-person camera, 3D, comic and non-gory tone.
+- One player, later also two on a split screen; third-person camera, 3D, comic and non-gory tone.
 - Eating restores energy and refills the ammunition for pooping, which ties food to the main goal.
 - Until there is food, pooping needs no ammunition. At most one drop every 0.4 s.
 - Pooping is `E`, or `X` or the right trigger on a gamepad. It works in flight, while landing and while walking, not during a fall or a take-off.

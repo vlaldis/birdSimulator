@@ -5,13 +5,13 @@ import { START, type BirdState, type PlayerIntent } from './flight';
 import { createPeople, stepPeople } from './people';
 import { predictLanding, releaseDrop, stepPoop } from './poop';
 import { createScore } from './score';
-import type { Landing, StreetLife } from './street-life';
+import type { Landing, Player, StreetLife } from './street-life';
 import { createWalkGraph } from './streets';
 
 /** Everything that changes during the game, as plain JSON data. */
 export interface World {
-  /** Replaced, never changed in place, so the one from before a step can be kept for blending. */
-  bird: BirdState;
+  /** One, or more who share the same city. Their index tells them apart. */
+  players: Player[];
   /** Changed in place. */
   life: StreetLife;
 }
@@ -30,23 +30,29 @@ export function createStreetLife(seed: number): StreetLife {
     people: createPeople(WALK_GRAPH, POPULATION, random),
     drops: [],
     splats: [],
-    score: createScore(),
-    cooldown: 0,
     nextId: 0,
   };
 }
 
-export const createWorld = (seed: number): World => ({ bird: { ...START }, life: createStreetLife(seed) });
+export const createPlayer = (): Player => ({ bird: { ...START }, score: createScore(), cooldown: 0 });
 
-/** Advances the whole game by one step. */
-export function stepWorld(world: World, intent: PlayerIntent, dt: number): void {
-  const { life } = world;
-  // Before the bird moves, so that the drop goes exactly where the player last saw the prediction.
-  if (intent.drop) releaseDrop(life, world.bird, SOLIDS);
-  world.bird = stepBird(world.bird, intent, dt, SOLIDS);
-  stepPeople(life, WALK_GRAPH, world.bird, dt);
-  stepPoop(life, SOLIDS, dt);
+/** A game with one player. */
+export const createWorld = (seed: number): World => ({ players: [createPlayer()], life: createStreetLife(seed) });
+
+/** Advances the whole game by one step. Takes one intent for each player. */
+export function stepWorld({ players, life }: World, intents: readonly PlayerIntent[], dt: number): void {
+  // Before the birds move, so that a drop goes exactly where the player last saw the prediction.
+  for (let i = 0; i < players.length; i++) {
+    if (intents[i]!.drop) releaseDrop(life, players, i, SOLIDS);
+  }
+  for (let i = 0; i < players.length; i++) {
+    const player = players[i]!;
+    player.bird = stepBird(player.bird, intents[i]!, dt, SOLIDS);
+  }
+  stepPeople(life, WALK_GRAPH, players, dt);
+  stepPoop(life, players, SOLIDS, dt);
 }
 
-/** `predictLanding` for a drop released in the next step. */
-export const predictDrop = ({ bird, life }: World, out: Landing): boolean => predictLanding(bird, life.people, SOLIDS, out);
+/** `predictLanding` for a drop that this bird releases in the next step. */
+export const predictDrop = (bird: BirdState, { people }: StreetLife, out: Landing): boolean =>
+  predictLanding(bird, people, SOLIDS, out);

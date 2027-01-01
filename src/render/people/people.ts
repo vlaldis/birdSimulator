@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { STRIDE_LENGTH } from '../../sim/people';
 import type { Person } from '../../sim/street-life';
 import { createFarPerson, createNearPerson } from './geometry';
+import { solidityOf } from './in-the-way';
 import { lookOf, type Look } from './looks';
 import { createPersonMaterials, type PersonMaterials } from './material';
 
@@ -9,9 +10,10 @@ export interface PeopleView {
   readonly object: THREE.Object3D;
   /**
    * Prepares the people for this camera; `alpha` is the share of a step since the last one. Call it before every
-   * render, also before a second one in the same frame.
+   * render, also before a second one in the same frame. People who hide the `bird` from this camera dissolve; without
+   * it everybody is solid.
    */
-  update(people: readonly Person[], camera: THREE.Camera, alpha: number): void;
+  update(people: readonly Person[], camera: THREE.Camera, alpha: number, bird?: Readonly<THREE.Vector3>): void;
 }
 
 /** People closer than this are drawn in full detail. */
@@ -37,9 +39,9 @@ const ATTRIBUTES = [
   ['motion', 4],
   ['paintsA', 3],
   ['paintsB', 3],
-  ['form', 3],
+  ['form', 4],
 ] as const;
-const VALUES = 17;
+const VALUES = 18;
 
 /** Share of the full size at a distance from the camera. */
 export const sizeAt = (distance: number) => 1 - THREE.MathUtils.clamp((distance - FADE_START) / (FADE_END - FADE_START), 0, 1);
@@ -86,11 +88,13 @@ class Crowd {
     };
   }
 
-  add(person: Person, look: Look, alpha: number, size: number): void {
+  add(person: Person, look: Look, alpha: number, size: number, camera: THREE.Vector3, bird?: Readonly<THREE.Vector3>): void {
     const { data } = this;
     let i = this.count++ * VALUES;
-    data[i++] = person.previousX + (person.x - person.previousX) * alpha;
-    data[i++] = person.previousZ + (person.z - person.previousZ) * alpha;
+    const x = person.previousX + (person.x - person.previousX) * alpha;
+    const z = person.previousZ + (person.z - person.previousZ) * alpha;
+    data[i++] = x;
+    data[i++] = z;
     data[i++] = person.previousYaw + (person.yaw - person.previousYaw) * alpha;
     data[i++] = person.height * size;
     data[i++] = strideAt(person, alpha);
@@ -105,7 +109,8 @@ class Crowd {
     data[i++] = look.accent;
     data[i++] = look.build;
     data[i++] = look.shape;
-    data[i] = look.options;
+    data[i++] = look.options;
+    data[i] = bird ? solidityOf(x, z, person.height, camera, bird) : 1;
   }
 
   upload(): void {
@@ -119,7 +124,8 @@ class Crowd {
 
 /** Everyone in the streets, in two draw calls and two more for their shadows. */
 export function createPeopleView(): PeopleView {
-  const materials = createPersonMaterials();
+  const cleared = new THREE.Vector3();
+  const materials = createPersonMaterials(cleared);
   const near = new Crowd(createNearPerson(), MAX_NEAR, materials);
   const far = new Crowd(createFarPerson(), MAX_FAR, materials);
   const object = new THREE.Group();
@@ -134,9 +140,10 @@ export function createPeopleView(): PeopleView {
 
   return {
     object,
-    update(people, camera, alpha) {
+    update(people, camera, alpha, bird) {
       camera.updateMatrixWorld();
       eye.setFromMatrixPosition(camera.matrixWorld);
+      cleared.copy(bird ?? eye);
       frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       near.count = far.count = 0;
       // First those in the picture, then the close ones outside it.
@@ -149,7 +156,7 @@ export function createPeopleView(): PeopleView {
           let known = looks[i];
           if (known?.from !== person.look) known = looks[i] = { from: person.look, look: lookOf(person.look) };
           const crowd = distance < NEAR_DISTANCE && near.count < near.limit ? near : far;
-          if (crowd.count < crowd.limit) crowd.add(person, known.look, alpha, sizeAt(distance));
+          if (crowd.count < crowd.limit) crowd.add(person, known.look, alpha, sizeAt(distance), eye, bird);
         }
         if (pass > 0) continue;
         near.inPicture = near.count;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { JUMP_DURATION, OUTRAGE_DURATION, STRIDE_LENGTH } from '../../sim/people';
+import { DISSOLVE } from '../dissolve';
 import { MODEL_HEIGHT, PAINT, SHOUT, SPLAT } from './geometry';
 import { OPTION } from './looks';
 
@@ -17,7 +18,7 @@ const POSE = /* glsl */ `
   attribute vec3 pivot;
   attribute vec4 placement; // x, z, yaw, height in metres
   attribute vec4 motion; // stride in radians, speed, time since the outrage began or -1, dirt from 0 to 1
-  attribute vec3 form; // build, shape, options
+  attribute vec4 form; // build, shape, options, solidity
 
   const float HIP = 0.88;
   const float ANKLE = 0.08;
@@ -214,13 +215,19 @@ const COLOR = /* glsl */ `
   }
 `;
 
-function patch(material: THREE.Material, name: string, chunks: Record<string, string>): void {
+function patch(
+  material: THREE.Material,
+  name: string,
+  chunks: Record<string, string>,
+  change?: (shader: THREE.WebGLProgramParametersWithUniforms) => void,
+): void {
   material.onBeforeCompile = (shader) => {
     for (const [chunk, code] of Object.entries(chunks)) {
       const include = `#include <${chunk}>`;
       if (!shader.vertexShader.includes(include)) throw new Error(`The shader has no ${chunk}`);
       shader.vertexShader = shader.vertexShader.replace(include, code);
     }
+    change?.(shader);
   };
   material.customProgramCacheKey = () => name;
 }
@@ -231,12 +238,13 @@ export interface PersonMaterials {
   readonly depthMaterial: THREE.Material;
 }
 
-export function createPersonMaterials(): PersonMaterials {
+/** `bird` is what people in front of the camera make way for, and may change. Their shadows stay. */
+export function createPersonMaterials(bird: THREE.Vector3): PersonMaterials {
   // Hair, hats and skirts are open from below, where a walking bird looks.
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   patch(material, 'person', {
-    common: `#include <common>\n${POSE}${COLOR}`,
-    color_vertex: 'vColor = vec4(paintPerson() * part.w, 1.0);',
+    common: `#include <common>\nvarying float solidity;\n${POSE}${COLOR}`,
+    color_vertex: 'vColor = vec4(paintPerson() * part.w, 1.0);\nsolidity = form.w;',
     beginnormal_vertex: 'vec3 objectNormal = normal;\nvec3 posed = posePerson(position, objectNormal);',
     begin_vertex: 'vec3 transformed = posed;',
     // The third row of the matrix says how much the depth changes along a metre of sunlight.
@@ -246,6 +254,16 @@ export function createPersonMaterials(): PersonMaterials {
         vDirectionalShadowCoord[0] = toShadow * worldPosition;
         vDirectionalShadowCoord[0].z -= ${float(SHADOW_REACH)} * length(vec3(toShadow[0][2], toShadow[1][2], toShadow[2][2]));
       #endif`,
+  }, (shader) => {
+    shader.uniforms['bird'] = { value: bird };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform vec3 bird;\nvarying float solidity;\n${DISSOLVE}`)
+      .replace(
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>
+        // The second part is for an arm or a leg of somebody beside the line of sight.
+        if (isDissolved(min(solidity, visibleAroundBird(bird, vViewPosition)))) discard;`,
+      );
   });
   const depthMaterial = new THREE.MeshDepthMaterial();
   patch(depthMaterial, 'person shadow', {

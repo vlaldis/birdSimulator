@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Building } from '../../sim/city';
 import type { BuildingDesign, RoofUnitKind } from '../../sim/city-design';
+import { DISSOLVE } from '../dissolve';
 import { CURTAIN, FOLIAGE_STEPS, MeshBuilder, shade, SIDES, TINT, type DetailRanges, type Paint, type Rect } from './mesh-builder';
 import {
   BAY_WIDTH,
@@ -60,8 +61,6 @@ export const NEAR_DISTANCE = 45;
 const HYSTERESIS = 6;
 /** Foliage has its full height within this distance and is flat where the far version takes over. */
 const GROWN_DISTANCE = 26;
-/** Distances from the middle of the bird between which foliage in front of it appears, in metres. */
-const CLEAR_AROUND_BIRD = [0.16, 0.34] as const;
 /** Edges of a few centimetres, thinner than a pixel from further away, are drawn within this distance. */
 export const FINE_DISTANCE = 28;
 /** The bars of windows, thinner than half a pixel from further away, are drawn within this distance. */
@@ -534,21 +533,11 @@ function createFoliageMaterial(bird: THREE.Vector3): THREE.Material {
         transformed.y -= max(foliage - 1.0, 0.0) / ${FOLIAGE_STEPS.toFixed(1)} * 0.92 * flatness;`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 bird;\nvarying float isFoliage;')
+      .replace('#include <common>', `#include <common>\nuniform vec3 bird;\nvarying float isFoliage;\n${DISSOLVE}`)
       .replace(
         '#include <clipping_planes_fragment>',
         `#include <clipping_planes_fragment>
-        if (isFoliage > 0.5) {
-          vec3 toBird = (viewMatrix * vec4(bird, 1.0)).xyz;
-          float birdDistance = length(toBird);
-          // How far from the middle of the bird this pixel would be at the distance of the bird.
-          float beside = length(cross(normalize(vViewPosition), toBird));
-          float behind = smoothstep(birdDistance, birdDistance + 0.15, length(vViewPosition));
-          float visible = max(smoothstep(${CLEAR_AROUND_BIRD[0]}, ${CLEAR_AROUND_BIRD[1]}, beside), behind);
-          // A fine pattern of dots instead of transparency, which would need sorting.
-          float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-          if (visible <= dots) discard;
-        }`,
+        if (isFoliage > 0.5 && isDissolved(visibleAroundBird(bird, vViewPosition))) discard;`,
       );
   };
   return material;

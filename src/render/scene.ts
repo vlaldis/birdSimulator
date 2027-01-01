@@ -4,7 +4,7 @@ import type { BuildingDesign } from '../sim/city-design';
 import type { BirdState } from '../sim/flight';
 import type { LookIntent } from '../sim/look';
 import { TAIL } from '../sim/poop';
-import type { Landing, StreetLife } from '../sim/street-life';
+import type { Landing, Score, StreetLife } from '../sim/street-life';
 import { createContactSpot } from './bird/contact-spot';
 import { createLooseFeathers } from './bird/feathers';
 import { createBird } from './bird/model';
@@ -29,7 +29,8 @@ const FULL_RING_HEIGHT = 1.5;
 export interface Picture {
   /** Between the last two steps, by `alpha`. */
   bird: BirdState;
-  /** After the last step. */
+  /** After the last step, like `life`. */
+  score: Score;
   life: StreetLife;
   /** Where a drop released now would land; null hides the marker. */
   landing: Landing | null;
@@ -98,7 +99,7 @@ export function createView(
 
   return (picture) => {
     shown = picture;
-    const { bird: state, life, landing, alpha, frameSeconds, look, covered } = picture;
+    const { bird: state, score, life, landing, alpha, frameSeconds, look, covered } = picture;
     bird.object.position.set(state.x, state.y, state.z);
     bird.object.rotation.y = -state.yaw;
     bird.update(state, frameSeconds);
@@ -112,7 +113,7 @@ export function createView(
     city.update(camera.position, bird.object.position);
     // Shadows are needed where the player looks, which is not always ahead of the bird.
     environment.update(state.x, state.z, state.yaw + angles.yaw);
-    people.update(life.people, camera, alpha);
+    people.update(life.people, camera, alpha, bird.object.position);
     poop.update(life, landing, frameSeconds, alpha, bird.heightBehind(TAIL));
     camera.updateMatrixWorld();
     const badge = aimBadge.update(poop.aim, camera, covered, frameSeconds);
@@ -120,7 +121,7 @@ export function createView(
     const near = landing ? 1 - THREE.MathUtils.smoothstep(state.y - landing.y, NO_RING_HEIGHT, FULL_RING_HEIGHT) : 0;
     poop.fadeMarker(Math.max(badge, near));
     renderer.render(scene, camera);
-    splatCam.update(life, state, alpha, frameSeconds);
+    splatCam.update(life, score, state, alpha, frameSeconds);
     splatCam.render(renderer, scene);
     return pose;
   };

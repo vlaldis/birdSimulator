@@ -4,12 +4,13 @@ import { climbAboveRoofs, fakePointerLock, ignoreRealInput, playGame } from './g
 /** Everything dropped so far: in the air, on the ground or on somebody. */
 const dropped = (page: Page) =>
   page.evaluate(() => {
-    const { drops, splats, score } = window.birdSimulator.getStreetLife();
-    return drops.length + splats.length + score.hits;
+    const { drops, splats } = window.birdSimulator.getStreetLife();
+    return drops.length + splats.length + window.birdSimulator.getScore().hits;
   });
 
-/** From then on a second drop from the same press could appear. */
-const waitForCooldown = (page: Page) => page.waitForFunction(() => window.birdSimulator.getStreetLife().cooldown === 0);
+/** From then on a second drop from the same press could appear: a drop needs 0.5 s to get this fast. */
+const waitForCooldown = (page: Page) =>
+  page.waitForFunction(() => window.birdSimulator.getStreetLife().drops.every(({ vy }) => vy < -6));
 
 /** A faked gamepad flies along the street at this height, steers over people and presses X when a drop would hit one. */
 const startAutopilot = (page: Page, height: number) =>
@@ -55,7 +56,8 @@ test('a drop on a person counts, outrages them and shows them in a small picture
 
     const hit = await page.waitForFunction(
       () => {
-        const { people, score } = window.birdSimulator.getStreetLife();
+        const { people } = window.birdSimulator.getStreetLife();
+        const score = window.birdSimulator.getScore();
         return score.hits > 0 ? { score, victim: people.find(({ id }) => id === score.lastHitPerson)! } : null;
       },
       undefined,
