@@ -23,18 +23,56 @@ describe('combineIntents', () => {
 });
 
 describe('createPlayerInput', () => {
-  it('reads the keyboard, gamepad and captured mouse at the same time', () => {
-    const surface = new EventTarget();
-    const document = Object.assign(new EventTarget(), { pointerLockElement: surface });
-    const navigator = { getGamepads: () => [{ connected: true, axes: [0, -1] }] };
-    const target = Object.assign(new EventTarget(), { document, navigator });
-    const input = createPlayerInput(target as unknown as Window, surface as unknown as HTMLElement);
+  const STEP = 1 / 60;
 
-    target.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyA' }));
-    target.dispatchEvent(Object.assign(new Event('mousemove'), { movementX: 100, movementY: 0 }));
-    const { turn, climb } = input.read(1 / 60);
+  /** A captured mouse and one gamepad. */
+  function setUp() {
+    const surface = new EventTarget();
+    const document = Object.assign(new EventTarget(), { pointerLockElement: surface, exitPointerLock: () => {} });
+    const pad = { connected: true, axes: [0, 0], buttons: [{ pressed: false }] };
+    const target = Object.assign(new EventTarget(), { document, navigator: { getGamepads: () => [pad] } });
+    const send = (type: string, values: object = {}) => target.dispatchEvent(Object.assign(new Event(type), values));
+    const input = createPlayerInput(target as unknown as Window, surface as unknown as HTMLElement);
+    return { input, pad, send };
+  }
+
+  it('reads the keyboard, gamepad and captured mouse at the same time', () => {
+    const { input, pad, send } = setUp();
+    pad.axes = [0, -1];
+    send('keydown', { code: 'KeyA' });
+    send('mousemove', { movementX: 100, movementY: 0 });
+    const { turn, climb } = input.read(STEP);
     expect(turn).toBeCloseTo(-0.55);
     expect(climb).toBe(1);
     expect(input.mouseCaptured).toBe(true);
+  });
+
+  it('takes off once per press of Space, however long it is held', () => {
+    const { input, send } = setUp();
+    expect(input.read(STEP).takeOff).toBe(false);
+    send('keydown', { code: 'Space' });
+    expect(input.read(STEP).takeOff).toBe(true);
+    send('keydown', { code: 'Space', repeat: true });
+    expect(input.read(STEP).takeOff).toBe(false);
+    send('keyup', { code: 'Space' });
+    send('keydown', { code: 'Space' });
+    expect(input.read(STEP).takeOff).toBe(true);
+  });
+
+  it('notices a tap between two reads, but not one before losing focus', () => {
+    const { input, send } = setUp();
+    send('keydown', { code: 'Space' });
+    send('keyup', { code: 'Space' });
+    expect(input.read(STEP).takeOff).toBe(true);
+    send('keydown', { code: 'Space' });
+    send('blur');
+    expect(input.read(STEP).takeOff).toBe(false);
+  });
+
+  it('takes off with the gamepad too', () => {
+    const { input, pad } = setUp();
+    pad.buttons = [{ pressed: true }];
+    expect(input.read(STEP).takeOff).toBe(true);
+    expect(input.read(STEP).takeOff).toBe(false);
   });
 });

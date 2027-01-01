@@ -42,3 +42,16 @@ export function ignoreRealInput(page: Page): Promise<void> {
 }
 
 export const birdState = (page: Page) => page.evaluate(() => window.birdSimulator.getState());
+
+/** The line with the controls at the bottom of the screen. */
+export const hint = (page: Page) => page.locator('body > div');
+
+/** Above every building, where steering cannot end in a hit. */
+export async function climbAboveRoofs(page: Page): Promise<void> {
+  const send = (type: string) =>
+    page.evaluate((type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyW' })), type);
+  await send('keydown');
+  await expect.poll(async () => (await birdState(page)).y, { timeout: 15_000 }).toBeGreaterThan(35);
+  await send('keyup');
+  await expect.poll(async () => (await birdState(page)).pitch).toBeLessThan(0.01);
+}

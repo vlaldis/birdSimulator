@@ -1,7 +1,12 @@
-import type { FlightIntent } from '../sim/flight';
+import type { FlightIntent, PlayerIntent } from '../sim/flight';
 
-/** The part of a browser `Gamepad` that steering needs. */
-export type Pad = Pick<Gamepad, 'connected' | 'axes'>;
+/** The part of a browser `Gamepad` that the game needs. */
+export interface Pad extends Pick<Gamepad, 'connected' | 'axes'> {
+  readonly buttons: readonly Pick<GamepadButton, 'pressed'>[];
+}
+
+/** The bottom face button, A on most pads. */
+const TAKE_OFF_BUTTON = 0;
 
 /** A resting stick is rarely exactly centred. */
 const DEAD_ZONE = 0.15;
@@ -28,7 +33,18 @@ export function readPads(pads: readonly (Pad | null)[]): FlightIntent {
   return { turn: (x / deflection) * strength, climb: 0 - (y / deflection) * strength };
 }
 
-export function createGamepad(target: Window): () => FlightIntent {
-  // Asked afresh every time: browsers return snapshots, and pads come and go during play.
-  return () => readPads(target.navigator.getGamepads());
+const isTakeOffHeld = (pads: readonly (Pad | null)[]) =>
+  pads.some((pad) => pad?.connected && pad.buttons[TAKE_OFF_BUTTON]?.pressed);
+
+export function createGamepad(target: Window): () => PlayerIntent {
+  // Starts released: a browser reveals a pad only when a button is pressed, and that first press counts.
+  let wasHeld = false;
+  return () => {
+    // Asked afresh every time: browsers return snapshots, and pads come and go during play.
+    const pads = target.navigator.getGamepads();
+    const held = isTakeOffHeld(pads);
+    const takeOff = held && !wasHeld;
+    wasHeld = held;
+    return { ...readPads(pads), takeOff };
+  };
 }

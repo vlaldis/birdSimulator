@@ -11,6 +11,8 @@ The source of truth for what the game should be. Agents decide open details in t
 - The city has several districts, discovered gradually by flying.
 - The player must collect food and eat.
 - The player avoids predators and traps set by people.
+- When the bird collides with a building, it falls to the ground.
+- On the ground the bird walks until the player presses the take-off button.
 - Controls: keyboard and mouse, or a gamepad.
 - The game runs on a local computer, offline. There is no online version.
 - The look is colourful, stylised low-poly. Models and animations are generated in code. See "Look and animation".
@@ -34,6 +36,8 @@ Chosen by agents, not by the owner. Change them when the owner says otherwise.
 
 - Single player, third-person camera, 3D, comic and non-gory tone.
 - Eating restores energy and refills the ammunition for pooping, which ties food to the main goal.
+- Take-off is `Space` or the bottom face button (A) on a gamepad. Only a new press on the ground counts, so it cannot rescue a fall.
+- Any contact with a building causes a fall, also a light one. A bird that touches a roof from above lands and walks there; the street is reached only by falling. Falling costs no progress.
 - Predators are cats, hawks and dogs; traps are nets, cages and glue boards. Being caught ends the current flight, not the overall progress.
 - Species differ in speed, agility, energy use and capacity. Conures: nanday first, then green-cheeked and sun.
 - Districts: old town, park, harbour, housing estate, business centre.

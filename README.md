@@ -14,13 +14,15 @@ npm start
 
 ### Controls
 
-| Device | Steering |
-| --- | --- |
-| Keyboard | `A`/`D` turn, `W`/`S` climb and descend |
-| Mouse | Click in the game to capture the pointer, then move right or left to turn and up or down to climb and descend. `Esc` releases the pointer |
-| Gamepad | Left stick; up climbs |
+| Device | In the air | On the ground |
+| --- | --- | --- |
+| Keyboard | `A`/`D` turn, `W`/`S` climb and descend | `A`/`D` turn, `W`/`S` walk forward and back, `Space` takes off |
+| Mouse | Right and left turn, up and down climb and descend | Right and left turn, up and down walk forward and back |
+| Gamepad | Left stick; up climbs | Left stick walks and turns, `A` (the bottom face button) takes off |
 
-All devices work at the same time. Let go and the bird levels out by itself. Diving gains speed and climbing loses it.
+Click in the game to steer with the mouse; `Esc` releases the pointer. All devices work at the same time.
+
+Let go in flight and the bird levels out by itself. Diving gains speed and climbing loses it. A bird that touches a building falls to the street or the roof below and walks there until you take off again.
 
 ## Develop
 

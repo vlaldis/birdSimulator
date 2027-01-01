@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { stepBird } from '../sim/bird';
 import { CITY, type Building } from '../sim/city';
-import { BIRD_RADIUS, blendBird, START, stepFlight, type BirdState } from '../sim/flight';
+import { BIRD_RADIUS, blendBird, STAND_HEIGHT, START, type BirdMode, type BirdState } from '../sim/flight';
 import { CAMERA_MARGIN, createChaseCamera, MAX_SHIFT_SPEED, type ChasePose } from './chase-camera';
 
 const FRAME = 1 / 60;
@@ -12,6 +13,9 @@ const TOUCHING = 8 + BIRD_RADIUS;
 const MAX_HIDDEN_FRAMES = 15;
 
 const birdAt = (x: number, y: number, z: number, yaw = 0): BirdState => ({ ...START, x, y, z, yaw });
+const walkerAt = (x: number, y: number, z: number, yaw = 0): BirdState => ({ ...birdAt(x, y, z, yaw), mode: 'walking', speed: 0 });
+/** The corners of the near plane reach this far on a 32:9 screen. */
+const NEAR_PLANE_REACH = 0.08;
 const distance = ({ position }: ChasePose, bird: BirdState) =>
   Math.hypot(position.x - bird.x, position.y - bird.y, position.z - bird.z);
 
@@ -116,28 +120,74 @@ describe('createChaseCamera', () => {
     }
   });
 
-  it('moves smoothly, keeps the bird in the picture and stays outside in long flights through the city', () => {
-    const NEAR_PLANE_REACH = 0.08;
+  it('comes closer to a walking bird and moves away again when it flies', () => {
+    const follow = createChaseCamera([]);
+    const flying = birdAt(0, 20, 0);
+    const walking = walkerAt(0, 20, 0);
+    const far = distance(follow(flying, FRAME), flying);
+    let last = far;
+    for (let i = 0; i < 180; i++) {
+      const now = distance(follow(walking, FRAME), walking);
+      expect(now).toBeLessThanOrEqual(last + 1e-9);
+      expect(last - now).toBeLessThan(0.05);
+      last = now;
+    }
+    expect(last).toBeLessThan(far * 0.6);
+    for (let i = 0; i < 180; i++) follow(flying, FRAME);
+    expect(distance(follow(flying, FRAME), flying)).toBeCloseTo(far, 2);
+  });
+
+  it('stays above the street and outside the walls around a bird on the ground', () => {
+    for (let yaw = -Math.PI; yaw <= Math.PI; yaw += 0.1) {
+      const bird = walkerAt(TOUCHING, STAND_HEIGHT, 0, yaw);
+      const pose = createChaseCamera([TOWER])(bird, 0);
+      expect(pose.position.y).toBeGreaterThanOrEqual(0.1);
+      expect(gapTo(TOWER, pose.position)).toBeGreaterThan(NEAR_PLANE_REACH);
+      expect(blocked(pose, bird, TOWER)).toBe(false);
+    }
+  });
+
+  it('stays above the roof and outside a chimney next to a bird on the roof', () => {
+    const chimney: Building = { x: 7, z: 0, width: 1, depth: 1, height: 31.5 };
+    const buildings = [TOWER, chimney];
+    const y = TOWER.height + STAND_HEIGHT;
+    // With the back to the chimney, in the gap between the chimney and the edge of the roof, and beside both.
+    for (const [x, z] of [[6.5 - BIRD_RADIUS, 0], [7.75, 0], [7, 0.5 + BIRD_RADIUS]] as const) {
+      for (let yaw = -Math.PI; yaw <= Math.PI; yaw += 0.1) {
+        const bird = walkerAt(x, y, z, yaw);
+        const pose = createChaseCamera(buildings)(bird, 0);
+        for (const building of buildings) {
+          expect(gapTo(building, pose.position)).toBeGreaterThan(NEAR_PLANE_REACH);
+          expect(blocked(pose, bird, building)).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('moves smoothly, keeps the bird in the picture and stays outside in long trips through the city', () => {
     let closest = Infinity;
     let widestAngle = 0;
     let furthestShift = 0;
     let furthestOwnShift = 0;
+    let lowest = Infinity;
+    const modes = new Set<BirdMode>();
     for (let seed = 1; seed <= 15; seed++) {
       let state = seed;
       const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
       const follow = createChaseCamera(CITY);
       const drawn = { ...START };
       let bird: BirdState = START;
-      let intent = { turn: 0, climb: 0 };
+      let intent = { turn: 0, climb: 0, takeOff: false };
       let before: { bird: BirdState; position: ChasePose['position'] } | undefined;
       for (let step = 0; step < 60 * 60; step++) {
         // Often full deflection, held for a different time in each flight, below the roofs and inside the city.
         if (step % (15 + seed) === 0) {
-          intent = { turn: Math.round(random() * 2 - 1), climb: bird.y > 22 ? -1 : Math.round(random() * 2 - 1) };
+          intent = { turn: Math.round(random() * 2 - 1), takeOff: random() < 0.3, climb: bird.y > 22 ? -1 : Math.round(random() * 2 - 1) };
           const home = Math.atan2(-bird.x, bird.z) - bird.yaw;
           if (Math.hypot(bird.x, bird.z) > 120) intent.turn = Math.sign(Math.sin(home));
         }
-        const next = stepFlight(bird, intent, FRAME, CITY);
+        const next = stepBird(bird, intent, FRAME, CITY);
+        modes.add(next.mode);
         const pose = follow(blendBird(bird, next, random(), drawn), FRAME);
         bird = next;
 
@@ -156,6 +206,7 @@ describe('createChaseCamera', () => {
         }
         before = { bird: { ...drawn }, position: { ...position } };
 
+        lowest = Math.min(lowest, position.y);
         for (const building of CITY) {
           if (Math.hypot(building.x - drawn.x, building.z - drawn.z) > 14) continue;
           closest = Math.min(closest, gapTo(building, position));
@@ -168,7 +219,9 @@ describe('createChaseCamera', () => {
         widestAngle = Math.max(widestAngle, Math.acos(Math.min(cosine, 1)));
       }
     }
+    expect(modes.size).toBe(4);
     expect(closest).toBeGreaterThan(NEAR_PLANE_REACH);
+    expect(lowest).toBeGreaterThanOrEqual(0.1);
     expect(furthestOwnShift).toBeLessThan(MAX_SHIFT_SPEED * FRAME + 1e-6);
     expect(furthestShift).toBeLessThan(0.4);
     // Half of the vertical field of view is 32.5 degrees.

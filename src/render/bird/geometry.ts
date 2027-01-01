@@ -77,6 +77,14 @@ export function sectionRing(section: Section, segments: number, centerX = 0): Po
   });
 }
 
+/** Horizontal circle for `loft` along +Y, moved back by `back`. */
+export function levelRing(y: number, radius: number, back: number, segments: number): Point[] {
+  return Array.from({ length: segments }, (_, s) => {
+    const angle = ((s + 0.5) / segments) * Math.PI * 2;
+    return [Math.cos(angle) * radius, y, back - Math.sin(angle) * radius];
+  });
+}
+
 /** Height of the middle of a facet on a `sectionRing`: 1 = top, -1 = bottom. */
 export const facetHeight = (segment: number, segments: number) => Math.sin(((segment + 1) / segments) * Math.PI * 2);
 
@@ -92,7 +100,7 @@ export interface Feather {
   droop?: number;
   /** Half-width along the feather as [position, fraction of the half-width]; the point follows the last one. */
   outline?: readonly (readonly [number, number])[];
-  /** `side` is -1 for the edge at the larger angle and 1 for the other. */
+  /** `side` is 1 for the edge at the larger angle and -1 for the other. */
   top: (along: number, side: number) => THREE.Color;
   /** Left out for feathers that are never seen from below. */
   bottom?: (along: number) => THREE.Color;

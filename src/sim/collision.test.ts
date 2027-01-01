@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Building } from './city';
-import { resolveCollision } from './collision';
+import { resolveCollision, resolveWalls, supportHeight } from './collision';
 
 const RADIUS = 0.6;
 /** Walls at x = 5 and 15, z = -24 and -16; roof at y = 12. */
@@ -65,5 +65,47 @@ describe('resolveCollision', () => {
 
   it('is clear without buildings', () => {
     expect(resolve(0, 0, 0, [])).toBeNull();
+  });
+});
+
+/** A 10 m house with a chimney that runs down through it to the street. */
+const house: Building = { x: 0, z: 0, width: 10, depth: 10, height: 10 };
+const chimney: Building = { x: 2, z: 0, width: 1, depth: 1, height: 11.5 };
+
+describe.each([
+  ['house first', [house, chimney]],
+  ['chimney first', [chimney, house]],
+])('stacked buildings, %s', (_order, buildings) => {
+  it('supports the bird on the highest top at or below its feet', () => {
+    expect(supportHeight(0, 0, 15, buildings)).toBe(10);
+    expect(supportHeight(2, 0, 15, buildings)).toBe(11.5);
+    expect(supportHeight(2, 0, 11, buildings)).toBe(10);
+    expect(supportHeight(2, 0, 5, buildings)).toBe(0);
+    expect(supportHeight(8, 0, 15, buildings)).toBe(0);
+  });
+
+  it('stands on a top just above the feet, but not on a step', () => {
+    expect(supportHeight(0, 0, 9.995, buildings)).toBe(10);
+    expect(supportHeight(0, 0, 9.98, buildings)).toBe(0);
+  });
+
+  it('is blocked by the chimney but not by the house underfoot', () => {
+    expect(resolveWalls(0, 0, 10, 0.2, buildings)).toBeNull();
+    expect(resolveWalls(1.4, 0, 10, 0.2, buildings)).toMatchObject({ nx: -1, ny: 0, nz: 0 });
+    expect(resolveWalls(1.4, 0, 10, 0.2, buildings)!.x).toBeCloseTo(1.3);
+    expect(resolveWalls(1.4, 0, 11.5, 0.2, buildings)).toBeNull();
+  });
+
+  it('is blocked by the house from the street', () => {
+    expect(resolveWalls(5.1, 0, 0, 0.2, buildings)!.x).toBeCloseTo(5.2);
+    expect(resolveWalls(5.21, 0, 0, 0.2, buildings)).toBeNull();
+  });
+});
+
+describe('resolveWalls', () => {
+  it('pushes diagonally away from a corner', () => {
+    const contact = resolveWalls(5.1, 5.1, 0, 0.2, [house])!;
+    expect(contact.nx).toBeCloseTo(Math.SQRT1_2);
+    expect(contact.nz).toBeCloseTo(Math.SQRT1_2);
   });
 });

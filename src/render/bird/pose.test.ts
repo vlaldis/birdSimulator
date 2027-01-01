@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { advanceFlap, createPose, MAX_BANK, poseBird, type BirdMotion, type BirdPose } from './pose';
+import { advanceClock, createClock, createPose, MAX_BANK, poseBird, type BirdMotion, type BirdPose } from './pose';
 
-const LEVEL: BirdMotion = { pitch: 0, speed: 14, turnRate: 0 };
-const CLIMB: BirdMotion = { pitch: 0.75, speed: 11, turnRate: 0 };
-const DIVE: BirdMotion = { pitch: -0.7, speed: 21, turnRate: 0 };
+const LEVEL: BirdMotion = { mode: 'flying', pitch: 0, speed: 14, turnRate: 0 };
+const CLIMB: BirdMotion = { ...LEVEL, pitch: 0.75, speed: 11 };
+const DIVE: BirdMotion = { ...LEVEL, pitch: -0.7, speed: 21 };
 
-const pose = (phase: number, motion: BirdMotion) => poseBird(phase, motion, createPose());
+const STANDING: BirdMotion = { mode: 'walking', pitch: 0, speed: 0, turnRate: 0 };
+
+const pose = (flap: number, motion: BirdMotion) => poseBird({ ...createClock(), flap }, motion, createPose());
+
+/** Flap phase after flying like this for `dt`, in `steps` frames. */
+function flapAfter(motion: BirdMotion, dt: number, steps = 1): number {
+  const clock = createClock();
+  for (let i = 0; i < steps; i++) advanceClock(clock, motion, dt / steps);
+  return clock.flap;
+}
 
 function strokeDepth(motion: BirdMotion): number {
   const angles = Array.from({ length: 32 }, (_, i) => pose((i / 32) * Math.PI * 2, motion).innerWing);
@@ -14,14 +23,12 @@ function strokeDepth(motion: BirdMotion): number {
 
 describe('flapping', () => {
   it('is faster and deeper in a climb than in level flight', () => {
-    expect(advanceFlap(0, CLIMB, 0.01)).toBeGreaterThan(advanceFlap(0, LEVEL, 0.01) * 1.3);
+    expect(flapAfter(CLIMB, 0.01)).toBeGreaterThan(flapAfter(LEVEL, 0.01) * 1.3);
     expect(strokeDepth(CLIMB)).toBeGreaterThan(strokeDepth(LEVEL) * 1.2);
   });
 
   it('does not depend on the frame rate', () => {
-    let phase = 0;
-    for (let i = 0; i < 10; i++) phase = advanceFlap(phase, LEVEL, 0.01);
-    expect(phase).toBeCloseTo(advanceFlap(0, LEVEL, 0.1), 9);
+    expect(flapAfter(LEVEL, 0.1, 10)).toBeCloseTo(flapAfter(LEVEL, 0.1), 9);
   });
 
   it('folds the hand on the upstroke and extends it on the downstroke', () => {
@@ -66,5 +73,53 @@ describe('turning', () => {
   it('limits the bank', () => {
     expect(pose(0, { ...LEVEL, turnRate: 50 }).bank).toBe(MAX_BANK);
     expect(pose(0, { ...LEVEL, turnRate: -50 }).bank).toBe(-MAX_BANK);
+  });
+});
+
+describe('walking', () => {
+  const FRAME = 1 / 240;
+  /** Follows both feet for two seconds and reports how a standing foot moves over the ground, in m/s. */
+  function slide(motion: BirdMotion): number {
+    const clock = { ...createClock(), time: 5 };
+    const now = createPose();
+    const before = poseBird(clock, motion, createPose());
+    let worst = 0;
+    for (let i = 0; i < 480; i++) {
+      advanceClock(clock, motion, FRAME);
+      poseBird(clock, motion, now);
+      for (const side of ['right', 'left'] as const) {
+        if (now[`${side}FootUp`] > 0 || before[`${side}FootUp`] > 0) continue;
+        const forward = now[`${side}FootForward`] - before[`${side}FootForward`];
+        // Skips the single frame in which a foot has both landed and started to slide back.
+        if (Math.sign(forward) === Math.sign(motion.speed)) continue;
+        worst = Math.max(worst, Math.abs(forward / FRAME + motion.speed));
+      }
+      Object.assign(before, now);
+    }
+    return worst;
+  }
+
+  it('keeps a standing foot in its place, forward and back', () => {
+    expect(slide({ ...STANDING, speed: 1 })).toBeLessThan(0.01);
+    expect(slide({ ...STANDING, speed: -0.4 })).toBeLessThan(0.01);
+  });
+
+  it('lifts the feet in turn, also when turning on the spot, and rests when standing', () => {
+    const lifts = (motion: BirdMotion) => {
+      const right = poseBird({ flap: 0, stride: 0.75, time: 5 }, motion, createPose());
+      const left = poseBird({ flap: 0, stride: 0.25, time: 5 }, motion, createPose());
+      return [right.rightFootUp, right.leftFootUp, left.rightFootUp, left.leftFootUp].map((up) => up > 0.005);
+    };
+    expect(lifts({ ...STANDING, speed: 1 })).toEqual([true, false, false, true]);
+    expect(lifts({ ...STANDING, turnRate: 2.5 })).toEqual([true, false, false, true]);
+    expect(lifts(STANDING)).toEqual([false, false, false, false]);
+  });
+
+  it('waddles but does not lean into a turn', () => {
+    const lean = (turnRate: number) => poseBird({ ...createClock(), time: 5 }, { ...STANDING, turnRate }, createPose()).bank;
+    expect(lean(2.5)).toBeCloseTo(0, 6);
+    const waddle = (stride: number) => poseBird({ flap: 0, stride, time: 5 }, { ...STANDING, speed: 1 }, createPose());
+    expect(waddle(0.25).bank).toBeCloseTo(-waddle(0.75).bank, 6);
+    expect(waddle(0.25).bank).toBeGreaterThan(0.1);
   });
 });
