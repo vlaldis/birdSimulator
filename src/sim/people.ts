@@ -58,7 +58,7 @@ const BLOCKED_ASIDE = 0.4;
 const CREEP = 0.25;
 /** People closer than this drift apart, at up to this speed. */
 const CROWDED = 0.5;
-const PUSH_SPEED = 0.5;
+const PUSH_SPEED = 1;
 /** Only a bird on the ground is in the way. */
 const BIRD_REACH = 1;
 

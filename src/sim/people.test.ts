@@ -132,7 +132,7 @@ describe('stepPeople', () => {
         if (problem) problems.add(`${problem} ${person.x.toFixed(2)} ${person.z.toFixed(2)}`);
         const moved = Math.hypot(person.x - person.previousX, person.z - person.previousZ);
         // Somewhat more than walking while drifting away from someone, for cutting the corner of a building.
-        if (moved > 1.25 * (1.7 + 0.5) * DT) problems.add(`jump ${moved.toFixed(3)}`);
+        if (moved > 1.25 * (1.7 + 1) * DT) problems.add(`jump ${moved.toFixed(3)}`);
         if (Math.abs(person.yaw - person.previousYaw) > 4 * DT + 1e-9) problems.add('spin');
       }
       if (steps % 30) return;
