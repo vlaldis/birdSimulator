@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { STRIDE_LENGTH } from '../../sim/people';
+import { PECK_SAFE_TIME } from '../../sim/attack';
+import { STARTLE_DURATION, STRIDE_LENGTH } from '../../sim/people';
 import type { Person } from '../../sim/street-life';
 import { createFarPerson, createNearPerson } from './geometry';
 import { solidityOf } from './in-the-way';
@@ -40,8 +41,9 @@ const ATTRIBUTES = [
   ['paintsA', 3],
   ['paintsB', 3],
   ['form', 4],
+  ['sincePeck', 1],
 ] as const;
-const VALUES = 18;
+const VALUES = 19;
 
 /** Share of the full size at a distance from the camera. */
 export const sizeAt = (distance: number) => 1 - THREE.MathUtils.clamp((distance - FADE_START) / (FADE_END - FADE_START), 0, 1);
@@ -50,6 +52,16 @@ export const sizeAt = (distance: number) => 1 - THREE.MathUtils.clamp((distance 
 export function strideAt({ x, z, previousX, previousZ, stride, height }: Person, alpha: number): number {
   const pending = (1 - alpha) * Math.sqrt((x - previousX) ** 2 + (z - previousZ) ** 2);
   return stride - (2 * Math.PI * pending) / (STRIDE_LENGTH * height);
+}
+
+/**
+ * Seconds since the peck that startled the person, or -1. Somebody who is hit by a drop meanwhile becomes outraged, but
+ * the fright has to fade out of the pose.
+ */
+export function sincePeck({ reaction, reactionAge, peckSafeFor }: Person): number {
+  if (reaction === 'startled') return reactionAge;
+  const age = PECK_SAFE_TIME - peckSafeFor;
+  return reaction === 'outraged' && age < STARTLE_DURATION ? age : -1;
 }
 
 /** People drawn with one geometry. */
@@ -102,7 +114,8 @@ class Crowd {
     data[i++] = look.build;
     data[i++] = look.shape;
     data[i++] = look.options;
-    data[i] = bird ? solidityOf(x, z, person.height, camera, bird) : 1;
+    data[i++] = bird ? solidityOf(x, z, person.height, camera, bird) : 1;
+    data[i] = sincePeck(person);
   }
 
   upload(): void {

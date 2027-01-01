@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { JUMP_DURATION, OUTRAGE_DURATION, STRIDE_LENGTH } from '../../sim/people';
+import { JUMP_DURATION, OUTRAGE_DURATION, STARTLE_DURATION, STRIDE_LENGTH } from '../../sim/people';
 import { DISSOLVE } from '../dissolve';
 import { MODEL_HEIGHT, PAINT, SHOUT, SPLAT } from './geometry';
 import { OPTION } from './looks';
@@ -17,8 +17,9 @@ const POSE = /* glsl */ `
   attribute vec4 part; // joint, option, paint, brightness
   attribute vec3 pivot;
   attribute vec4 placement; // x, z, yaw, height in metres
-  attribute vec4 motion; // stride in radians, speed, time since the outrage began or -1, dirt from 0 to 1
+  attribute vec4 motion; // stride in radians, speed, seconds since the outrage began or -1, dirt from 0 to 1
   attribute vec4 form; // build, shape, options, solidity
+  attribute float sincePeck; // seconds, or -1
 
   const float HIP = 0.88;
   const float ANKLE = 0.08;
@@ -27,6 +28,7 @@ const POSE = /* glsl */ `
   const float HALF_PACE = ${float((STRIDE_LENGTH * MODEL_HEIGHT) / 4)};
   const float JUMP_END = ${float(JUMP_DURATION)};
   const float OUTRAGE_END = ${float(OUTRAGE_DURATION)};
+  const float STARTLE_END = ${float(STARTLE_DURATION)};
   const float TURN = 2.0 * PI;
 
   bool hasOption(int option) {
@@ -96,12 +98,21 @@ const POSE = /* glsl */ `
     float despair = upset * smoothstep(0.0, 0.1, age) * (1.0 - smoothstep(JUMP_END - 0.05, JUMP_END + 0.2, age));
     float fist = upset * smoothstep(JUMP_END, JUMP_END + 0.25, age) * (1.0 - smoothstep(OUTRAGE_END - 0.3, OUTRAGE_END, age));
     float airborne = upset * abs(sin(clamp(age / JUMP_END, 0.0, 1.0) * TURN));
-    float hop = 0.17 * airborne;
-    float crouch = 0.07 * despair * (1.0 - airborne);
+    // One big leap with arms and legs flung out, then ducking with hands on head and looking around. Outrage takes over
+    // only when its own hands are on the head.
+    float startled = step(0.0, sincePeck) * smoothstep(0.0, 0.08, sincePeck)
+      * (1.0 - smoothstep(STARTLE_END - 0.35, STARTLE_END, sincePeck)) * (1.0 - upset * smoothstep(0.1, 0.35, age));
+    float fling = 1.0 - smoothstep(0.38, 0.62, sincePeck);
+    float leap = startled * sin(PI * clamp(sincePeck / 0.55, 0.0, 1.0));
+    float ducked = startled * (1.0 - fling);
+    float glance = ducked * clamp(2.4 * sin((sincePeck - 0.55) * 5.2), -1.0, 1.0);
+    float hop = max(0.17 * airborne, 0.3 * leap);
+    airborne = max(airborne, leap);
+    float crouch = max(0.07 * despair * (1.0 - airborne), 0.1 * ducked);
 
     float shown = 1.0;
     if (option == ${SPLAT}) shown = motion.w;
-    else if (option == ${SHOUT}) shown = max(despair, fist * (0.7 + 0.3 * sin(age * 23.0)));
+    else if (option == ${SHOUT}) shown = max(max(despair, fist * (0.7 + 0.3 * sin(age * 23.0))), startled * (0.35 + 0.3 * fling));
     else if (option > 0) shown = hasOption(option) ? 1.0 : 0.0;
     if (option == ${SPLAT} && joint == 1) {
       float hat = hasOption(${OPTION.crown}) || hasOption(${OPTION.headscarf}) ? 1.0 : 0.0;
@@ -128,12 +139,12 @@ const POSE = /* glsl */ `
       vec2 pace = ankleAt(fract(phase + (right ? 0.5 : 0.0)), walk, pitch);
       // Toes point down in the air.
       pitch -= 0.7 * airborne;
-      float apart = max(despair, fist);
+      float apart = max(max(despair, fist), startled);
       vec3 from = hip + vec3(side * 0.085 * hips, 0.0, 0.0);
-      vec3 ankle = vec3(from.x + side * 0.05 * apart, ANKLE + pace.x + hop * 1.15, pace.y);
+      vec3 ankle = vec3(from.x + side * (0.05 * apart + 0.17 * leap), ANKLE + pace.x + hop * 1.15, pace.y);
       if (segment < 2) {
         v.xz *= girth;
-        result = bendLimb(v, n, segment == 1, from, ankle, 0.41, normalize(vec3(side * (0.12 + 0.4 * despair), 0.0, -1.0)), 1.0);
+        result = bendLimb(v, n, segment == 1, from, ankle, 0.41, normalize(vec3(side * (0.12 + 0.4 * max(despair, ducked)), 0.0, -1.0)), 1.0);
       } else {
         // A stretched leg lifts the foot off the ground.
         vec3 way = ankle - from;
@@ -142,8 +153,8 @@ const POSE = /* glsl */ `
         result = ankle + turnY(turnX(v, pitch), side * 0.12);
       }
     } else {
-      float lean = -walk * (0.03 + 0.14 * hurry) + 0.1 * fist - 0.05 * despair;
-      float twist = -0.09 * walk * cos(TURN * phase);
+      float lean = -walk * (0.03 + 0.14 * hurry) + 0.1 * fist - 0.05 * despair - 0.08 * ducked;
+      float twist = -0.09 * walk * cos(TURN * phase) + 0.25 * glance;
       if (joint == 0) {
         float chest = smoothstep(0.85, 1.3, v.y);
         float belly = max(build - 1.0, 0.0) * 1.3 * (1.0 - smoothstep(0.1, 0.4, abs(v.y - 1.08)));
@@ -155,8 +166,8 @@ const POSE = /* glsl */ `
           v.x += hem * 0.1 * cos(TURN * phase);
         }
       } else if (joint == 1) {
-        float pitch = 0.42 * max(despair, fist) - 0.1 * hurry;
-        float shake = 0.35 * despair * sin(age * 19.0) - twist;
+        float pitch = 0.42 * max(despair, fist) - 0.1 * hurry + startled * 0.2 * fling;
+        float shake = 0.35 * despair * sin(age * 19.0) + 0.95 * glance - twist;
         v = turnY(turnX(v * HEAD_SIZE, pitch), shake) + vec3(0.0, 1.42, 0.0);
         n = turnY(turnX(n, pitch), shake);
       } else {
@@ -169,8 +180,12 @@ const POSE = /* glsl */ `
         vec3 hand = from + vec3(side * (0.045 + 0.05 * (girth - 1.0)), -cos(swing) * armLength, -sin(swing) * armLength - 0.03 - 0.1 * hurry);
         // Away from the elbow.
         vec3 front = vec3(-side * 0.25, 0.0, -1.0);
-        hand = mix(hand, vec3(side * 0.145, 1.75, -0.02), despair);
-        front = mix(front, vec3(-side, -0.35, 0.25), despair);
+        vec3 onHead = vec3(side * 0.145, 1.75, -0.02);
+        vec3 elbowIn = vec3(-side, -0.35, 0.25);
+        hand = mix(hand, mix(onHead, vec3(side * 0.56, 1.68, -0.08), fling), startled);
+        front = mix(front, elbowIn, startled);
+        hand = mix(hand, onHead, despair);
+        front = mix(front, elbowIn, despair);
         hand = mix(hand, right ? vec3(0.27, 1.75 + 0.045 * cos(age * 26.0), -0.16 + 0.11 * sin(age * 26.0)) : vec3(-0.19 * hips, 0.99, -0.03), fist);
         front = mix(front, right ? vec3(-1.0, 0.4, 0.2) : vec3(1.0, 0.0, -0.5), fist);
         v.xz *= girth;

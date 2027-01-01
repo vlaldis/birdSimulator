@@ -99,7 +99,7 @@ function countWalkers(victim: Person, people: readonly Person[], camera: THREE.V
   let count = 0;
   for (const person of people) {
     if (person === victim || Math.abs(person.x - victim.x) > 8 || Math.abs(person.z - victim.z) > 8) continue;
-    const speed = person.reaction === 'outraged' ? 0 : person.speed;
+    const speed = person.reaction === 'none' ? person.speed : 0;
     for (const moment of MOMENTS) {
       const x = person.x + Math.sin(person.yaw) * speed * moment - victim.x;
       const z = person.z - Math.cos(person.yaw) * speed * moment - victim.z;

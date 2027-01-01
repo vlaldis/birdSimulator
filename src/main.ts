@@ -57,6 +57,7 @@ const landing: Landing = { x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, seconds: 0, wi
 const picture: Picture = {
   bird: drawn,
   score: player.score,
+  attack: player.attack,
   life: world.life,
   landing: null,
   alpha: 0,

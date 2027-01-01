@@ -9,13 +9,14 @@ const STYLE = `
 
 const LAND = 'Hold down near the ground: land';
 const POOP = 'E or gamepad X: poop';
+const PECK = 'Left button, F or gamepad B: peck';
 const LOOK = 'Right button or right stick: look around';
 
 /** A narrow window breaks lines only between the parts. */
 const TEXTS = {
-  flight: ['Click to steer with the mouse, Esc to stop', 'W/A/S/D or left stick: steer', LAND, POOP, LOOK],
+  flight: ['Click to steer with the mouse, Esc to stop', 'W/A/S/D or left stick: steer', LAND, POOP, PECK, LOOK],
   land: [LAND],
-  ground: ['Space or gamepad A: take off', 'W/A/S/D, mouse or left stick: walk', POOP, LOOK],
+  ground: ['Space or gamepad A: take off', 'W/A/S/D, mouse or left stick: walk', POOP, PECK, LOOK],
 };
 
 export type Hint = keyof typeof TEXTS;
