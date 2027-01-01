@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Building } from '../../sim/city';
 import { DIRTY_TIME, SPLAT_LIFETIME } from '../../sim/poop';
 import { createScore } from '../../sim/score';
 import type { Person, StreetLife } from '../../sim/street-life';
 import { streakText } from '../hud';
-import { createHandover, HANDOVER, placeBadge, type BadgePlace } from './aim-badge';
+import { createAimBadge, HANDOVER, placeBadge, showsBadge, type BadgePlace } from './aim-badge';
 import { BURST_TIME, createDrops } from './drops';
 import { createGlide } from './glide';
+import { createMarker } from './marker';
 import { chooseAngle, SHOW_TIME, slideAt } from './splat-cam';
 import { splatSize } from './splats';
 import { layOnSurface } from './surface';
@@ -194,6 +195,16 @@ describe('placeBadge', () => {
     expect(place(0, -3.9, -10, 100).outside).toBeGreaterThan(0);
   });
 
+  it('has a place for a landing exactly in the middle of the picture, in front of the camera and behind it', () => {
+    const middle = place(0, 0, -10);
+    expect(middle.outside).toBeLessThan(0);
+    expect(middle.outside).toBeGreaterThan(-Infinity);
+    expect(Math.hypot(middle.x, middle.y)).toBeCloseTo(0);
+    const { x, y } = place(0, 0, 10);
+    expect(x).toBe(0);
+    expect(y).toBeCloseTo(250 - 44);
+  });
+
   it('stays above the hint and points to a landing below', () => {
     const { x, y, angle } = place(0, -9, -10, 100);
     expect(x).toBe(0);
@@ -213,35 +224,46 @@ describe('placeBadge', () => {
 });
 
 describe('handover from the ring to the badge', () => {
-  const dt = 1 / 60;
+  afterEach(() => vi.unstubAllGlobals());
 
-  it('shows exactly one of them from the first picture, wherever the landing is', () => {
-    for (let outside = -40; outside <= 40; outside++) {
-      const handover = createHandover();
-      const first = handover.update(outside, dt);
-      expect([0, 1]).toContain(first);
-      expect(handover.update(outside, dt)).toBe(first);
+  it('shows exactly one of them in every picture, also while it switches', () => {
+    const element = {
+      dataset: {},
+      style: { cssText: '', display: 'none' },
+      innerHTML: '',
+      querySelector: () => ({ setAttribute: () => {} }),
+    };
+    vi.stubGlobal('document', { createElement: () => element });
+    vi.stubGlobal('window', { innerWidth: 1000, innerHeight: 500 });
+    const badge = createAimBadge({ append: () => {} } as unknown as HTMLElement);
+    const marker = createMarker();
+    const ring = (marker.object as THREE.Mesh).material as THREE.Material;
+    // Looks along -Z, so the landing leaves the picture at the bottom.
+    const camera = new THREE.PerspectiveCamera(60, 2);
+    const seen: string[] = [];
+    for (let i = 0; i <= 400; i++) {
+      const y = -8 * Math.sin((i / 400) * Math.PI);
+      marker.update({ x: 0, y, z: -10, nx: 0, ny: 1, nz: 0, seconds: 1, willHit: false }, 1 / 60);
+      marker.fade(badge.update(marker.aim, camera, 0, 1 / 60));
+      const badgeShows = element.style.display === 'block';
+      // Nothing in between either: the ring is either gone or as strong as ever.
+      expect(ring.opacity).toBe(badgeShows ? 0 : 0.5);
+      const sign = badgeShows ? 'badge' : 'ring';
+      if (seen.at(-1) !== sign) seen.push(sign);
     }
+    expect(seen).toEqual(['ring', 'badge', 'ring']);
   });
 
-  it('settles on one of them wherever the landing stops', () => {
-    for (const from of [-100, 100]) {
-      for (let outside = -40; outside <= 40; outside++) {
-        const handover = createHandover();
-        handover.update(from, dt);
-        let share = 0;
-        for (let i = 0; i < 12; i++) share = handover.update(outside, dt);
-        expect([0, 1]).toContain(share);
+  it('does not change while the landing sways at the edge', () => {
+    for (const before of [false, true]) {
+      let badge = before;
+      for (let i = 0; i < 100; i++) {
+        badge = showsBadge(Math.sin(i) * (HANDOVER - 1), badge);
+        expect(badge).toBe(before);
       }
     }
-  });
-
-  it('changes smoothly, and not at all while the landing sways at the edge', () => {
-    const handover = createHandover();
-    for (let i = 0; i < 100; i++) expect(handover.update(Math.sin(i) * (HANDOVER - 1), dt)).toBe(0);
-    expect(handover.update(HANDOVER + 1, dt)).toBeCloseTo(0.14, 1);
-    for (let i = 0; i < 20; i++) handover.update(HANDOVER + 1, dt);
-    for (let i = 0; i < 100; i++) expect(handover.update(Math.sin(i) * (HANDOVER - 1), dt)).toBe(1);
+    expect(showsBadge(HANDOVER + 1, false)).toBe(true);
+    expect(showsBadge(-HANDOVER - 1, true)).toBe(false);
   });
 });
 
