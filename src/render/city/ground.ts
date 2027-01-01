@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Building } from '../../sim/city';
+import { PAVEMENT, STREET, ZEBRA_LENGTH, ZEBRA_START } from '../../sim/streets';
 import { noise } from './style';
 
-const PAVEMENT = 3.5;
 const CORNER_RADIUS = 2;
 const CORNER_SEGMENTS = 4;
 const KERB = 0.2;
@@ -19,9 +19,7 @@ const PAINT = 0xfaf6ea;
 const GUTTER = 0x827f7c;
 const IRON = 0x5d5f66;
 
-/** Distances from the middle of a crossing along a street. */
-const ZEBRA_START = 5.7;
-const ZEBRA_LENGTH = 2.8;
+/** Distance from the middle of a crossing along a street. */
 const STOP_LINE = 9.2;
 const STRIPE = 0.5;
 const DASH = 1.8;
@@ -171,7 +169,7 @@ function streetsBetween(blocks: readonly (readonly [centre: number, size: number
 }
 
 /** Meadow, streets and pavements under a regular grid of buildings. Everything lies flush at y = 0. */
-export function createGround(buildings: readonly Building[], street = 14): THREE.Object3D {
+export function createGround(buildings: readonly Building[], street = STREET): THREE.Object3D {
   const streetsX = streetsBetween(buildings.map(({ x, width }) => [x, width] as const), street);
   const streetsZ = streetsBetween(buildings.map(({ z, depth }) => [z, depth] as const), street);
   const road = street - 2 * PAVEMENT;

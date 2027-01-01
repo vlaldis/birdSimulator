@@ -1,10 +1,10 @@
 import type { Building } from './city';
-import { stepFlight, type BirdState, type PlayerIntent } from './flight';
+import { stepFlight, type BirdIntent, type BirdState } from './flight';
 import { fallDuration, stepFall, stepTakeOff, stepWalk } from './ground';
 
 function stepMode(
   bird: BirdState,
-  intent: PlayerIntent,
+  intent: BirdIntent,
   dt: number,
   buildings: readonly Building[],
 ): BirdState {
@@ -23,7 +23,7 @@ function stepMode(
 /** Advances the bird by one step, whatever it is doing. */
 export function stepBird(
   bird: BirdState,
-  intent: PlayerIntent,
+  intent: BirdIntent,
   dt: number,
   buildings: readonly Building[],
 ): BirdState {

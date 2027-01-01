@@ -4,12 +4,15 @@ import type { LookIntent } from '../sim/look';
 /** The part of a browser `Gamepad` that the game needs. */
 export interface Pad extends Pick<Gamepad, 'connected' | 'axes'> {
   readonly buttons: readonly Pick<GamepadButton, 'pressed'>[];
-  /** Without the standard mapping the order of the axes is unknown. */
+  /** Without the standard mapping the order of the axes and of most buttons is unknown. */
   readonly mapping?: string;
 }
 
 /** The bottom face button, A on most pads. */
 const TAKE_OFF_BUTTON = 0;
+/** The left face button, X on most pads. */
+const DROP_BUTTON = 2;
+const RIGHT_TRIGGER = 7;
 
 /** A resting stick is rarely exactly centred. */
 const DEAD_ZONE = 0.15;
@@ -56,19 +59,38 @@ export function readLookPads(pads: readonly (Pad | null)[], dt: number): LookInt
   return { yaw: right * LOOK_SPEED * dt, pitch: up * LOOK_SPEED * dt, active: right !== 0 || up !== 0 };
 }
 
-const isTakeOffHeld = (pads: readonly (Pad | null)[]) =>
-  pads.some((pad) => pad?.connected && pad.buttons[TAKE_OFF_BUTTON]?.pressed);
+const isHeld = (pads: readonly (Pad | null)[], button: number) =>
+  pads.some((pad) => pad?.connected && pad.buttons[button]?.pressed);
+
+/** On other pads this button may be anything, even something that counts as pressed at rest. */
+const isTriggerHeld = (pads: readonly (Pad | null)[]) =>
+  isHeld(pads.filter((pad) => pad?.mapping === 'standard'), RIGHT_TRIGGER);
+
+/** Turns a held button into one press. Starts released, because a browser reveals a pad by its first press. */
+function createPress(): (held: boolean) => boolean {
+  let wasHeld = false;
+  return (held) => {
+    const pressed = held && !wasHeld;
+    wasHeld = held;
+    return pressed;
+  };
+}
 
 export function createGamepad(target: Window): () => PlayerIntent {
-  // Starts released: a browser reveals a pad only when a button is pressed, and that first press counts.
-  let wasHeld = false;
+  const pressTakeOff = createPress();
+  const pressDrop = createPress();
+  const pullTrigger = createPress();
   return () => {
     // Asked afresh every time: browsers return snapshots, and pads come and go during play.
     const pads = target.navigator.getGamepads();
-    const held = isTakeOffHeld(pads);
-    const takeOff = held && !wasHeld;
-    wasHeld = held;
-    return { ...readPads(pads), takeOff };
+    // Apart from each other, so that each counts while the other is held.
+    const dropPressed = pressDrop(isHeld(pads, DROP_BUTTON));
+    const triggerPulled = pullTrigger(isTriggerHeld(pads));
+    return {
+      ...readPads(pads),
+      takeOff: pressTakeOff(isHeld(pads, TAKE_OFF_BUTTON)),
+      drop: dropPressed || triggerPulled,
+    };
   };
 }
 

@@ -1,25 +1,31 @@
 import type { PlayerIntent } from '../sim/flight';
 
 const TAKE_OFF = 'Space';
+const DROP = 'KeyE';
 
 export function createKeyboard(target: Window): () => PlayerIntent {
   const held = new Set<string>();
-  /** Remembered until the next read, so that a tap between two steps still counts. */
-  let takeOffPressed = false;
+  /** Keys pressed since the last read, so that a tap between two steps still counts. */
+  const pressed = new Set<string>();
   target.addEventListener('keydown', (event) => {
     held.add(event.code);
-    if (event.code === TAKE_OFF && !event.repeat) takeOffPressed = true;
+    if (!event.repeat) pressed.add(event.code);
   });
   target.addEventListener('keyup', (event) => held.delete(event.code));
   target.addEventListener('blur', () => {
     held.clear();
-    takeOffPressed = false;
+    pressed.clear();
   });
 
   const axis = (positive: string, negative: string) => Number(held.has(positive)) - Number(held.has(negative));
   return () => {
-    const takeOff = takeOffPressed;
-    takeOffPressed = false;
-    return { turn: axis('KeyD', 'KeyA'), climb: axis('KeyW', 'KeyS'), takeOff };
+    const intent = {
+      turn: axis('KeyD', 'KeyA'),
+      climb: axis('KeyW', 'KeyS'),
+      takeOff: pressed.has(TAKE_OFF),
+      drop: pressed.has(DROP),
+    };
+    pressed.clear();
+    return intent;
   };
 }

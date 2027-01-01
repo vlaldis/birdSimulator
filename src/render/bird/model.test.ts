@@ -7,7 +7,7 @@ import { NANDAY } from './species';
 
 const LEVEL: BirdMotion = { mode: 'flying', pitch: 0, speed: 14, turnRate: 0, landsIn: 0 };
 
-const boundsOf = (object: THREE.Object3D) => new THREE.Box3().setFromObject(object, true);
+const boundsOf = (object: THREE.Object3D) => new THREE.Box3().setFromPoints(vertices(object));
 
 function meshesOf(object: THREE.Object3D): THREE.Mesh<THREE.BufferGeometry>[] {
   const meshes: THREE.Mesh<THREE.BufferGeometry>[] = [];
@@ -23,7 +23,7 @@ function vertices(object: THREE.Object3D): THREE.Vector3[] {
   return meshesOf(object).flatMap((mesh) => {
     const position = mesh.geometry.getAttribute('position');
     return Array.from({ length: position.count }, (_, i) =>
-      new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld),
+      mesh.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(mesh.matrixWorld),
     );
   });
 }
@@ -121,7 +121,7 @@ describe('createBird', () => {
 
   it('stays cheap to draw', () => {
     const { object } = createBird(NANDAY);
-    expect(meshesOf(object).length).toBeLessThanOrEqual(13);
+    expect(meshesOf(object).length).toBe(1);
     expect(vertices(object).length / 3).toBeLessThan(1500);
   });
 });

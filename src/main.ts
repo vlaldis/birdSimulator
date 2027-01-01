@@ -1,20 +1,25 @@
 import { createPlayerInput } from './input/player-input';
 import type { ChasePose } from './render/chase-camera';
 import { createHint, type Hint } from './render/hint';
-import { createView } from './render/scene';
-import { stepBird } from './sim/bird';
+import { createHud } from './render/hud';
+import { createView, type Picture } from './render/scene';
 import type { Building } from './sim/city';
 import { CITY_DESIGN, SOLIDS } from './sim/city-design';
-import { blendBird, START, type BirdState, type FlightIntent } from './sim/flight';
+import { blendBird, type BirdState, type FlightIntent } from './sim/flight';
+import type { Landing, StreetLife } from './sim/street-life';
+import { createWorld, predictDrop, stepWorld, type World } from './sim/world';
 
 const STEP = 1 / 60;
 const MAX_FRAME = 0.25;
+/** The same people in the same places at every start. */
+const SEED = 1;
 
 declare global {
   interface Window {
     /** Read-only view of the game state for end-to-end tests. */
     birdSimulator: {
       getState: () => BirdState;
+      getStreetLife: () => StreetLife;
       /** Null before the first picture. */
       getCamera: () => { x: number; y: number; z: number } | null;
       buildings: readonly Building[];
@@ -27,15 +32,33 @@ await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)))
 
 const input = createPlayerInput(window, document.body);
 const draw = createView(document.body, CITY_DESIGN, SOLIDS);
-const showHint = createHint(document.body);
+const hintBox = document.createElement('div');
+document.body.append(hintBox);
+const showHint = createHint(hintBox);
+/** Height at the bottom of the window that the hint covers. Its lines wrap in a narrow window. */
+let hintHeight = 0;
+new ResizeObserver(([entry]) => {
+  hintHeight = window.innerHeight - entry!.target.getBoundingClientRect().top;
+}).observe(hintBox.firstElementChild!);
+const showScore = createHud(document.body);
 
 /** Covers the page until the first picture is drawn. */
 let title = document.querySelector('#title');
 
-let previous: BirdState = START;
-let bird: BirdState = START;
-/** Reused every frame: the state between the last two steps, so that motion looks even at any refresh rate. */
-const drawn: BirdState = { ...START };
+const world = createWorld(SEED);
+let previous = world.bird;
+/** Reused every frame: the bird between the last two steps, so that motion looks even at any refresh rate. */
+const drawn: World = { bird: { ...world.bird }, life: world.life };
+const landing: Landing = { x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, seconds: 0, willHit: false };
+const picture: Picture = {
+  bird: drawn.bird,
+  life: drawn.life,
+  landing: null,
+  alpha: 0,
+  frameSeconds: 0,
+  look: { yaw: 0, pitch: 0, active: false },
+  covered: 0,
+};
 let camera: ChasePose | null = null;
 let last = performance.now();
 let pending = 0;
@@ -57,8 +80,9 @@ function updateFlightHint({ turn, climb }: FlightIntent) {
 
 /** On the ground always the way back into the air; nothing while the player has no control. */
 function currentHint(): Hint | null {
-  if (bird.mode === 'walking') return 'ground';
-  return bird.mode === 'flying' && flightHintVisible ? 'flight' : null;
+  const { mode } = world.bird;
+  if (mode === 'walking') return 'ground';
+  return mode === 'flying' && flightHintVisible ? 'flight' : null;
 }
 
 function frame(now: number) {
@@ -67,20 +91,30 @@ function frame(now: number) {
   pending += frameSeconds;
   last = now;
   for (; pending >= STEP; pending -= STEP) {
-    previous = bird;
+    previous = world.bird;
     const intent = input.read(STEP);
-    bird = stepBird(bird, intent, STEP, SOLIDS);
+    stepWorld(world, intent, STEP);
     updateFlightHint(intent);
   }
-  showHint(currentHint());
-  camera = draw(blendBird(previous, bird, pending / STEP, drawn), frameSeconds, input.readLook(frameSeconds));
+  const hint = currentHint();
+  showHint(hint);
+  picture.covered = hint ? hintHeight : 0;
+  showScore(world.life.score);
+  picture.alpha = pending / STEP;
+  blendBird(previous, world.bird, picture.alpha, drawn.bird);
+  // Only in flight, and from the bird as it is drawn, so that the marker moves as evenly as the bird.
+  picture.landing = world.bird.mode === 'flying' && predictDrop(drawn, landing) ? landing : null;
+  picture.frameSeconds = frameSeconds;
+  picture.look = input.readLook(frameSeconds);
+  camera = draw(picture);
   title?.remove();
   title = null;
   requestAnimationFrame(frame);
 }
 
 window.birdSimulator = {
-  getState: () => ({ ...bird }),
+  getState: () => ({ ...world.bird }),
+  getStreetLife: () => structuredClone(world.life),
   getCamera: () => camera && { ...camera.position },
   buildings: SOLIDS,
 };

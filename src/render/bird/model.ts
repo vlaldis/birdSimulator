@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { STAND_HEIGHT } from '../../sim/flight';
 import { addFeather, FacetBuilder, facetHeight, levelRing, sectionRing, type Point, type Section } from './geometry';
 import {
@@ -47,12 +48,13 @@ export function createBird(species: BirdSpecies): BirdModel {
     Object.entries(species.colors).map(([name, hex]) => [name, new THREE.Color(hex)]),
   ) as Palette;
   const { bodyLength, bodyWidth, wingChord, innerWing, legLength } = species.proportions;
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const joint = (parent: THREE.Object3D, geometry: THREE.BufferGeometry, x: number, y: number, z: number) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(x, y, z);
-    parent.add(mesh);
-    return mesh;
+  const parts: Part[] = [];
+  const joint = (parent: THREE.Object3D, geometry: THREE.BufferGeometry, x: number, y: number, z: number, mirrored = false) => {
+    const bone = new THREE.Bone();
+    bone.position.set(x, y, z);
+    parent.add(bone);
+    parts.push({ bone, geometry, mirrored });
+    return bone;
   };
 
   const object = new THREE.Group();
@@ -73,9 +75,9 @@ export function createBird(species: BirdSpecies): BirdModel {
     shoulder.position.set(side * 0.27 * bodyWidth, 0.24 * bodyWidth, -0.16 * bodyLength);
     shoulder.scale.x = side;
     body.add(shoulder);
-    const arm = joint(shoulder, armGeometry, 0, 0, 0);
-    const scapulars = joint(shoulder, shoulderGeometry, 0, 0, 0);
-    const hand = joint(arm, handGeometry, innerWing, 0, -0.16 * wingChord);
+    const arm = joint(shoulder, armGeometry, 0, 0, 0, side < 0);
+    const scapulars = joint(shoulder, shoulderGeometry, 0, 0, 0, side < 0);
+    const hand = joint(arm, handGeometry, innerWing, 0, -0.16 * wingChord, side < 0);
     // Sweep within the wing plane first, then flap.
     arm.rotation.order = 'ZYX';
     hand.rotation.order = 'ZYX';
@@ -92,6 +94,12 @@ export function createBird(species: BirdSpecies): BirdModel {
     hip: new THREE.Vector3(side * 0.31 * bodyWidth, -0.24 * bodyWidth, 0.06 * bodyLength),
     tucked: new THREE.Vector3(side * 0.2 * bodyWidth, -0.27 * bodyWidth, 0.06 * bodyLength + 1.6 * legLength),
   }));
+  const material = createMaterial();
+  const skin = createSkin(parts, material);
+  // Around every pose, so that it needs no new measurement for each of them.
+  skin.boundingSphere = new THREE.Sphere(new THREE.Vector3(), species.length);
+  object.add(skin);
+
   const hip = new THREE.Vector3();
   const reach = new THREE.Vector3();
   const upright = new THREE.Vector3();
@@ -151,7 +159,8 @@ export function createBird(species: BirdSpecies): BirdModel {
   const pose = createPose();
   applyPose(pose);
   // Parts overlap, so their lengths do not add up exactly to the length of the bird.
-  const box = new THREE.Box3().setFromObject(object);
+  object.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(object, true);
   body.scale.setScalar(species.length / (box.max.z - box.min.z));
   applyPose(pose);
 
@@ -192,6 +201,53 @@ export function createBird(species: BirdSpecies): BirdModel {
       applyPose(pose);
     },
   };
+}
+
+/** A rigid part of the bird, which moves with its bone. */
+interface Part {
+  readonly bone: THREE.Bone;
+  readonly geometry: THREE.BufferGeometry;
+  /** The bone turns the part inside out, so its triangles have to run the other way round. */
+  readonly mirrored: boolean;
+}
+
+/** Joins the parts into one mesh, which takes one draw call and another for its shadow. */
+function createSkin(parts: readonly Part[], material: THREE.Material): THREE.SkinnedMesh {
+  const geometry = mergeGeometries(
+    parts.map(({ geometry, mirrored }, index) => {
+      const part = geometry.clone();
+      const { count } = part.getAttribute('position');
+      if (mirrored) part.setIndex(Array.from({ length: count }, (_, i) => i - (i % 3) + 2 - (i % 3)));
+      const bones = new Uint8Array(count * 4);
+      const weights = new Float32Array(count * 4);
+      for (let i = 0; i < count; i++) {
+        bones[i * 4] = index;
+        weights[i * 4] = 1;
+      }
+      part.setAttribute('skinIndex', new THREE.BufferAttribute(bones, 4));
+      part.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
+      return mirrored ? part.toNonIndexed() : part;
+    }),
+  );
+  const skin = new THREE.SkinnedMesh(geometry, material);
+  const bones = parts.map(({ bone }) => bone);
+  // The parts are drawn around their own joints, not in a common rest pose.
+  skin.bind(new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), new THREE.Matrix4());
+  return skin;
+}
+
+function createMaterial(): THREE.MeshLambertMaterial {
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+  // Three.js lights skins as if bones never changed their proportions, but those of a folded wing do.
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <skinnormal_vertex>',
+      `mat3 bone = mat3(bindMatrixInverse) * mat3(boneMatX);
+      objectNormal = mat3(cross(bone[1], bone[2]), cross(bone[2], bone[0]), cross(bone[0], bone[1])) * objectNormal;
+      objectNormal *= sign(determinant(bone));`,
+    );
+  };
+  return material;
 }
 
 function bodyGeometry({ proportions }: BirdSpecies, palette: Palette): THREE.BufferGeometry {

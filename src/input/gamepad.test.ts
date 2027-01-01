@@ -90,7 +90,7 @@ describe('readLookPads', () => {
 });
 
 describe('createGamepad', () => {
-  const RESTING = { ...CENTRED, takeOff: false };
+  const RESTING = { ...CENTRED, takeOff: false, drop: false };
   const released = pad(0, 0);
   const holdingA = pad(0, 0, true, true);
 
@@ -125,6 +125,45 @@ describe('createGamepad', () => {
     readWith(holdingA);
     expect(readWith(null).takeOff).toBe(false);
     expect(readWith(holdingA).takeOff).toBe(true);
+  });
+
+  /** A pad with these buttons held. */
+  const holding = (mapping: string, ...held: number[]): Pad => ({
+    connected: true,
+    axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: held.includes(i) })),
+    mapping,
+  });
+
+  it.each([
+    ['X', 2],
+    ['the right trigger', 7],
+  ])('drops once per press of %s', (_, button) => {
+    const readWith = setUp();
+    const [free, held] = [holding('standard'), holding('standard', button)];
+    const presses = [free, held, held, free, held].map((now) => readWith(now));
+    expect(presses.map(({ drop }) => drop)).toEqual([false, true, false, false, true]);
+    expect(presses.some(({ takeOff }) => takeOff)).toBe(false);
+  });
+
+  it('counts X and the trigger apart, also while the other is held', () => {
+    const readWith = setUp();
+    const held = [[2], [2, 7], [2, 7], [7], [2, 7], []];
+    expect(held.map((buttons) => readWith(holding('standard', ...buttons)).drop)).toEqual([true, true, false, false, true, false]);
+    expect(readWith(holding('standard', 2, 7)).drop).toBe(true);
+  });
+
+  it('takes the trigger only from a pad with the standard mapping', () => {
+    const readWith = setUp();
+    expect(readWith(holding('', 7)).drop).toBe(false);
+    expect(readWith(holding('', 7), holding('standard', 7)).drop).toBe(true);
+    expect(setUp()(holding('', 2)).drop).toBe(true);
+  });
+
+  it('does not drop with A or another button, nor from a disconnected pad', () => {
+    const readWith = setUp();
+    expect(readWith(holding('standard', 0, 1, 3, 4, 5, 6))).toMatchObject({ takeOff: true, drop: false });
+    expect(readWith({ ...holding('standard', 2, 7), connected: false }).drop).toBe(false);
   });
 
   it('ignores A on a disconnected pad and other buttons', () => {

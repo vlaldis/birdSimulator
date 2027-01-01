@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 /** Sunlight, sky and haze of a warm afternoon. */
 export interface Environment {
+  /** The sky and the clouds, for a view that has to do without them. */
+  backdrop: readonly THREE.Object3D[];
   /** Keeps the shadows and the clouds around the bird. */
   update(x: number, z: number, yaw: number): void;
 }
@@ -96,7 +98,8 @@ export function createEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRende
   scene.add(sun, sun.target);
 
   const clouds = createClouds();
-  scene.add(createSky(), clouds);
+  const backdrop = [createSky(), clouds];
+  scene.add(...backdrop);
 
   // The axes of the shadow map. Moving it by whole texels keeps the edges of the shadows still.
   const right = new THREE.Vector3(0, 1, 0).cross(TO_SUN).normalize();
@@ -108,6 +111,7 @@ export function createEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRende
   };
 
   return {
+    backdrop,
     update(x, z, yaw) {
       centre.set(x + Math.sin(yaw) * SHADOW_AHEAD, 0, z - Math.cos(yaw) * SHADOW_AHEAD);
       snap(right);

@@ -1,4 +1,4 @@
-// Draws models or scenes in many shots into one picture: npx electron tools/preview.mjs <bird|city>
+// Draws models or scenes in many shots into one picture: npx electron tools/preview.mjs <bird|city|people>
 // The page tests/preview/<name>.html sets window.preview; the picture lands in test-results/preview/<name>.png.
 import { Buffer } from 'node:buffer';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ const TIME_LIMIT = 60_000;
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 async function preview(name) {
-  if (!/^[a-z-]+$/.test(name ?? '')) throw new Error('Usage: npx electron tools/preview.mjs <bird|city>');
+  if (!/^[a-z-]+$/.test(name ?? '')) throw new Error('Usage: npx electron tools/preview.mjs <bird|city|people>');
   const server = await createServer({ root, configFile: false, logLevel: 'warn', server: { host: 'localhost' } });
   try {
     await server.listen();

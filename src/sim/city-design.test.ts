@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { stepBird } from './bird';
 import { CITY, type Building } from './city';
 import { CITY_DESIGN, designCity, NEIGHBOUR_STYLES, SOLIDS } from './city-design';
-import { BIRD_RADIUS, STAND_HEIGHT, START, type BirdState, type PlayerIntent } from './flight';
+import { BIRD_RADIUS, STAND_HEIGHT, START, type BirdState, type BirdIntent } from './flight';
 
 const EPSILON = 1e-9;
 const units = CITY_DESIGN.flatMap(({ building, roof }) => roof.map((unit) => ({ building, ...unit })));
@@ -97,7 +97,7 @@ describe('SOLIDS', () => {
   });
 
   const STEP = 1 / 60;
-  const NOTHING: PlayerIntent = { turn: 0, climb: 0, takeOff: false };
+  const NOTHING: BirdIntent = { turn: 0, climb: 0, takeOff: false };
   const HEADINGS = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4);
 
   /** Free space between the centre of the bird and the nearest solid; 0 inside. */

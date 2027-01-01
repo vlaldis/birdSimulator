@@ -34,6 +34,7 @@ export function createPlayerInput(target: Window, surface: HTMLElement): PlayerI
       return {
         ...combineIntents(keyboard, gamepad, mouse.read(dt)),
         takeOff: keyboard.takeOff || gamepad.takeOff,
+        drop: keyboard.drop || gamepad.drop,
       };
     },
     readLook(frameSeconds) {

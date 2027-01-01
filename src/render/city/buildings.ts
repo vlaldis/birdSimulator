@@ -37,13 +37,19 @@ import {
 import { addCoping, addPlainRoof, addRoof, addRoofMarks } from './roof';
 import { noise, SHOP_COLORS, SHOPS, styleOf, type BuildingStyle } from './style';
 
+/**
+ * `simple` shows plain buildings at any distance and leaves out the shadow casters. It is for a second picture in the
+ * same frame that reuses the shadows of the first, and has no effect on the next `full` update.
+ */
+export type CityDetail = 'full' | 'simple';
+
 export interface CityBuildings {
   readonly object: THREE.Object3D;
   /**
    * Shows full detail around the camera and simple buildings further away. Foliage dissolves where it would hide the
    * bird from the camera.
    */
-  update(camera: THREE.Vector3, bird?: THREE.Vector3): void;
+  update(camera: THREE.Vector3, bird?: THREE.Vector3, detail?: CityDetail): void;
 }
 
 /** Two blocks and the streets around them. */
@@ -137,7 +143,8 @@ export function createBuildings(designs: readonly BuildingDesign[], nearDistance
 
   const factory = createFactory();
   const object = new THREE.Group();
-  object.add(createShadowCasters(designs));
+  const casters = createShadowCasters(designs);
+  object.add(casters);
   const levels = [...chunks.values()].map((chunk) => {
     const bounds = new THREE.Box3();
     for (const { building, roof } of chunk) {
@@ -150,16 +157,19 @@ export function createBuildings(designs: readonly BuildingDesign[], nearDistance
     const far = factory.createFar(chunk);
     near.object.visible = false;
     object.add(near.object, far.object);
-    return { bounds, near, far };
+    return { bounds, near, far, isNear: false };
   });
 
   return {
     object,
-    update(camera, bird = camera) {
-      factory.birdPosition.copy(bird);
-      for (const { bounds, near, far } of levels) {
-        const reach = nearDistance + (near.object.visible ? HYSTERESIS : 0);
-        near.object.visible = bounds.distanceToPoint(camera) < reach;
+    update(camera, bird = camera, detail = 'full') {
+      const isFull = detail === 'full';
+      casters.visible = isFull;
+      if (isFull) factory.birdPosition.copy(bird);
+      for (const level of levels) {
+        const { bounds, near, far } = level;
+        if (isFull) level.isNear = bounds.distanceToPoint(camera) < nearDistance + (level.isNear ? HYSTERESIS : 0);
+        near.object.visible = isFull && level.isNear;
         far.object.visible = !near.object.visible;
         (near.object.visible ? near : far).update(camera);
       }

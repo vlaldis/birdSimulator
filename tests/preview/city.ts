@@ -1,10 +1,21 @@
 import * as THREE from 'three';
+import { createContactSpot } from '../../src/render/bird/contact-spot';
+import { createLooseFeathers } from '../../src/render/bird/feathers';
+import { createBird } from '../../src/render/bird/model';
+import { NANDAY } from '../../src/render/bird/species';
 import { createBuildings, NEAR_DISTANCE } from '../../src/render/city/buildings';
-import { createEnvironment } from '../../src/render/city/environment';
+import { addSmallShadows, createEnvironment } from '../../src/render/city/environment';
 import { createGround } from '../../src/render/city/ground';
 import { styleOf } from '../../src/render/city/style';
+import { createPeopleView } from '../../src/render/people/people';
+import { createPoopView } from '../../src/render/poop/poop';
+import { createSplatCam } from '../../src/render/poop/splat-cam';
 import { CITY } from '../../src/sim/city';
-import { CITY_DESIGN } from '../../src/sim/city-design';
+import { CITY_DESIGN, SOLIDS } from '../../src/sim/city-design';
+import { START, type BirdState } from '../../src/sim/flight';
+import type { Landing, StreetLife } from '../../src/sim/street-life';
+import { MAX_DROPS, MAX_SPLATS } from '../../src/sim/poop';
+import { createStreetLife } from '../../src/sim/world';
 import type { Preview } from './preview';
 
 type Point = [x: number, y: number, z: number];
@@ -15,13 +26,14 @@ interface Shot {
   target: Point;
   /** Draws every building in the same detail, whatever its distance. */
   detail?: 'near' | 'far';
+  /** Hits the person nearest to the target and opens the splat cam. */
+  hit?: boolean;
 }
 
 const COLUMNS = 2;
 const CELL = { width: 1280, height: 720 };
 const MAX_DRAW_CALLS = 200;
-/** For the city alone: a frame may have 500,000, and birds, people, trees and cars need their share. */
-const MAX_TRIANGLES = 400_000;
+const MAX_TRIANGLES = 500_000;
 
 /** The roof garden nearest to the middle of the city. */
 const garden = CITY_DESIGN.filter((design) => styleOf(design).roof === 'garden').reduce((a, b) =>
@@ -53,6 +65,8 @@ const shots: Shot[] = [
   { label: 'Towards the sun', camera: [-40, 45, -60], target: [0, 85, -33] },
   { label: 'Front door', camera: [5.2, 1.5, 24.5], target: [7, 1.7, 20.5] },
   { label: 'Skimming a terrace', camera: [40, 25, -5], target: [15, 12, -15] },
+  { label: 'People around a crossing', camera: [-2, 5, 14], target: [0, 1, 4] },
+  { label: 'Splat cam open', camera: [0, 20, 60], target: [0, 14, 48], hit: true },
 ];
 
 function drawSheet(): Preview {
@@ -69,6 +83,8 @@ function drawSheet(): Preview {
   const buildings = createBuildings(CITY_DESIGN);
   const detailed = { near: createBuildings(CITY_DESIGN, Infinity), far: createBuildings(CITY_DESIGN, 0) };
   scene.add(createGround(CITY));
+  /** Everything that moves, always with the bird in the picture. */
+  const street = showStreetLife(scene, environment.backdrop);
 
   // The lens of the game camera.
   const camera = new THREE.PerspectiveCamera(65, CELL.width / CELL.height, 0.03, 600);
@@ -88,10 +104,12 @@ function drawSheet(): Preview {
     scene.add(shown.object);
     shown.update(camera.position);
     environment.update(shot.camera[0], shot.camera[2], yaw);
+    street.update(camera);
     renderer.render(scene, camera);
+    const { calls, triangles, line } = measure(shot.label);
+    if (shot.hit) street.hit(shot.target[0], shot.target[2], yaw, renderer, shown);
     scene.remove(shown.object);
 
-    const { calls, triangles, line } = measure(shot.label);
     report.push(line);
     if (!shot.detail && (calls > MAX_DRAW_CALLS || triangles > MAX_TRIANGLES)) problems.push(`Over budget - ${line}`);
 
@@ -104,14 +122,17 @@ function drawSheet(): Preview {
     context.fillText(line, x + 14, y + 31);
   });
 
-  // The most expensive views anywhere in the city, looking slightly down. Only counted, not drawn: thousands of
+  // The most expensive views anywhere in the city, looking slightly down, with the splat cam
+  // open. Only counted, not drawn: thousands of
   // full frames at once are too much for the graphics card.
   const gl = renderer.getContext();
   gl.drawElements = gl.drawArrays = () => {};
   (gl as WebGL2RenderingContext).drawElementsInstanced = () => {};
   scene.add(buildings.object);
+  street.showBird();
   const worst = { calls: { calls: 0, triangles: 0, line: '' }, triangles: { calls: 0, triangles: 0, line: '' } };
   const forward = new THREE.Vector3();
+  let mostInPanel = 0;
   for (let x = -180; x <= 180; x += 30) {
     for (let z = -180; z <= 180; z += 30) {
       for (const height of [2, 20, 45]) {
@@ -124,18 +145,91 @@ function drawSheet(): Preview {
           forward.set(Math.sin(yaw), -0.25, -Math.cos(yaw)).add(camera.position);
           camera.lookAt(forward);
           environment.update(x, z, yaw);
+          street.update(camera);
           renderer.render(scene, camera);
-          const measured = measure(`from (${x}, ${height}, ${z}) at ${turn * 45} degrees`);
+          const main = measure('');
+          street.hit(x, z, yaw, renderer, buildings);
+          const panel = measure('');
+          buildings.update(camera.position);
+          mostInPanel = Math.max(mostInPanel, panel.calls);
+          const calls = main.calls + panel.calls;
+          const triangles = main.triangles + panel.triangles;
+          const line = `from (${x}, ${height}, ${z}) at ${turn * 45} degrees: ${calls} draw calls, ${triangles} triangles`;
+          const measured = { calls, triangles, line: `${line}, of which the splat cam ${panel.calls} and ${panel.triangles}` };
           if (measured.calls > worst.calls.calls) worst.calls = measured;
           if (measured.triangles > worst.triangles.triangles) worst.triangles = measured;
         }
       }
     }
   }
-  report.push(`Most draw calls ${worst.calls.line}`, `Most triangles ${worst.triangles.line}`);
+  report.push(`Most draw calls in the splat cam: ${mostInPanel}`, `Most draw calls ${worst.calls.line}`, `Most triangles ${worst.triangles.line}`);
   if (worst.calls.calls > MAX_DRAW_CALLS) problems.push(`Over budget - ${worst.calls.line}`);
   if (worst.triangles.triangles > MAX_TRIANGLES) problems.push(`Over budget - ${worst.triangles.line}`);
   return { picture: sheet.toDataURL('image/png'), report, problems };
+}
+
+/** As much as can be there at once: people, drops, bursts, splats, the landing ring and the bird. */
+function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[]) {
+  const life: StreetLife = {
+    ...createStreetLife(1),
+    drops: Array.from({ length: MAX_DROPS }, (_, id) => ({ id, x: 1, y: 12 + id, z: 45 + id, vx: 0, vy: -9, vz: -14, fallen: 5 })),
+    // Two are so fresh that they still burst.
+    splats: Array.from({ length: MAX_SPLATS }, (_, i) => ({
+      id: MAX_DROPS + i,
+      x: ((i * 0.618) % 1) * 12 - 6,
+      y: 0,
+      z: 55 - i,
+      nx: 0,
+      ny: 1,
+      nz: 0,
+      age: i < MAX_SPLATS - 2 ? 5 : 0.2,
+    })),
+    nextId: MAX_DROPS + MAX_SPLATS,
+  };
+  const landing: Landing = { x: 1, y: 0, z: 30, nx: 0, ny: 1, nz: 0, seconds: 1, willHit: false };
+  const state: BirdState = { ...START };
+  const people = createPeopleView();
+  const poop = createPoopView();
+  const bird = new THREE.Group();
+  const model = createBird(NANDAY);
+  addSmallShadows(model.object);
+  const loose = createLooseFeathers(NANDAY, SOLIDS).object;
+  bird.add(model.object, loose, createContactSpot(NANDAY, SOLIDS).object);
+  bird.visible = false;
+  scene.add(people.object, poop.object, bird);
+
+  let buildings: ReturnType<typeof createBuildings>;
+  const splatCam = createSplatCam({
+    container: document.body,
+    solids: SOLIDS,
+    hidden: [...backdrop, bird, poop.marker],
+    prepare(camera) {
+      people.update(life.people, camera, 1);
+      buildings.update(camera.position, undefined, 'simple');
+    },
+  });
+  return {
+    /** Only where it is counted, because it would hide the city. */
+    showBird: () => (bird.visible = true),
+    update(camera: THREE.Camera) {
+      model.object.position.copy(camera.position).add(camera.getWorldDirection(new THREE.Vector3()));
+      people.update(life.people, camera, 1);
+      poop.update(life, landing, 0);
+    },
+    hit(x: number, z: number, yaw: number, renderer: THREE.WebGLRenderer, shown: ReturnType<typeof createBuildings>) {
+      buildings = shown;
+      const distance = (person: { x: number; z: number }) => Math.hypot(person.x - x, person.z - z);
+      const victim = life.people.reduce((a, b) => (distance(b) < distance(a) ? b : a));
+      const before = { ...victim };
+      Object.assign(victim, { reaction: 'outraged', reactionAge: 0.3, dirtyFor: 44.7, speed: 0 });
+      life.score.hits++;
+      life.score.lastHitPerson = victim.id;
+      life.score.lastHitAge = 0.3;
+      splatCam.update(life, { ...state, x: victim.x, z: victim.z, yaw }, 1, 0);
+      splatCam.render(renderer, scene);
+      Object.assign(victim, before);
+    },
+  };
 }
 
 window.preview = drawSheet();

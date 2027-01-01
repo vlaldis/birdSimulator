@@ -3,6 +3,7 @@ import type { Building } from '../sim/city';
 import type { BuildingDesign } from '../sim/city-design';
 import type { BirdState } from '../sim/flight';
 import type { LookIntent } from '../sim/look';
+import type { Landing, StreetLife } from '../sim/street-life';
 import { createContactSpot } from './bird/contact-spot';
 import { createLooseFeathers } from './bird/feathers';
 import { createBird } from './bird/model';
@@ -12,16 +13,40 @@ import { createBuildings } from './city/buildings';
 import { addSmallShadows, createEnvironment } from './city/environment';
 import { createGround } from './city/ground';
 import { createLookAround } from './look-around';
+import { createPeopleView } from './people/people';
+import { createAimBadge } from './poop/aim-badge';
+import { createPoopView } from './poop/poop';
+import { createSplatCam } from './poop/splat-cam';
 
 /** More detail than this is hard to see and costs too much on an integrated GPU. */
 const MAX_PIXEL_RATIO = 1.5;
 
-/** The bird in the city. `solids` is everything the camera has to stay out of. Drawing returns the camera's place. */
+/** What one picture shows. */
+export interface Picture {
+  /** Between the last two steps, by `alpha`. */
+  bird: BirdState;
+  /** After the last step. */
+  life: StreetLife;
+  /** Where a drop released now would land; null hides the marker. */
+  landing: Landing | null;
+  /** How far this picture is from the step before the last (0) to the last one (1). */
+  alpha: number;
+  /** Seconds since the last picture. */
+  frameSeconds: number;
+  look: LookIntent;
+  /** Height in CSS pixels at the bottom of the window that the hint covers. */
+  covered: number;
+}
+
+/**
+ * The bird and the people in the city. `solids` is everything the camera has to stay out of. Drawing returns the
+ * camera's place.
+ */
 export function createView(
   container: HTMLElement,
   designs: readonly BuildingDesign[],
   solids: readonly Building[],
-): (state: BirdState, frameSeconds: number, look: LookIntent) => ChasePose {
+): (picture: Picture) => ChasePose {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   container.append(renderer.domElement);
 
@@ -35,7 +60,9 @@ export function createView(
   const feathers = createLooseFeathers(NANDAY, solids);
   feathers.object.receiveShadow = true;
   const spot = createContactSpot(NANDAY, solids);
-  scene.add(bird.object, feathers.object, spot.object);
+  const people = createPeopleView();
+  const poop = createPoopView();
+  scene.add(bird.object, feathers.object, spot.object, people.object, poop.object);
 
   const camera = new THREE.PerspectiveCamera(65, 1, CAMERA_NEAR, 600);
   const resize = () => {
@@ -50,7 +77,24 @@ export function createView(
   const lookAround = createLookAround();
   const follow = createChaseCamera(solids);
 
-  return (state, frameSeconds, look) => {
+  const aimBadge = createAimBadge(container);
+  let shown: Picture;
+  const splatCam = createSplatCam({
+    container,
+    solids,
+    hidden: [...environment.backdrop, bird.object, feathers.object, spot.object, poop.marker],
+    prepare(closeUp) {
+      people.update(shown.life.people, closeUp, shown.alpha);
+      city.update(closeUp.position, undefined, 'simple');
+    },
+  });
+
+  // All at once, which the graphics driver does in parallel; otherwise the first picture waits for one after another.
+  renderer.compile(scene, camera);
+
+  return (picture) => {
+    shown = picture;
+    const { bird: state, life, landing, alpha, frameSeconds, look, covered } = picture;
     bird.object.position.set(state.x, state.y, state.z);
     bird.object.rotation.y = -state.yaw;
     bird.update(state, frameSeconds);
@@ -64,7 +108,13 @@ export function createView(
     city.update(camera.position, bird.object.position);
     // Shadows are needed where the player looks, which is not always ahead of the bird.
     environment.update(state.x, state.z, state.yaw + angles.yaw);
+    people.update(life.people, camera, alpha);
+    poop.update(life, landing, frameSeconds, alpha);
+    camera.updateMatrixWorld();
+    poop.fadeMarker(aimBadge.update(poop.aim, camera, covered, frameSeconds));
     renderer.render(scene, camera);
+    splatCam.update(life, state, alpha, frameSeconds);
+    splatCam.render(renderer, scene);
     return pose;
   };
 }

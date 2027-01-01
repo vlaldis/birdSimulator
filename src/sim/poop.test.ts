@@ -1,0 +1,447 @@
+import { describe, expect, it } from 'vitest';
+import { CITY, type Building } from './city';
+import { STAND_HEIGHT, START, type BirdState } from './flight';
+import { createPeople } from './people';
+import {
+  COOLDOWN,
+  DIRTY_TIME,
+  HIT_RADIUS,
+  MAX_DROPS,
+  MAX_SPLATS,
+  predictLanding,
+  releaseDrop,
+  SPLAT_LIFETIME,
+  stepPoop,
+} from './poop';
+import { nextRandom } from './random';
+import { createScore } from './score';
+import type { Landing, Person, StreetLife } from './street-life';
+import { createWalkGraph } from './streets';
+
+const DT = 1 / 60;
+const [template] = createPeople(createWalkGraph(CITY), 1, { seed: 1 });
+
+/** A person who stands still unless told otherwise. */
+const personAt = (x: number, z: number, more: Partial<Person> = {}): Person => ({
+  ...template!,
+  x,
+  z,
+  yaw: 0,
+  speed: 0,
+  height: 1.8,
+  ...more,
+});
+
+const createLife = (people: Person[] = []): StreetLife => ({
+  random: { seed: 1 },
+  people,
+  drops: [],
+  splats: [],
+  score: createScore(),
+  cooldown: 0,
+  nextId: 0,
+});
+
+const flying = (more: Partial<BirdState> = {}): BirdState => ({ ...START, x: 0, y: 20, z: 0, ...more });
+const standing = (height: number, more: Partial<BirdState> = {}): BirdState =>
+  flying({ mode: 'walking', y: height + STAND_HEIGHT, speed: 0, ...more });
+/** Drops straight down from a height, at the origin. */
+const above = (height: number): BirdState => flying({ y: height, speed: 0, z: -0.1 });
+
+const emptyLanding = (): Landing => ({ x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0, seconds: 0, willHit: false });
+
+function step(life: StreetLife, seconds: number, solids: readonly Building[] = []): void {
+  for (let i = 0; i < Math.round(seconds / DT); i++) stepPoop(life, solids, DT);
+}
+
+/** Drops once and waits for the landing. Returns how long it took. */
+function drop(life: StreetLife, bird: BirdState, solids: readonly Building[] = [], dt = DT): number {
+  life.cooldown = 0;
+  releaseDrop(life, bird, solids);
+  let steps = 0;
+  for (; life.drops.length > 0; steps++) stepPoop(life, solids, dt);
+  return steps * dt;
+}
+
+const house: Building = { x: 0, z: -30, width: 16, depth: 16, height: 10 };
+/** Runs down through the house. */
+const chimney: Building = { x: 2, z: -26, width: 1, depth: 0.7, height: 12 };
+
+describe('releaseDrop', () => {
+  it('starts just behind a flying bird, with its velocity', () => {
+    const life = createLife();
+    releaseDrop(life, flying({ yaw: Math.PI / 2, pitch: -0.5, speed: 20 }), []);
+    const [released] = life.drops;
+    expect(released!.x).toBeCloseTo(-0.1, 9);
+    expect(released!.z).toBeCloseTo(0, 9);
+    expect(released!.vx).toBeCloseTo(20 * Math.cos(0.5), 9);
+    expect(released!.vy).toBeCloseTo(-20 * Math.sin(0.5), 9);
+    expect(released!.vz).toBeCloseTo(0, 9);
+  });
+
+  it('pushes the drop backwards from a walking bird', () => {
+    const life = createLife();
+    releaseDrop(life, standing(0, { speed: 0.4 }), []);
+    expect(life.drops[0]!.vz).toBeCloseTo(0.6, 9);
+    expect(life.drops[0]!.vy).toBe(0);
+  });
+
+  it('waits for the cooldown', () => {
+    const life = createLife();
+    const bird = flying({ y: 150 });
+    releaseDrop(life, bird, []);
+    releaseDrop(life, bird, []);
+    expect(life.drops).toHaveLength(1);
+    step(life, COOLDOWN - 2 * DT);
+    releaseDrop(life, bird, []);
+    expect(life.drops).toHaveLength(1);
+    step(life, 3 * DT);
+    releaseDrop(life, bird, []);
+    expect(life.drops).toHaveLength(2);
+    expect(life.drops[0]!.id).not.toBe(life.drops[1]!.id);
+  });
+
+  it.each(['falling', 'takingOff'] as const)('does nothing while the bird is %s', (mode) => {
+    const life = createLife();
+    releaseDrop(life, flying({ mode }), []);
+    expect(life).toEqual(createLife());
+    const landing = emptyLanding();
+    expect(predictLanding(flying({ mode }), [], [], landing)).toBe(false);
+    expect(landing).toEqual(emptyLanding());
+  });
+
+  it('limits the drops in the air', () => {
+    const life = createLife();
+    for (let i = 0; i < MAX_DROPS + 5; i++) {
+      life.cooldown = 0;
+      releaseDrop(life, flying(), []);
+    }
+    expect(life.drops).toHaveLength(MAX_DROPS);
+  });
+});
+
+describe('landing', () => {
+  it('lands 26 m ahead after 1.8 s when dropped from 20 m at cruise speed', () => {
+    const life = createLife();
+    expect(drop(life, flying())).toBeCloseTo(1.83, 1);
+    expect(life.splats).toHaveLength(1);
+    expect(life.splats[0]).toMatchObject({ y: 0, nx: 0, ny: 1, nz: 0 });
+    expect(life.splats[0]!.z).toBeCloseTo(-25.5, 1);
+  });
+
+  it('leaves a splat on a roof, also from a very fast drop in long steps', () => {
+    for (const dt of [DT, 0.5]) {
+      const life = createLife();
+      drop(life, flying({ x: -3, y: 100, z: -29.9, pitch: -Math.PI / 2, speed: 200 }), [house, chimney], dt);
+      const [splat] = life.splats;
+      expect(splat).toMatchObject({ nx: 0, ny: 1, nz: 0 });
+      expect(splat!.y).toBeCloseTo(10, 6);
+    }
+  });
+
+  it.each([
+    ['south', { x: 0, z: -15, yaw: 0 }, { nz: 1, z: -22 }],
+    ['north', { x: 0, z: -45, yaw: Math.PI }, { nz: -1, z: -38 }],
+    ['west', { x: -15, z: -30, yaw: Math.PI / 2 }, { nx: -1, x: -8 }],
+    ['east', { x: 15, z: -30, yaw: -Math.PI / 2 }, { nx: 1, x: 8 }],
+  ])('faces out of the %s wall', (_, from, expected) => {
+    for (const dt of [DT, 0.5]) {
+      const life = createLife();
+      drop(life, flying({ ...from, y: 8 }), [house], dt);
+      const splat = life.splats[0]!;
+      for (const [key, value] of Object.entries(expected)) expect(splat[key as 'x']).toBeCloseTo(value, 6);
+      expect(Math.hypot(splat.nx, splat.ny, splat.nz)).toBeCloseTo(1, 9);
+      expect(splat.y).toBeGreaterThan(0);
+      expect(splat.y).toBeLessThan(8);
+    }
+  });
+
+  it('hits a chimney above the roof and its top', () => {
+    const wall = createLife();
+    drop(wall, flying({ x: 2, y: 11.5, z: -24 }), [house, chimney]);
+    expect(wall.splats[0]).toMatchObject({ nx: 0, ny: 0, nz: 1 });
+    expect(wall.splats[0]!.z).toBeCloseTo(-25.65, 6);
+    const top = createLife();
+    drop(top, flying({ x: 2, y: 15, z: -26.1, speed: 0 }), [house, chimney]);
+    expect(top.splats[0]!.y).toBeCloseTo(12, 6);
+  });
+
+  it('never takes a roof for a wall, whatever the height it starts from', () => {
+    for (let i = 0; i < 300; i++) {
+      const life = createLife();
+      drop(life, flying({ y: 10 + (i * i * DT * DT) / 2 + i * 0.01, z: -28, speed: 1 }), [house]);
+      expect(life.splats[0]!.ny).toBe(1);
+    }
+  });
+
+  it('reaches the middle of the pavement from a bird with its tail over the edge of a 20 m roof', () => {
+    const tower = { x: 0, z: 0, width: 16, depth: 16, height: 20 };
+    const life = createLife();
+    drop(life, standing(20, { z: 7.95 }), [tower]);
+    expect(life.splats[0]!.y).toBe(0);
+    expect(life.splats[0]!.z).toBeGreaterThan(8 + 1.5);
+    expect(life.splats[0]!.z).toBeLessThan(8 + 2);
+    // Further in, it stays on the roof.
+    drop(life, standing(20, { z: 7 }), [tower]);
+    expect(life.splats[1]!.y).toBeCloseTo(20, 9);
+  });
+
+  it('removes old splats, by age and by number', () => {
+    const life = createLife();
+    drop(life, above(5));
+    step(life, SPLAT_LIFETIME - 1);
+    expect(life.splats).toHaveLength(1);
+    step(life, 1.1);
+    expect(life.splats).toHaveLength(0);
+    for (let i = 0; i < MAX_SPLATS + 3; i++) drop(life, above(1), [], 0.5);
+    expect(life.splats).toHaveLength(MAX_SPLATS);
+    const ids = life.splats.map(({ id }) => id);
+    expect(ids).toEqual([...ids].sort((a, b) => a - b));
+    expect(ids.at(-1)).toBe(life.nextId - 1);
+  });
+});
+
+describe('hitting people', () => {
+  it('makes the person outraged and dirty, counts them and leaves no splat on the street', () => {
+    const life = createLife([personAt(5, 5), personAt(0, 0, { id: 7 })]);
+    drop(life, above(10));
+    expect(life.people[1]).toMatchObject({ reaction: 'outraged', reactionAge: 0, dirtyFor: DIRTY_TIME });
+    expect(life.people[0]).toEqual(personAt(5, 5));
+    expect(life.score).toMatchObject({ hits: 1, streak: 1, lastHitPerson: 7, lastHitAge: 0 });
+    expect(life.splats).toHaveLength(0);
+    step(life, 1);
+    expect(life.score.lastHitAge).toBeCloseTo(1, 6);
+  });
+
+  it.each([
+    [HIT_RADIUS - 0.01, 1],
+    [HIT_RADIUS + 0.01, 0],
+  ])('from a drop %f m beside them: %i', (x, hits) => {
+    const life = createLife();
+    releaseDrop(life, above(10), []);
+    // Too late for the aim assist.
+    life.people.push(personAt(x, 0));
+    step(life, 2);
+    expect(life.score.hits).toBe(hits);
+    expect(life.splats).toHaveLength(1 - hits);
+  });
+
+  it('works in very long steps and at great speed', () => {
+    const life = createLife([personAt(0, -20)]);
+    drop(life, flying({ y: 21, z: 0.9, pitch: -Math.PI / 4, speed: 300 }), [], 0.5);
+    expect(life.score.hits).toBe(1);
+  });
+
+  it('needs a fall of 1 m', () => {
+    // The last chance is at the feet.
+    const low = createLife([personAt(0, 0)]);
+    drop(low, above(0.99));
+    expect(low.score.hits).toBe(0);
+    expect(low.splats).toHaveLength(1);
+    const high = createLife([personAt(0, 0)]);
+    drop(high, above(1.01));
+    expect(high.score.hits).toBe(1);
+  });
+
+  it('hits only one person, the first in the way', () => {
+    const life = createLife([personAt(0, -25.4, { id: 1 }), personAt(0, -24.9, { id: 2 })]);
+    drop(life, flying());
+    expect(life.score).toMatchObject({ hits: 1, lastHitPerson: 2 });
+    expect(life.people[0]!.reaction).toBe('none');
+  });
+
+  it('does not reach a person behind a wall', () => {
+    const life = createLife([personAt(0, -22.7)]);
+    drop(life, flying({ y: 3, z: -15 }), [{ ...house, z: -29.9 }]);
+    expect(life.score.hits).toBe(0);
+    expect(life.splats[0]!.nz).toBe(1);
+  });
+
+  it('neither counts a dirty person nor ends the streak, and counts them again once clean', () => {
+    const person = personAt(0, 0);
+    const life = createLife([person]);
+    drop(life, above(10));
+    person.reaction = 'none';
+    person.dirtyFor = 10;
+    drop(life, above(10));
+    expect(life.score).toMatchObject({ hits: 1, streak: 1 });
+    expect(person).toMatchObject({ reaction: 'outraged', dirtyFor: DIRTY_TIME });
+    person.dirtyFor = 0;
+    drop(life, above(10));
+    expect(life.score).toMatchObject({ hits: 2, streak: 2 });
+  });
+
+  it('ends the streak with a miss', () => {
+    const life = createLife([personAt(0, 0)]);
+    drop(life, above(10));
+    drop(life, flying({ x: 50 }));
+    expect(life.score).toMatchObject({ hits: 1, streak: 0, bestStreak: 1 });
+  });
+
+  it.each([
+    ['the roof under a walking bird', standing(10, { z: -30 }), 1],
+    ['a roof just below a flying bird', flying({ y: 10.9, z: -28, speed: 10 }), 1],
+    ['a roof far below', flying({ y: 11.1, z: -28, speed: 10 }), 0],
+    ['the street, from the edge of the roof', standing(10, { z: -22.05 }), 0],
+  ])('ends the streak only after a fall that could have hit somebody: %s', (_, bird, streak) => {
+    const life = createLife([personAt(0, 0)]);
+    drop(life, above(10));
+    drop(life, bird, [house]);
+    expect(life.splats).toHaveLength(1);
+    expect(life.score.streak).toBe(streak);
+  });
+});
+
+describe('aim assist', () => {
+  /** Where an unassisted drop from 20 m comes down, about half a metre above the street. */
+  const z = -25.2;
+  const release = (people: Person[], solids: readonly Building[] = [], bird = flying()) => {
+    const life = createLife(people);
+    releaseDrop(life, bird, solids);
+    return life.drops[0]!;
+  };
+  const unbent = release([]);
+
+  it.each([
+    ['beside', 2.2, 0],
+    ['beyond', 0, -2.2],
+    ['before', 0, 2.2],
+  ])('hits a person who stands 2.2 m %s the landing', (_, dx, dz) => {
+    const life = createLife([personAt(dx, z + dz)]);
+    drop(life, flying());
+    expect(life.score.hits).toBe(1);
+  });
+
+  it('leaves the drop alone when nobody clean is close', () => {
+    expect(release([personAt(3.5, z), personAt(0, z - 3.5)])).toEqual(unbent);
+    expect(release([personAt(1, z, { dirtyFor: 1 })])).toEqual(unbent);
+  });
+
+  it('bends only a little, and less in a short fall', () => {
+    for (const y of [3, 5, 10, 20, 60]) {
+      const bird = flying({ y });
+      const straight = release([], [], bird);
+      let bend = 0;
+      for (let x = 0; x < 4; x += 0.1) {
+        const person = personAt(x, straight.z + straight.vz * Math.sqrt((2 * (y - 0.5)) / 12));
+        const bent = release([person], [], bird);
+        bend = Math.max(bend, Math.hypot(bent.vx - straight.vx, bent.vz - straight.vz));
+      }
+      expect(bend).toBeGreaterThan(0.5);
+      expect(bend).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('prefers the person nearest to the landing, in any order', () => {
+    const near = personAt(-1, z, { id: 1 });
+    const far = personAt(1.5, z, { id: 2 });
+    for (const people of [[near, far], [far, near]]) expect(release(people).vx).toBeLessThan(0);
+  });
+
+  it('never pulls a drop through a wall, but takes the next person who is free', () => {
+    const wall: Building = { x: 1, z, width: 0.2, depth: 30, height: 15 };
+    const behind = personAt(1.6, z, { id: 1 });
+    expect(release([behind], [wall])).toEqual(unbent);
+    const free = personAt(-1.9, z, { id: 2 });
+    for (const people of [[behind, free], [free, behind]]) expect(release(people, [wall]).vx).toBeLessThan(0);
+  });
+
+  it('does not help a bird that is too low to hit anybody', () => {
+    const bird = flying({ y: 1.4 });
+    expect(release([personAt(0.3, -5)], [], bird)).toEqual(release([], [], bird));
+  });
+});
+
+describe('predictLanding', () => {
+  const solids = [
+    ...CITY,
+    ...CITY.filter((_, i) => i % 3 === 0).map(({ x, z, height }) => ({ x: x + 3, z: z - 4, width: 1, depth: 0.7, height: height + 2 })),
+  ];
+
+  it('matches the real drop anywhere in the city', () => {
+    const random = { seed: 3 };
+    const between = (min: number, max: number) => min + (max - min) * nextRandom(random);
+    const landing = emptyLanding();
+    const surfaces = new Set<string>();
+    for (let i = 0; i < 300; i++) {
+      const onStreet = Math.round(between(-6, 6)) * 30;
+      const bird = flying({
+        x: onStreet + between(-5, 5),
+        y: between(1, 60),
+        z: between(-200, 200),
+        yaw: between(-4, 4),
+        pitch: between(-0.75, 0.75),
+        speed: between(10, 22),
+      });
+      expect(predictLanding(bird, [], solids, landing)).toBe(true);
+      const life = createLife();
+      const seconds = drop(life, bird, solids);
+      const splat = life.splats[0]!;
+      for (const key of ['x', 'y', 'z', 'nx', 'ny', 'nz'] as const) expect(splat[key]).toBeCloseTo(landing[key], 6);
+      expect(Math.abs(seconds - landing.seconds)).toBeLessThanOrEqual(DT + 1e-9);
+      surfaces.add(splat.ny === 0 ? 'wall' : splat.y > 0 ? 'roof' : 'street');
+    }
+    expect(surfaces.size).toBe(3);
+  });
+
+  it('agrees with the real drop also when it is bent to somebody among the houses', () => {
+    const random = { seed: 5 };
+    const people = createPeople(createWalkGraph(CITY), 1200, random).map((person) => ({ ...person, speed: 0 }));
+    const landing = emptyLanding();
+    let hits = 0;
+    for (let i = 0; i < 300; i++) {
+      const bird = flying({
+        x: Math.round(nextRandom(random) * 10 - 5) * 30 + nextRandom(random) * 12 - 6,
+        y: 5 + 30 * nextRandom(random),
+        z: nextRandom(random) * 300 - 150,
+        yaw: nextRandom(random) < 0.5 ? 0 : Math.PI,
+      });
+      predictLanding(bird, people, solids, landing);
+      const life = createLife(people.map((person) => ({ ...person })));
+      drop(life, bird, solids);
+      expect(life.score.hits).toBe(landing.willHit ? 1 : 0);
+      hits += life.score.hits;
+      const [splat] = life.splats;
+      if (splat) for (const key of ['x', 'y', 'z'] as const) expect(splat[key]).toBeCloseTo(landing[key], 6);
+    }
+    expect(hits).toBeGreaterThan(30);
+  });
+
+  it('tells whether a person who walks straight on will be hit, and agrees with the real drop', () => {
+    const random = { seed: 4 };
+    const landing = emptyLanding();
+    let hits = 0;
+    for (let i = 0; i < 400; i++) {
+      const bird = flying({ y: 3 + 37 * nextRandom(random), pitch: nextRandom(random) - 0.5 });
+      predictLanding(bird, [], [], landing);
+      const yaw = nextRandom(random) * 6;
+      const speed = 1 + nextRandom(random);
+      const person = personAt(0, 0, { yaw, speed });
+      // So that they arrive near the landing at the same time.
+      person.x = landing.x - Math.sin(yaw) * speed * landing.seconds + 3 * (nextRandom(random) - 0.5);
+      person.z = landing.z + Math.cos(yaw) * speed * landing.seconds + 3 * (nextRandom(random) - 0.5);
+      predictLanding(bird, [personAt(99, 99), person], [], landing);
+
+      const life = createLife([person]);
+      releaseDrop(life, bird, []);
+      // In fine steps, because within one step people stand still.
+      while (life.drops.length > 0) {
+        person.x += (Math.sin(yaw) * speed) / 1000;
+        person.z -= (Math.cos(yaw) * speed) / 1000;
+        stepPoop(life, [], 1 / 1000);
+      }
+      // A very close call may go either way.
+      if ((life.score.hits === 1) !== landing.willHit) hits -= 100;
+      else hits += life.score.hits;
+    }
+    expect(hits).toBeGreaterThan(100);
+  });
+
+  it('expects no hit on someone under a roof edge or next to a walking bird', () => {
+    const landing = emptyLanding();
+    predictLanding(flying({ y: 12, z: -20 }), [personAt(0, -31)], [house], landing);
+    expect(landing).toMatchObject({ willHit: false, ny: 1 });
+    predictLanding(standing(0), [personAt(0, 0.2)], [], landing);
+    expect(landing.willHit).toBe(false);
+  });
+});
