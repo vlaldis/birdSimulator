@@ -17,8 +17,8 @@ function meshesOf(object: THREE.Object3D): THREE.Mesh<THREE.BufferGeometry>[] {
   return meshes;
 }
 
-/** World positions of all vertices in the current pose. */
-function vertices(object: THREE.Object3D): THREE.Vector3[] {
+/** World positions of all vertices in the current pose, as Three.js computes them. Slow. */
+function allVertices(object: THREE.Object3D): THREE.Vector3[] {
   object.updateMatrixWorld(true);
   return meshesOf(object).flatMap((mesh) => {
     const position = mesh.geometry.getAttribute('position');
@@ -28,7 +28,54 @@ function vertices(object: THREE.Object3D): THREE.Vector3[] {
   });
 }
 
+/** The different points of a mesh, each with the one bone that moves it. Neighbouring facets repeat their corners. */
+const distinctPoints = new WeakMap<THREE.BufferGeometry, { point: THREE.Vector3; bone: number }[]>();
+
+function pointsOf(geometry: THREE.BufferGeometry) {
+  let points = distinctPoints.get(geometry);
+  if (points) return points;
+  const position = geometry.getAttribute('position');
+  const bones = geometry.getAttribute('skinIndex');
+  const weights = geometry.getAttribute('skinWeight');
+  const found = new Map<string, { point: THREE.Vector3; bone: number }>();
+  for (let i = 0; i < position.count; i++) {
+    if (weights.getX(i) !== 1) throw new Error('More than one bone moves a vertex');
+    const point = new THREE.Vector3().fromBufferAttribute(position, i);
+    const bone = bones.getX(i);
+    found.set(`${bone} ${point.toArray()}`, { point, bone });
+  }
+  points = [...found.values()];
+  distinctPoints.set(geometry, points);
+  return points;
+}
+
+/** World positions of all different vertices in the current pose, always in the same order. */
+function vertices(object: THREE.Object3D): THREE.Vector3[] {
+  object.updateMatrixWorld(true);
+  return meshesOf(object).flatMap((mesh) => {
+    const { skeleton, bindMatrix, bindMatrixInverse, matrixWorld } = mesh as unknown as THREE.SkinnedMesh;
+    const matrices = skeleton.bones.map((bone, i) =>
+      matrixWorld.clone().multiply(bindMatrixInverse).multiply(bone.matrixWorld).multiply(skeleton.boneInverses[i]!).multiply(bindMatrix),
+    );
+    return pointsOf(mesh.geometry).map(({ point, bone }) => point.clone().applyMatrix4(matrices[bone]!));
+  });
+}
+
 describe('createBird', () => {
+  it('is measured at the points that Three.js draws', () => {
+    const bird = createBird(NANDAY);
+    for (const mode of ['flying', 'walking', 'takingOff'] as const) {
+      for (let i = 0; i < 20; i++) bird.update({ ...LEVEL, mode, turnRate: 1 }, 1 / 60);
+      const text = (points: THREE.Vector3[]) => new Set(points.map((point) => point.toArray().map((value) => value.toFixed(5)).join()));
+      const drawn = text(allVertices(bird.object));
+      const measured = text(vertices(bird.object));
+      // Rounding can tell two equal points apart, so compare with a little tolerance.
+      const missing = (a: Set<string>, b: Set<string>) => [...a].filter((point) => !b.has(point)).length / a.size;
+      expect(missing(drawn, measured)).toBeLessThan(0.01);
+      expect(missing(measured, drawn)).toBeLessThan(0.01);
+    }
+  });
+
   // A new bird has its wings spread flat.
   const box = boundsOf(createBird(NANDAY).object);
 
@@ -171,6 +218,6 @@ describe('createBird', () => {
   it('stays cheap to draw', () => {
     const { object } = createBird(NANDAY);
     expect(meshesOf(object).length).toBe(1);
-    expect(vertices(object).length / 3).toBeLessThan(1500);
+    expect(allVertices(object).length / 3).toBeLessThan(1500);
   });
 });

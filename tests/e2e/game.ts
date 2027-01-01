@@ -1,4 +1,5 @@
 import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test';
+import type { BirdMode, BirdState } from '../../src/sim/flight';
 
 /**
  * Size of the window during tests. Software rendering needs about 0.5 s for a full-size picture of the city, and the
@@ -10,13 +11,124 @@ export const FULL_WINDOW = [1280, 720] as const;
 
 /** Resizes the window and waits until the game draws in the new size. */
 export async function resizeWindow(app: ElectronApplication, page: Page, size: readonly [number, number]): Promise<void> {
-  await app.evaluate(({ BrowserWindow }, [width, height]) => {
-    BrowserWindow.getAllWindows()[0]!.setContentSize(width, height);
-  }, size);
-  await page.waitForFunction(([width]) => {
-    const canvas = document.querySelector('canvas');
-    return window.innerWidth === width && canvas?.width === width;
-  }, size);
+  const drawn = async () => {
+    // A minimised or maximised window ignores a new size, and whoever uses the computer can do that at any moment.
+    await app.evaluate(({ BrowserWindow }, [width, height]) => {
+      const window = BrowserWindow.getAllWindows()[0]!;
+      if (window.isMinimized()) window.restore();
+      if (window.isMaximized()) window.unmaximize();
+      const [nowWidth, nowHeight] = window.getContentSize();
+      if (nowWidth !== width || nowHeight !== height) window.setContentSize(width, height);
+    }, size);
+    return page.evaluate(() => ({ window: window.innerWidth, canvas: document.querySelector('canvas')?.width }));
+  };
+  await expect.poll(drawn, { timeout: 30_000 }).toEqual({ window: size[0], canvas: size[0] });
+}
+
+/** Chromium lets only the focused window capture the mouse, and other programs may have taken the focus meanwhile. */
+export async function focusWindow(app: ElectronApplication): Promise<void> {
+  const isFocused = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows()[0]!;
+      if (!window.isFocused()) window.focus();
+      return window.isFocused();
+    });
+  await expect.poll(isFocused, 'the test window gets the focus').toBe(true);
+}
+
+/** A moment of the game, described by the bird. Everything that is given has to be true at the same time. */
+export interface Moment {
+  mode?: BirdMode;
+  value?: 'y' | 'yaw' | 'pitch' | 'turnRate' | 'landsIn';
+  atLeast?: number;
+  atMost?: number;
+  /** Seconds of game time since the game went on. */
+  after?: number;
+}
+
+interface GameClock {
+  /** Lets the game go on and stops it again in the first picture of this moment. */
+  playUntil(moment: Moment): Promise<void>;
+  /** Lets the game go on without stopping it. */
+  play(): void;
+}
+
+/**
+ * Lets a test stop the game at a moment, for example to take a picture of a fall. A busy computer needs longer for the
+ * picture than the fall takes. Time stands still for the game while it is stopped. Do not call `page.waitForFunction`
+ * meanwhile, because it waits for the next frame of the page.
+ */
+export async function controlTime(page: Page) {
+  const clock = await page.evaluateHandle((): GameClock => {
+    // The game itself never lets more time than this pass in a picture, in seconds.
+    const MAX_FRAME = 0.25;
+    const STEP = 1 / 60;
+    const nextFrame = window.requestAnimationFrame.bind(window);
+    let stopped = false;
+    let waiting: FrameRequestCallback[] = [];
+    let wanted: { moment: Moment; reached: () => void } | null = null;
+    /** Real time of the last picture, and how much of the real time the game has missed, in milliseconds. */
+    let last: number | null = null;
+    let missed = 0;
+    let resuming = false;
+    let played = 0;
+
+    const isNow = ({ mode, value, atLeast = -Infinity, atMost = Infinity, after = 0 }: Moment) => {
+      const bird: BirdState = window.birdSimulator.getState();
+      const number = value ? bird[value] : 0;
+      return (!mode || bird.mode === mode) && number >= atLeast && number <= atMost && played >= after;
+    };
+    const draw = (callback: FrameRequestCallback) => (now: number) => {
+      if (stopped) {
+        waiting.push(callback);
+        return;
+      }
+      // The pause counts as a single step of the game.
+      if (resuming && last !== null) missed += now - last - STEP * 1000;
+      const passed = last === null ? 0 : resuming ? STEP : (now - last) / 1000;
+      resuming = false;
+      played += Math.min(passed, MAX_FRAME);
+      last = now;
+      callback(now - missed);
+      if (!wanted || !isNow(wanted.moment)) return;
+      stopped = true;
+      wanted.reached();
+      wanted = null;
+    };
+    window.requestAnimationFrame = (callback) => nextFrame(draw(callback));
+
+    const play = () => {
+      played = 0;
+      if (!stopped) return;
+      stopped = false;
+      resuming = true;
+      const callbacks = waiting;
+      waiting = [];
+      for (const callback of callbacks) window.requestAnimationFrame(callback);
+    };
+    return {
+      play,
+      playUntil: (moment) =>
+        new Promise((reached) => {
+          wanted = { moment, reached };
+          play();
+        }),
+    };
+  });
+  return {
+    async playUntil(moment: Moment): Promise<void> {
+      let timer: NodeJS.Timeout | undefined;
+      const tooLong = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`The game did not get to ${JSON.stringify(moment)} in 30 s`)), 30_000);
+      });
+      try {
+        await Promise.race([clock.evaluate((clock, moment) => clock.playUntil(moment), moment), tooLong]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    play: () => clock.evaluate((clock) => clock.play()),
+  };
 }
 
 /** Starts the desktop game, runs the test in its window and fails on any error in the page. */

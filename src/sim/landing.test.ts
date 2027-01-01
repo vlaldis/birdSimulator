@@ -37,10 +37,14 @@ function landingTime(states: readonly BirdState[], surface = 0): number {
   return (states.findIndex(({ mode }) => mode === 'walking') - close) * STEP;
 }
 
+/** Between two neighbours in the list. */
+const largestChange = (values: readonly number[]) =>
+  values.slice(1).reduce((most, value, i) => Math.max(most, Math.abs(value - values[i]!)), 0);
+
 /** Neither the height nor the speed up or down changes with a jerk. */
 function expectSmooth(states: readonly BirdState[], most = 2.5) {
   const climbs = states.slice(1).map(({ y }, i) => (y - states[i]!.y) / STEP);
-  climbs.slice(1).forEach((climb, i) => expect(Math.abs(climb - climbs[i]!), `step ${i}`).toBeLessThan(most));
+  expect(largestChange(climbs)).toBeLessThan(most);
 }
 
 describe('landing', () => {
@@ -103,8 +107,7 @@ describe('landing', () => {
       }
       expect(states.at(-1)!.mode).toBe('flying');
       expectSmooth(states);
-      const speeds = states.map(({ speed }) => speed);
-      speeds.slice(1).forEach((speed, i) => expect(Math.abs(speed - speeds[i]!)).toBeLessThan(0.8));
+      expect(largestChange(states.map(({ speed }) => speed))).toBeLessThan(0.8);
       expect(states.at(-1)!.y).toBeGreaterThan(0.9);
     }
   });
@@ -140,11 +143,8 @@ describe('landing', () => {
     for (let z = -1; z > -4; z -= 0.02) {
       const states = play(flying(12, { z, pitch: -0.5, speed: 20 }), 4, DOWN, [roof]);
       expect(modes(states), `from ${z}`).not.toContain('falling');
-      states.slice(1).forEach((bird, i) => {
-        const before = states[i]!;
-        if (before.mode !== 'walking') return;
-        expect(before.speed - bird.speed, `from ${z}, step ${i}`).toBeLessThan(1.5);
-      });
+      const lost = states.slice(1).map((bird, i) => (states[i]!.mode === 'walking' ? states[i]!.speed - bird.speed : 0));
+      expect(Math.max(...lost), `from ${z}`).toBeLessThan(1.5);
       if (states.at(-1)!.y > 10 && states.at(-1)!.z < -7.7) stops++;
     }
     expect(stops).toBeGreaterThan(3);
@@ -245,9 +245,10 @@ function gapAround({ x, y, z }: BirdState): number {
   for (const { x: atX, z: atZ, width, depth, height } of SOLIDS) {
     const sideX = Math.max(Math.abs(x - atX) - width / 2, 0);
     const sideZ = Math.max(Math.abs(z - atZ) - depth / 2, 0);
-    least = Math.min(least, Math.hypot(sideX, Math.max(y - height, 0), sideZ));
+    const above = Math.max(y - height, 0);
+    least = Math.min(least, sideX * sideX + above * above + sideZ * sideZ);
   }
-  return least;
+  return Math.sqrt(least);
 }
 
 describe('random landings in the city', () => {

@@ -57,16 +57,18 @@ describe('flapping', () => {
   });
 
   it('fades into the glide without jumps', () => {
+    const jumps: string[] = [];
     for (let bounces = 0; bounces < 3; bounces += 0.13) {
       const at = (pitch: number) => poseBird({ ...createClock(), bounces }, { ...LEVEL, pitch }, createPose());
       for (let pitch = 0.8; pitch > -0.8; pitch -= 0.01) {
         const a = at(pitch);
         const b = at(pitch - 0.01);
         for (const key of Object.keys(a) as (keyof BirdPose)[]) {
-          expect(Math.abs(a[key] - b[key]), `${key} at ${bounces}, ${pitch}`).toBeLessThan(0.05);
+          if (!(Math.abs(a[key] - b[key]) < 0.05)) jumps.push(`${key} at ${bounces}, ${pitch}: from ${a[key]} to ${b[key]}`);
         }
       }
     }
+    expect(jumps).toEqual([]);
   });
 });
 
