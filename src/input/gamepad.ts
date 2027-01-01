@@ -9,9 +9,9 @@ export interface Pad extends Pick<Gamepad, 'connected' | 'axes'> {
 }
 
 /** The bottom face button, A on most pads. */
-const TAKE_OFF_BUTTON = 0;
+export const TAKE_OFF_BUTTON = 0;
 /** The right face button, B on most pads. */
-const ATTACK_BUTTON = 1;
+export const ATTACK_BUTTON = 1;
 /** The left face button, X on most pads. */
 const DROP_BUTTON = 2;
 const RIGHT_BUMPER = 5;
@@ -23,7 +23,7 @@ const DEAD_ZONE = 0.15;
 const LOOK_SPEED = 2.5;
 
 /** Index of the horizontal axis; the vertical one follows it. */
-const LEFT_STICK = 0;
+export const LEFT_STICK = 0;
 const RIGHT_STICK = 2;
 
 /** Browsers may offer gamepads only on pages loaded over HTTPS or from this computer. */
@@ -65,11 +65,11 @@ export function readLookPads(pads: readonly (Pad | null)[], dt: number): LookInt
   return { yaw: right * LOOK_SPEED * dt, pitch: up * LOOK_SPEED * dt, active: right !== 0 || up !== 0 };
 }
 
-const isHeld = (pads: readonly (Pad | null)[], button: number) =>
+export const isHeld = (pads: readonly (Pad | null)[], button: number) =>
   pads.some((pad) => pad?.connected && pad.buttons[button]?.pressed);
 
-/** On other pads a shoulder button may be anything, even something that counts as pressed at rest. */
-const isShoulderHeld = (pads: readonly (Pad | null)[], button: number) =>
+/** On other pads any button but the face buttons may be anything, even something that counts as pressed at rest. */
+export const isStandardHeld = (pads: readonly (Pad | null)[], button: number) =>
   isHeld(pads.filter((pad) => pad?.mapping === 'standard'), button);
 
 /** Turns a held button into one press. Starts released, because a browser reveals a pad by its first press. */
@@ -93,9 +93,9 @@ export function createGamepad(target: Window): () => PlayerIntent {
     const pads = listPads(target);
     // Apart from each other, so that each counts while the other is held.
     const dropPressed = pressDrop(isHeld(pads, DROP_BUTTON));
-    const triggerPulled = pullTrigger(isShoulderHeld(pads, RIGHT_TRIGGER));
+    const triggerPulled = pullTrigger(isStandardHeld(pads, RIGHT_TRIGGER));
     const attackPressed = pressAttack(isHeld(pads, ATTACK_BUTTON));
-    const bumperPressed = pressBumper(isShoulderHeld(pads, RIGHT_BUMPER));
+    const bumperPressed = pressBumper(isStandardHeld(pads, RIGHT_BUMPER));
     return {
       ...readPads(pads),
       takeOff: pressTakeOff(isHeld(pads, TAKE_OFF_BUTTON)),
