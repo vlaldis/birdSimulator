@@ -19,15 +19,25 @@ function flapAfter(motion: BirdMotion, dt: number, steps = 1): number {
   return clock.flap;
 }
 
-function strokeDepth(motion: BirdMotion): number {
-  const angles = Array.from({ length: 32 }, (_, i) => pose((i / 32) * Math.PI * 2, motion).innerWing);
-  return Math.max(...angles) - Math.min(...angles);
+/** How often the wings swing down through the middle in ten seconds. */
+function strokes(motion: BirdMotion): number {
+  const clock = createClock();
+  const now = createPose();
+  let count = 0;
+  for (let i = 0; i < 2400; i++) {
+    const before = poseBird(clock, motion, now).innerWing;
+    advanceClock(clock, motion, 1 / 240);
+    if (before > 0.1 && poseBird(clock, motion, now).innerWing <= 0.1) count++;
+  }
+  return count;
 }
 
 describe('flapping', () => {
-  it('is faster and deeper in a climb than in level flight', () => {
+  it('is frantic in a climb, comes in bursts in level flight and stops in a dive', () => {
     expect(flapAfter(CLIMB, 0.01)).toBeGreaterThan(flapAfter(LEVEL, 0.01) * 1.3);
-    expect(strokeDepth(CLIMB)).toBeGreaterThan(strokeDepth(LEVEL) * 1.2);
+    expect(strokes(CLIMB)).toBeGreaterThan(strokes(LEVEL) * 1.5);
+    expect(strokes(LEVEL)).toBeGreaterThan(30);
+    expect(strokes(DIVE)).toBe(0);
   });
 
   it('does not depend on the frame rate', () => {
@@ -35,8 +45,8 @@ describe('flapping', () => {
   });
 
   it('folds the hand on the upstroke and extends it on the downstroke', () => {
-    const down = pose(Math.PI / 2, LEVEL);
-    const up = pose((Math.PI * 3) / 2, LEVEL);
+    const down = pose(Math.PI / 2, CLIMB);
+    const up = pose((Math.PI * 3) / 2, CLIMB);
     expect(down.outerWing).toBeGreaterThan(up.outerWing + 0.4);
     expect(up.wingSweep).toBeGreaterThan(down.wingSweep + 0.2);
   });
@@ -47,13 +57,47 @@ describe('flapping', () => {
   });
 
   it('fades into the glide without jumps', () => {
-    for (let pitch = 0.8; pitch > -0.8; pitch -= 0.01) {
-      const a = pose(0, { ...LEVEL, pitch });
-      const b = pose(0, { ...LEVEL, pitch: pitch - 0.01 });
-      for (const key of Object.keys(a) as (keyof BirdPose)[]) {
-        expect(Math.abs(a[key] - b[key])).toBeLessThan(0.05);
+    for (let bounces = 0; bounces < 3; bounces += 0.13) {
+      const at = (pitch: number) => poseBird({ ...createClock(), bounces }, { ...LEVEL, pitch }, createPose());
+      for (let pitch = 0.8; pitch > -0.8; pitch -= 0.01) {
+        const a = at(pitch);
+        const b = at(pitch - 0.01);
+        for (const key of Object.keys(a) as (keyof BirdPose)[]) {
+          expect(Math.abs(a[key] - b[key]), `${key} at ${bounces}, ${pitch}`).toBeLessThan(0.05);
+        }
       }
     }
+  });
+});
+
+describe('bouncing', () => {
+  const at = (bounces: number, motion: BirdMotion, bounciness?: number) => poseBird({ ...createClock(), bounces }, motion, createPose(), bounciness);
+  const moments = Array.from({ length: 2000 }, (_, i) => i / 100);
+  const lifts = (motion: BirdMotion, bounciness?: number) => moments.map((bounces) => at(bounces, motion, bounciness).bodyLift);
+
+  it('throws the bird up in level flight and hardly lets it dip', () => {
+    expect(Math.max(...lifts(LEVEL))).toBeGreaterThan(0.12);
+    expect(Math.max(...lifts(LEVEL))).toBeLessThan(0.17);
+    expect(Math.min(...lifts(LEVEL))).toBeGreaterThan(-0.05);
+  });
+
+  it('is smaller in a climb, without tucked wings, and absent in a dive', () => {
+    expect(Math.max(...lifts(CLIMB))).toBeLessThan(Math.max(...lifts(LEVEL)) * 0.6);
+    expect(Math.max(...moments.map((bounces) => at(bounces, LEVEL).wingFold))).toBeGreaterThan(0.8);
+    expect(Math.max(...moments.map((bounces) => at(bounces, CLIMB).wingFold))).toBeLessThan(0.1);
+    for (const bounces of moments) {
+      expect(at(bounces, DIVE).bodyLift).toBeCloseTo(0, 9);
+      expect(at(bounces, DIVE).legExtend).toBeCloseTo(0, 9);
+    }
+  });
+
+  it('keeps leaning into a turn', () => {
+    for (const bounces of moments) expect(at(bounces, { ...LEVEL, turnRate: 1.2 }).bank).toBeGreaterThan(0.15);
+  });
+
+  it('follows the bounciness of the species', () => {
+    for (const lift of lifts(LEVEL, 0)) expect(lift).toBeCloseTo(0, 9);
+    expect(Math.max(...lifts(LEVEL, 0.5))).toBeCloseTo(Math.max(...lifts(LEVEL)) / 2, 9);
   });
 });
 

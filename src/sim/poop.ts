@@ -8,7 +8,7 @@ const GRAVITY = 12;
 /** Least time between two drops. */
 export const COOLDOWN = 0.4;
 /** Where a drop leaves the bird, behind the middle of its body. */
-const TAIL = 0.1;
+export const TAIL = 0.1;
 /** Extra speed backwards of a drop from a walking bird, so that it can hit the pavement from the edge of a roof. */
 const WALKING_PUSH = 1;
 /** More than can be in the air at the same time in normal play. */

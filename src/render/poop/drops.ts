@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { DIRTY_TIME, MAX_DROPS } from '../../sim/poop';
-import type { StreetLife } from '../../sim/street-life';
+import type { Drop, StreetLife } from '../../sim/street-life';
 
 export interface Drops {
   readonly object: THREE.Object3D;
-  /** `pending` is the time in seconds from the drawn moment to the state. */
-  update(life: StreetLife, pending: number): void;
+  /**
+   * `pending` is the time in seconds from the drawn moment to the state. `tailHeight` is how far the drawn tail is above
+   * the place where a drop leaves the bird, in metres.
+   */
+  update(life: StreetLife, pending: number, tailHeight?: number): void;
 }
 
 const WHITE = 0xfffbee;
@@ -16,6 +19,8 @@ const DROP_RADIUS = 0.1;
 /** A drop leaves the bird small and reaches its full size after this fall, in metres. */
 const GROWING_FALL = 3;
 const SMALLEST = 0.25;
+/** A drop starts at the drawn tail and is on its real path after this fall, in metres. */
+const JOINING_FALL = 1;
 
 /** Blobs that fly apart where a drop lands. */
 const BLOBS = 11;
@@ -76,6 +81,8 @@ export function createDrops(): Drops {
   const across = new THREE.Vector3();
   const turn = new THREE.Quaternion();
   const scale = new THREE.Vector3();
+  /** How far above its real path each drop was first drawn. */
+  const offsets = new WeakMap<Drop, number>();
 
   const add = (radius: number, stretch: number) => {
     if (object.count >= object.instanceMatrix.count) return;
@@ -104,12 +111,14 @@ export function createDrops(): Drops {
 
   return {
     object,
-    update({ drops, splats, people }, pending) {
+    update({ drops, splats, people }, pending, tailHeight = 0) {
       object.count = 0;
       for (let i = 0; i < drops.length; i++) {
         const drop = drops[i]!;
         velocity.set(drop.vx, drop.vy, drop.vz);
         position.set(drop.x, drop.y, drop.z).addScaledVector(velocity, -pending);
+        if (!offsets.has(drop)) offsets.set(drop, tailHeight);
+        position.y += offsets.get(drop)! * (1 - THREE.MathUtils.smoothstep(drop.fallen, 0, JOINING_FALL));
         const grown = THREE.MathUtils.clamp(drop.fallen / GROWING_FALL, SMALLEST, 1);
         add(DROP_RADIUS * grown, 1);
       }

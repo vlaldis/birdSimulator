@@ -4,6 +4,8 @@ export interface BirdSpecies {
   name: string;
   /** Bill to tail tip in game metres; everything below is a fraction of it. */
   length: number;
+  /** How much it bounces in flight, 1 = like the nanday. */
+  bounciness: number;
   proportions: {
     bodyLength: number;
     bodyWidth: number;
@@ -41,6 +43,7 @@ export const NANDAY: BirdSpecies = {
   id: 'nanday',
   name: 'Nanday conure',
   length: 0.3,
+  bounciness: 1,
   proportions: {
     bodyLength: 0.34,
     bodyWidth: 0.19,

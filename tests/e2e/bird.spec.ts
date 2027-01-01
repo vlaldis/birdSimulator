@@ -35,6 +35,18 @@ const release = (page: Page, code: string) =>
 const waitForMode = (page: Page, mode: BirdMode) =>
   page.waitForFunction((mode) => window.birdSimulator.getState().mode === mode, mode);
 
+/** In flight the bird tucks its wings for a moment in every bounce and hides the navy, so one of a few pictures has to do. */
+async function photographFlight(page: Page, name: string) {
+  for (let tries = 4; tries > 0; tries--) {
+    try {
+      return await photographBird(page, name);
+    } catch (error) {
+      if (tries === 1) throw error;
+      await page.waitForTimeout(170);
+    }
+  }
+}
+
 /** Holds a key until the bird flies as expected, then takes a picture. */
 async function fly(page: Page, name: string, code: string, value: 'y' | 'pitch' | 'turnRate', atLeast: number) {
   await press(page, code);
@@ -44,6 +56,7 @@ async function fly(page: Page, name: string, code: string, value: 'y' | 'pitch' 
   );
   // A dive shows the dark underside instead of these colours.
   if (name === 'dive') await page.screenshot({ path: test.info().outputPath('dive.png') });
+  else if (await page.evaluate(() => window.birdSimulator.getState().mode === 'flying')) await photographFlight(page, name);
   else await photographBird(page, name);
   await release(page, code);
 }
@@ -51,7 +64,7 @@ async function fly(page: Page, name: string, code: string, value: 'y' | 'pitch' 
 test('the bird can be seen climbing, turning both ways and diving', () =>
   playGame(async (page) => {
     await ignoreRealInput(page);
-    await photographBird(page, 'level');
+    await photographFlight(page, 'level');
     // Above the roofs first, so that no building interrupts the turns.
     await fly(page, 'climb', 'KeyW', 'y', 40);
     await fly(page, 'right-turn', 'KeyD', 'turnRate', 1.8);
@@ -90,5 +103,5 @@ test('the bird can be seen falling, standing, walking and taking off', () =>
     await page.waitForTimeout(300);
     await photographBird(page, 'take-off');
     await waitForMode(page, 'flying');
-    await photographBird(page, 'flying-again');
+    await photographFlight(page, 'flying-again');
   }));

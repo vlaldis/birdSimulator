@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { STAND_HEIGHT, type BirdMode } from '../../sim/flight';
+import { BIRD_RADIUS, MAX_TURN_RATE, STAND_HEIGHT, type BirdMode } from '../../sim/flight';
 import { createBird } from './model';
 import { createClock, createPose, poseBird, type BirdMotion } from './pose';
 import { NANDAY } from './species';
@@ -55,10 +55,12 @@ describe('createBird', () => {
 
   it('flaps as time passes', () => {
     const bird = createBird(NANDAY);
-    bird.update(LEVEL, 0);
-    const up = boundsOf(bird.object).max.y;
-    bird.update(LEVEL, 0.1);
-    expect(boundsOf(bird.object).max.y).toBeLessThan(up - 0.03);
+    const climb = { ...LEVEL, pitch: 0.75 };
+    const wingTip = () => vertices(bird.object).reduce((a, b) => (b.x > a.x ? b : a)).y;
+    bird.update(climb, 0);
+    const up = wingTip();
+    bird.update(climb, 0.05);
+    expect(wingTip()).toBeLessThan(up - 0.1);
   });
 
   it('stands and walks with its feet on the ground and everything else above it', () => {
@@ -77,19 +79,66 @@ describe('createBird', () => {
     }
   });
 
+  it('stays inside its collision sphere below, so that the bounce does not dip into a roof', () => {
+    for (const pitch of [-0.2, -0.1, 0, 0.15, 0.3, 0.75]) {
+      for (const turnRate of [0, MAX_TURN_RATE / 2, MAX_TURN_RATE, -MAX_TURN_RATE]) {
+        const bird = createBird(NANDAY);
+        let lowest = Infinity;
+        for (let i = 0; i < 300; i++) {
+          bird.update({ ...LEVEL, pitch, turnRate }, 1 / 60);
+          lowest = Math.min(lowest, boundsOf(bird.object).min.y);
+        }
+        expect(lowest, `pitch ${pitch}, turn rate ${turnRate}`).toBeGreaterThan(-BIRD_RADIUS);
+      }
+    }
+  }, 20_000);
+
+  it('stays inside the sphere that decides whether it is drawn, also when a species bounces more', () => {
+    for (const bounciness of [0, 1, 1.5]) {
+      const bird = createBird({ ...NANDAY, bounciness });
+      const sphere = (meshesOf(bird.object)[0] as THREE.SkinnedMesh).boundingSphere!;
+      for (const [pitch, turnRate] of [[0, 0], [0.75, 0], [-0.7, 0], [0, MAX_TURN_RATE]] as const) {
+        for (let i = 0; i < 150; i++) {
+          bird.update({ ...LEVEL, pitch, turnRate }, 1 / 60);
+          const furthest = vertices(bird.object).reduce((most, point) => Math.max(most, point.length()), 0);
+          expect(furthest).toBeLessThan(sphere.radius);
+        }
+      }
+    }
+  }, 20_000);
+
+  it('leaves flight without a jump at any moment of a bounce', () => {
+    for (const mode of ['falling', 'walking', 'takingOff'] as const) {
+      for (let frames = 120; frames < 180; frames += 4) {
+        const bird = createBird(NANDAY);
+        for (let i = 0; i < frames; i++) bird.update(LEVEL, 1 / 60);
+        let before = vertices(bird.object);
+        // A roof is touched about a tenth of a second before the landing.
+        for (let i = 0; i < 2; i++) {
+          bird.update({ ...LEVEL, mode, speed: 0, landsIn: mode === 'falling' ? 0.1 - i / 240 : 0 }, 1 / 240);
+          const now = vertices(bird.object);
+          const furthest = now.reduce((most, point, k) => Math.max(most, point.distanceTo(before[k]!)), 0);
+          expect(furthest, `${mode} after ${frames}`).toBeLessThan(mode === 'walking' ? 0.06 : 0.02);
+          before = now;
+        }
+      }
+    }
+  });
+
   it('changes its pose without a jump when the mode changes', () => {
     const modes: BirdMode[] = ['flying', 'falling', 'walking', 'takingOff', 'flying', 'falling'];
     const bird = createBird(NANDAY);
     let before: THREE.Vector3[] | undefined;
     for (const mode of modes) {
       let furthest = 0;
+      const changed = before !== undefined;
       for (let i = 0; i < 100; i++) {
         // Short enough for a stumble; a somersault starts at full speed.
         const landsIn = mode === 'falling' ? Math.max(0, 72 - i) / 240 : 0;
         bird.update({ mode, pitch: 0, speed: mode === 'flying' ? 14 : 0, turnRate: 0, landsIn }, 1 / 240);
         const now = vertices(bird.object);
-        // Only around the change; the flapping itself moves the wing tips quickly.
-        if (before && i < 2) now.forEach((point, k) => (furthest = Math.max(furthest, point.distanceTo(before![k]!))));
+        // Only around a change; the flapping itself moves the wing tips quickly.
+        if (before && i < 2 && changed) now.forEach((point, k) => (furthest = Math.max(furthest, point.distanceTo(before![k]!))));
         before = now;
       }
       // At the landing the feet come down at once.
