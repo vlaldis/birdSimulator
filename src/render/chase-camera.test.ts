@@ -209,7 +209,7 @@ describe('createChaseCamera', () => {
 
         lowest = Math.min(lowest, position.y);
         for (const building of SOLIDS) {
-          if (Math.hypot(building.x - drawn.x, building.z - drawn.z) > 14) continue;
+          if (Math.abs(building.x - drawn.x) > 14 || Math.abs(building.z - drawn.z) > 14) continue;
           closest = Math.min(closest, gapTo(building, position));
           if (blocked(pose, drawn, building)) expect.fail(`seed ${seed}, step ${step}: the view is blocked`);
         }

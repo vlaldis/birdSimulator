@@ -101,21 +101,23 @@ describe('SOLIDS', () => {
   const HEADINGS = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4);
 
   /** Free space between the centre of the bird and the nearest solid; 0 inside. */
-  const clearance = (bird: BirdState, solids: readonly Building[]) =>
-    Math.min(
-      ...solids.map(({ x, z, width, depth, height }) =>
-        Math.hypot(
-          Math.max(Math.abs(bird.x - x) - width / 2, 0),
-          Math.max(bird.y - height, 0),
-          Math.max(Math.abs(bird.z - z) - depth / 2, 0),
-        ),
-      ),
-    );
+  const clearance = (bird: BirdState, solids: readonly Building[]) => {
+    let least = Infinity;
+    for (const { x, z, width, depth, height } of solids) {
+      const besideX = Math.max(Math.abs(bird.x - x) - width / 2, 0);
+      const above = Math.max(bird.y - height, 0);
+      const besideZ = Math.max(Math.abs(bird.z - z) - depth / 2, 0);
+      least = Math.min(least, besideX * besideX + above * above + besideZ * besideZ);
+    }
+    return Math.sqrt(least);
+  };
+
+  /** The rest of the city is out of reach. */
+  const solidsAround = (x: number, z: number) => SOLIDS.filter((solid) => Math.hypot(solid.x - x, solid.z - z) < 45);
 
   /** Every state until the bird stands, or for the given time. Fails if the bird ever gets into a solid. */
   function play(from: BirdState, seconds: number, intent = NOTHING, untilStanding = true): BirdState[] {
-    // The rest of the city is out of reach.
-    const solids = SOLIDS.filter(({ x, z }) => Math.hypot(x - from.x, z - from.z) < 45);
+    const solids = solidsAround(from.x, from.z);
     const states: BirdState[] = [];
     let bird = from;
     for (let i = 0; i < seconds / STEP; i++) {
@@ -175,10 +177,11 @@ describe('SOLIDS', () => {
 
   it('lets the bird take off beside every unit without a crash', () => {
     for (const { building, box } of units) {
+      const solids = solidsAround(box.x, box.z);
       for (const yaw of HEADINGS) {
         // Touching the front of the unit and facing each way.
         const beside = { x: box.x, y: building.height + STAND_HEIGHT, z: box.z + box.depth / 2 + BIRD_RADIUS };
-        const hop = stepBird({ ...START, mode: 'walking', speed: 0, ...beside, yaw }, { ...NOTHING, takeOff: true }, STEP, SOLIDS);
+        const hop = stepBird({ ...START, mode: 'walking', speed: 0, ...beside, yaw }, { ...NOTHING, takeOff: true }, STEP, solids);
         expect(play(hop, 1.2, NOTHING, false).at(-1)!.mode).toBe('flying');
       }
     }
