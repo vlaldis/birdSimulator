@@ -69,9 +69,14 @@ test('the bird can be seen falling, standing, walking and taking off', () =>
     await page.waitForFunction(() => window.birdSimulator.getState().yaw > 0.4);
     await release(page, 'KeyD');
     await waitForMode(page, 'falling');
-    await page.waitForTimeout(500);
+    await picture('hit');
+    await page.waitForFunction(() => {
+      const { mode, landsIn } = window.birdSimulator.getState();
+      return mode === 'falling' && landsIn < 0.9;
+    });
     await picture('fall');
     await waitForMode(page, 'walking');
+    await picture('landing');
     // Until the bird has come to its senses.
     await page.waitForTimeout(2200);
     await photographBird(page, 'standing');

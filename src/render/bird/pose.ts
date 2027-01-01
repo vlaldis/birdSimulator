@@ -9,6 +9,8 @@ export interface BirdMotion {
   speed: number;
   /** Radians per second, positive right. */
   turnRate: number;
+  /** Seconds until a falling bird lands, otherwise 0. */
+  landsIn: number;
 }
 
 /** What the motion alone does not tell: how far the repeating movements have got. */
@@ -19,16 +21,24 @@ export interface BirdClock {
   stride: number;
   /** Seconds since the mode changed. */
   time: number;
+  /** Seconds that the current or the last fall takes in all. */
+  fall: number;
+  /** Somersaults in that fall. */
+  turns: number;
 }
 
 /** Radians, unless stated otherwise. Wing angles: positive raises the tip; mirrored for the left wing. */
 export interface BirdPose {
   pitch: number;
+  /** Turns the body in the same way as the pitch, but over several full turns. */
+  spin: number;
   /** Positive = right wing down. */
   bank: number;
   /** Metres that the body is raised above its usual place. The feet stay where they are. */
   bodyLift: number;
   innerWing: number;
+  /** Raises the right wing and lowers the left one. */
+  wingSkew: number;
   /** Relative to the inner wing. */
   outerWing: number;
   /** Positive moves the wing back. */
@@ -51,6 +61,8 @@ export interface BirdPose {
   headForward: number;
   /** 0 = tucked under the tail, 1 = feet at standing height. */
   legExtend: number;
+  /** 0 = extended feet turn with the body, 1 = they stand on the ground. */
+  planted: number;
   /** Metres from the place where the foot stands: forward and up. */
   rightFootForward: number;
   rightFootUp: number;
@@ -73,6 +85,14 @@ const GLIDE_FULL = -0.35;
 const CRUISE_SPEED = 14;
 const TOP_SPEED = 22;
 
+/** Shortest falls with a somersault, in seconds: about 1.5 m after a hit, and 3 m after a step off an edge. */
+const HIT_FALL = 0.33;
+const STEP_FALL = 0.5;
+/** Seconds for each somersault. */
+const TURN_TIME = 0.6;
+/** 1 = turns evenly; more = starts faster and slows down towards the landing. */
+const SPIN_SLOWING = 1.5;
+
 /** How far a standing bird holds its chest up. */
 const STAND_PITCH = 0.38;
 /** Walking cycles per second at a crawl, and how many more at 1 m/s. */
@@ -83,6 +103,8 @@ const STANCE = 0.5;
 const STEP_HEIGHT = 0.013;
 /** How far the body rolls from side to side while walking. */
 const WADDLE = 0.24;
+/** Of the bounce after a hard landing, in metres. */
+const BOUNCE_HEIGHT = 0.07;
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
@@ -92,14 +114,16 @@ function ease(value: number, from: number, to: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export const createClock = (): BirdClock => ({ flap: 0, stride: 0, time: 0 });
+export const createClock = (): BirdClock => ({ flap: 0, stride: 0, time: 0, fall: 0, turns: 0 });
 
 export function createPose(): BirdPose {
   return {
     pitch: 0,
+    spin: 0,
     bank: 0,
     bodyLift: 0,
     innerWing: 0,
+    wingSkew: 0,
     outerWing: 0,
     wingSweep: 0,
     wingFold: 0,
@@ -111,6 +135,7 @@ export function createPose(): BirdPose {
     headYaw: 0,
     headForward: 0,
     legExtend: 0,
+    planted: 0,
     rightFootForward: 0,
     rightFootUp: 0,
     leftFootForward: 0,
@@ -128,6 +153,17 @@ export function blendPose(from: BirdPose, to: BirdPose, amount: number, out: Bir
 
 const stepsPerSecond = (speed: number) => SLOW_STEPS + MORE_STEPS * Math.min(Math.abs(speed), 1);
 
+/** Call when the mode has changed; `from` is the previous one. */
+export function restartClock(clock: BirdClock, motion: BirdMotion, from: BirdMode | undefined): void {
+  clock.time = 0;
+  if (motion.mode === 'falling') {
+    clock.fall = motion.landsIn;
+    clock.turns = somersaults(clock.fall, from);
+  }
+  // A take-off begins with a full downstroke.
+  if (motion.mode === 'takingOff') clock.flap = 0;
+}
+
 export function advanceClock(clock: BirdClock, motion: BirdMotion, dt: number): void {
   clock.time += dt;
   if (motion.mode === 'walking') clock.stride += stepsPerSecond(motion.speed) * dt;
@@ -144,7 +180,7 @@ export function poseBird(clock: BirdClock, motion: BirdMotion, out: BirdPose): B
     case 'flying':
       return poseFlight(clock.flap, motion, out);
     case 'falling':
-      return poseFall(clock.time, motion, out);
+      return poseFall(clock, motion, out);
     case 'walking':
       return poseWalk(clock, motion, out);
     case 'takingOff':
@@ -159,10 +195,13 @@ function poseWings(phase: number, strength: number, out: BirdPose): void {
   out.innerWing = 0.1 + strength * (0.05 + 0.6 * Math.cos(phase));
   out.outerWing = -0.05 + strength * (0.38 * push - 0.17);
   out.wingSweep = 0.06 + strength * 0.42 * recovery;
+  out.wingSkew = 0;
   out.wingFold = 0;
 }
 
 function resetGround(out: BirdPose): void {
+  out.spin = 0;
+  out.planted = 1;
   out.bodyLift = 0;
   out.headPitch = 0;
   out.headForward = 0;
@@ -193,32 +232,53 @@ function poseFlight(phase: number, motion: BirdMotion, out: BirdPose): BirdPose 
   return out;
 }
 
-/** A dazed, harmless tumble: rocking from side to side with loose wings and paddling feet. */
-function poseFall(time: number, motion: BirdMotion, out: BirdPose): BirdPose {
-  const loose = ease(time, 0, 0.35);
-  const rock = Math.sin(time * 8.5);
-  const flutter = Math.sin(time * 19);
-  out.pitch = motion.pitch - 0.45 * loose + 0.15 * Math.sin(time * 6);
-  out.bank = 0.6 * loose * rock;
+/** Full turns in a fall of this length after this mode. A short one is only a stumble, such as a step off a chimney. */
+export function somersaults(fall: number, from: BirdMode | undefined): number {
+  const shortest = from === 'flying' ? HIT_FALL : STEP_FALL;
+  return fall < shortest ? 0 : Math.max(1, Math.round(fall / TURN_TIME));
+}
+
+/**
+ * A harmless tumble: backward somersaults with flailing wings and kicking feet. The turning follows the time that is
+ * left, so the bird is upright again exactly when it lands. A short fall is only a stumble.
+ */
+function poseFall({ time, fall, turns }: BirdClock, motion: BirdMotion, out: BirdPose): BirdPose {
+  const left = fall > 0 ? clamp(motion.landsIn / fall, 0, 1) : 0;
+  const loose = ease(time, 0, 0.2);
+  // Just above the ground the bird notices it: wings up, feet out.
+  const brace = 1 - ease(motion.landsIn, 0.03, turns > 0 ? Math.min(0.22, 0.35 * fall) : 0.22);
+  const wild = loose * (1 - brace);
+  out.spin = TAU * turns * (1 - left ** SPIN_SLOWING);
+  out.planted = 0;
+  out.pitch = motion.pitch - (turns > 0 ? 0 : 0.35 * wild) + 0.25 * brace;
+  out.bank = 0.45 * wild * Math.sin(time * 8.5);
   out.bodyLift = 0;
-  out.innerWing = 0.75 + 0.14 * flutter;
-  out.outerWing = 0.25 - 0.22 * Math.cos(time * 19);
-  out.wingSweep = 0.35;
+  out.innerWing = 0.45 + 0.5 * wild * Math.sin(time * 31) + 0.45 * brace;
+  out.wingSkew = 0.45 * wild * Math.sin(time * 23);
+  out.outerWing = 0.1 - 0.4 * wild * Math.cos(time * 31);
+  out.wingSweep = 0.2;
   out.wingFold = 0;
-  out.tailYaw = 0.35 * loose * Math.sin(time * 8.5 - 1);
+  out.tailYaw = 0.35 * wild * Math.sin(time * 8.5 - 1);
   out.tailPitch = 0.25;
   out.tailSpread = 1.7;
-  out.headPitch = 0.3 * loose;
+  out.headPitch = 0.3 * wild - 0.25 * brace;
   // The head lags behind the body, as if it did not know what happened.
-  out.headRoll = -0.6 * loose * Math.sin(time * 8.5 - 0.9);
-  out.headYaw = 0.45 * loose * Math.sin(time * 5.3);
+  out.headRoll = -0.6 * wild * Math.sin(time * 8.5 - 0.9);
+  out.headYaw = 0.45 * wild * Math.sin(time * 11);
   out.headForward = 0;
   out.legExtend = 1;
-  out.rightFootForward = 0.02 * Math.sin(time * 15);
-  out.leftFootForward = -out.rightFootForward;
-  out.rightFootUp = 0.012 + 0.008 * Math.cos(time * 15);
-  out.leftFootUp = 0.012 - 0.008 * Math.cos(time * 15);
+  const kick = Math.sin(time * 27);
+  out.rightFootForward = 0.03 * wild * kick + 0.015 * brace;
+  out.leftFootForward = -0.03 * wild * kick + 0.015 * brace;
+  out.rightFootUp = wild * (0.012 + 0.01 * Math.cos(time * 27));
+  out.leftFootUp = wild * (0.012 - 0.01 * Math.cos(time * 27));
   return out;
+}
+
+/** Height of a hop between two moments as a share of its top. */
+function hop(time: number, from: number, to: number): number {
+  const part = clamp((time - from) / (to - from), 0, 1);
+  return 4 * part * (1 - part);
 }
 
 /** Forward position of a foot in units of half its step: slides back evenly on the ground, then swings forward. */
@@ -232,7 +292,7 @@ function footUp(cycle: number): number {
   return part < STANCE ? 0 : Math.sin((Math.PI * (part - STANCE)) / (1 - STANCE));
 }
 
-function poseWalk({ stride, time }: BirdClock, motion: BirdMotion, out: BirdPose): BirdPose {
+function poseWalk({ stride, time, fall, turns }: BirdClock, motion: BirdMotion, out: BirdPose): BirdPose {
   const { speed, turnRate } = motion;
   // Turning on the spot also moves the feet, in opposite directions.
   const turning = turnRate * FOOT_SPREAD;
@@ -241,6 +301,8 @@ function poseWalk({ stride, time }: BirdClock, motion: BirdMotion, out: BirdPose
   const halfStep = STANCE / (2 * stepsPerSecond(speed));
   const right = stride;
   const left = stride + 0.5;
+  out.spin = 0;
+  out.planted = 1;
   out.legExtend = 1;
   out.rightFootForward = (speed - turning) * halfStep * footForward(right);
   out.leftFootForward = (speed + turning) * halfStep * footForward(left);
@@ -249,22 +311,30 @@ function poseWalk({ stride, time }: BirdClock, motion: BirdMotion, out: BirdPose
 
   // Just after a fall: a squashed landing, a swaying head and an indignant shake of the feathers.
   const squash = Math.exp(-time * 9) * Math.cos(time * 16);
-  const dazed = (1 - ease(time, 0.5, 1.5)) * (1 - 0.6 * moving);
+  const impact = fall > 0 ? (turns > 0 ? 0.5 : 0.25) + 0.5 * ease(fall, 0.3, 0.8) : 0;
+  const dazed = (0.5 + 0.5 * impact) * (1 - ease(time, 0.5, 1.5)) * (1 - 0.6 * moving);
   const shake = ease(time, 1.4, 1.55) * (1 - ease(time, 1.75, 2)) * Math.sin(time * 62);
   const resting = (1 - moving) * ease(time, 2, 2.6);
+
+  // The landing throws the bird up again, head over, and then once more a little. After a short fall it only trips.
+  const thrown = impact * hop(time, 0.07, 0.36);
+  const bounceUp = BOUNCE_HEIGHT * (thrown + 0.25 * impact * hop(time, 0.36, 0.52));
+  out.rightFootUp += bounceUp;
+  out.leftFootUp += bounceUp;
 
   // The weight rests on the standing foot.
   const sway = Math.sin(stride * TAU);
   const bounce = Math.cos(stride * 2 * TAU);
   const breath = Math.sin(time * 2.6);
   const hurry = clamp(speed, 0, 1);
-  out.pitch = motion.pitch + STAND_PITCH - 0.12 * hurry + 0.02 * resting * breath;
-  out.bank = WADDLE * moving * sway + 0.1 * shake;
-  out.bodyLift = -0.016 * squash - 0.0025 * moving * bounce + 0.0008 * resting * breath;
-  out.innerWing = -0.95 + 0.22 * Math.abs(shake) + 0.25 * squash;
+  out.pitch = motion.pitch + STAND_PITCH - 0.12 * hurry + 0.02 * resting * breath - 0.55 * thrown;
+  out.bank = WADDLE * moving * sway + 0.1 * shake + 0.35 * thrown;
+  out.bodyLift = bounceUp - 0.016 * squash - 0.0025 * moving * bounce + 0.0008 * resting * breath;
+  out.innerWing = -0.95 + 0.22 * Math.abs(shake) + 0.25 * squash + 1.3 * thrown;
+  out.wingSkew = 0;
   out.outerWing = 0;
   out.wingSweep = 0;
-  out.wingFold = 1 - 0.1 * Math.abs(shake);
+  out.wingFold = 1 - 0.1 * Math.abs(shake) - 0.7 * thrown;
   out.tailYaw = -0.13 * moving * sway + 0.2 * shake;
   out.tailPitch = 0.2 + 0.03 * moving * bounce;
   out.tailSpread = 0.8 + 0.5 * Math.abs(shake);

@@ -8,6 +8,7 @@ import {
   createPose,
   FOOT_SPREAD,
   poseBird,
+  restartClock,
   type BirdMotion,
   type BirdPose,
 } from './pose';
@@ -24,10 +25,15 @@ export interface BirdModel {
 const SEGMENTS = 12;
 /** How long the bird takes to change its pose with the mode, in seconds. */
 const BLEND_TIME = 0.25;
+const LEGS_OUT_TIME = 0.1;
 /** Where a standing foot is behind the centre of the body, in metres. */
 const STANDING_FOOT_Z = 0.004;
 const DOWN = new THREE.Vector3(0, -1, 0);
 const LEVEL = new THREE.Quaternion();
+const TAU = Math.PI * 2;
+/** Undersides are painted for the dim light from the ground. Between lying on its back and nose down the sun hits them. */
+const SUNNY_BELLY = Math.PI * 1.25;
+const BELLY_SHADE = 0.45;
 /** Toes of a tucked foot point backwards. */
 const TUCKED_TOES = new THREE.Quaternion().setFromEuler(new THREE.Euler(-2.95, 0, 0));
 
@@ -88,6 +94,9 @@ export function createBird(species: BirdSpecies): BirdModel {
   }));
   const hip = new THREE.Vector3();
   const reach = new THREE.Vector3();
+  const upright = new THREE.Vector3();
+  const extended = new THREE.Vector3();
+  const sole = new THREE.Quaternion();
   const toBodyFrame = (point: THREE.Vector3) =>
     point.multiplyScalar(body.scale.x).applyQuaternion(body.quaternion).add(body.position);
 
@@ -98,12 +107,11 @@ export function createBird(species: BirdSpecies): BirdModel {
       const forward = side > 0 ? pose.rightFootForward : pose.leftFootForward;
       const up = side > 0 ? pose.rightFootUp : pose.leftFootUp;
       const { x, y, z } = toBodyFrame(foot.position.copy(tucked));
-      foot.position.set(
-        lerp(x, side * FOOT_SPREAD, pose.legExtend),
-        lerp(y, up - STAND_HEIGHT, pose.legExtend),
-        lerp(z, STANDING_FOOT_Z - forward, pose.legExtend),
-      );
-      foot.quaternion.copy(body.quaternion).multiply(TUCKED_TOES).slerp(LEVEL, pose.legExtend);
+      upright.set(side * FOOT_SPREAD, up - STAND_HEIGHT, STANDING_FOOT_Z - forward);
+      extended.copy(upright).applyQuaternion(body.quaternion).lerp(upright, pose.planted);
+      foot.position.set(x, y, z).lerp(extended, pose.legExtend);
+      sole.copy(body.quaternion).slerp(LEVEL, pose.planted);
+      foot.quaternion.copy(body.quaternion).multiply(TUCKED_TOES).slerp(sole, pose.legExtend);
       // Tucked toes are closed.
       foot.scale.set(size * lerp(0.35, 1, pose.legExtend), size, size);
 
@@ -117,7 +125,8 @@ export function createBird(species: BirdSpecies): BirdModel {
 
   const applyPose = (pose: BirdPose) => {
     body.position.y = pose.bodyLift;
-    body.rotation.x = pose.pitch;
+    body.rotation.x = pose.pitch + pose.spin;
+    material.color.setScalar(1 - BELLY_SHADE * Math.max(0, Math.cos(body.rotation.x - SUNNY_BELLY)));
     body.rotation.z = -pose.bank;
     head.rotation.set(pose.headPitch, -pose.headYaw, -pose.headRoll);
     head.position.z = headZ - pose.headForward / body.scale.x;
@@ -128,11 +137,11 @@ export function createBird(species: BirdSpecies): BirdModel {
       // A folded wing lies on the flank, a little outside the shoulder, with its feathers stacked.
       shoulder.position.x = side * lerp(0.27, 0.34, fold) * bodyWidth;
       shoulder.position.y = lerp(0.24, 0.27, fold) * bodyWidth;
-      arm.rotation.set(0, lerp(-0.25 * pose.wingSweep, -1.62, fold), pose.innerWing);
+      arm.rotation.set(0, lerp(-0.25 * pose.wingSweep, -1.62, fold), pose.innerWing + side * pose.wingSkew);
       arm.scale.set(lerp(1, 0.85, fold), 1, lerp(1, 0.62, fold));
       hand.rotation.set(0, lerp(-0.75 * pose.wingSweep, -0.1, fold), pose.outerWing);
       // Half-way between the body and the wing.
-      scapulars.rotation.z = pose.innerWing / 2;
+      scapulars.rotation.z = (pose.innerWing + side * pose.wingSkew) / 2;
       scapulars.position.y = -0.08 * fold * bodyWidth;
       scapulars.scale.x = lerp(1, 0.5, fold);
     }
@@ -159,18 +168,28 @@ export function createBird(species: BirdSpecies): BirdModel {
       if (motion.mode !== mode) {
         // The first pose has nothing to blend from.
         blending = mode ? 0 : BLEND_TIME;
+        restartClock(clock, motion, mode);
         mode = motion.mode;
-        clock.time = 0;
-        // A take-off begins with a full downstroke.
-        if (mode === 'takingOff') clock.flap = 0;
         blendPose(pose, pose, 0, start);
+        // Whole turns look the same as none; only the rest is left to turn.
+        start.spin -= TAU * Math.round(start.spin / TAU);
         // The ground stops the feet at once, only the rest of the body follows softly.
-        if (mode === 'walking') start.rightFootUp = start.leftFootUp = 0;
+        if (mode === 'walking') {
+          start.rightFootUp = start.leftFootUp = 0;
+          start.planted = start.legExtend = 1;
+        }
       }
       blending += dt;
       advanceClock(clock, motion, dt);
       poseBird(clock, motion, goal);
-      applyPose(blendPose(start, goal, THREE.MathUtils.smoothstep(blending, 0, BLEND_TIME), pose));
+      blendPose(start, goal, THREE.MathUtils.smoothstep(blending, 0, BLEND_TIME), pose);
+      // Starts at 0 anyway, and the first somersault should be seen at once.
+      if (mode === 'falling') {
+        pose.spin = goal.spin;
+        // Also in the shortest fall the legs are out in time for the landing.
+        pose.legExtend = Math.max(pose.legExtend, 1 - motion.landsIn / LEGS_OUT_TIME);
+      }
+      applyPose(pose);
     },
   };
 }
