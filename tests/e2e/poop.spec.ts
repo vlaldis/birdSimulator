@@ -69,6 +69,9 @@ test('a drop on a person counts, outrages them and shows them in a small picture
     expect(score.streak).toBe(1);
     expect(victim).toMatchObject({ reaction: 'outraged', dirtyFor: expect.closeTo(45, 0) });
     await expect(page.getByTestId('hits')).toHaveText(/^[1-9]\d*$/);
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('birdSimulator/profile/tester')!));
+    expect(stored.best).toMatchObject({ hits: expect.any(Number), streak: expect.any(Number) });
+    expect(stored.best.hits).toBeGreaterThanOrEqual(1);
 
     // Straight on and without the button: the picture closes by itself.
     await page.evaluate(() => (navigator.getGamepads = () => []));
