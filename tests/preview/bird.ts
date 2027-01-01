@@ -1,15 +1,15 @@
 import * as THREE from 'three';
+import { createContactSpot } from '../../src/render/bird/contact-spot';
 import { createBird } from '../../src/render/bird/model';
 import { createPose, poseBird, type BirdClock, type BirdMotion } from '../../src/render/bird/pose';
 import { NANDAY } from '../../src/render/bird/species';
-import { STAND_HEIGHT } from '../../src/sim/flight';
-
-declare global {
-  interface Window {
-    /** Contact sheet as a PNG data URL; read by `tools/preview-bird.mjs`. */
-    birdPreview: string;
-  }
-}
+import { createBuildings } from '../../src/render/city/buildings';
+import { addSmallShadows, createEnvironment } from '../../src/render/city/environment';
+import { createGround } from '../../src/render/city/ground';
+import { CITY } from '../../src/sim/city';
+import { CITY_DESIGN, SOLIDS } from '../../src/sim/city-design';
+import { STAND_HEIGHT, START } from '../../src/sim/flight';
+import type { Preview } from './preview';
 
 const COLUMNS = 4;
 const CELL = { width: 640, height: 480 };
@@ -66,54 +66,40 @@ const shots: Shot[] = [
   { label: 'Walking, right foot forward', from: [-1, 0.05, 0], motion: WALKING, time: CALM, target: [0, 0, 0.1], size: 0.85 },
   { label: 'Walking, left foot forward', from: [-0.5, 0.2, -1], motion: WALKING, time: CALM, stride: 0.55, size: 0.75 },
   { label: 'Somersault', from: [-0.7, 0.2, -1], motion: FALLING, time: 0.8, size: 1.1 },
+  ...[1.2, 1.1, 1, 0.9].map((landsIn): Shot => ({
+    label: `Somersault, ${landsIn} s left`,
+    from: REAR,
+    motion: { ...FALLING, landsIn },
+    time: 1.3 - landsIn,
+    size: 1.1,
+  })),
   { label: 'Taking off', from: [-0.8, 0.1, -1], motion: TAKING_OFF, phase: 0.9, time: 0.2, size: 1.2 },
 ];
+/** In the city, as the game camera sees the bird. */
 const gameShots = [
-  { label: 'Game camera, level', motion: LEVEL, height: 14, behind: 1.3, above: 0.45 },
-  { label: 'Ground camera, standing', motion: STANDING, height: STAND_HEIGHT, behind: 0.62, above: 0.16 },
-];
+  { label: 'Game camera, level', motion: LEVEL, at: [0, 14, 60], behind: 1.3, above: 0.45 },
+  { label: 'Underside from below', motion: LEVEL, at: [0, 14, 60], behind: 0.8, above: -0.8 },
+  { label: 'Ground camera, in the sun', motion: STANDING, at: [-6, STAND_HEIGHT, 22], behind: 0.62, above: 0.16 },
+  { label: 'Ground camera, in the shade', motion: STANDING, at: [6.2, STAND_HEIGHT, 8.2], behind: 0.62, above: 0.16 },
+] as const;
+const GAME_COLUMNS = 2;
 
-function createScene(): THREE.Scene {
-  // Background and lights of the game scene.
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x9fd0f0);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x667755, 2));
-  const sun = new THREE.DirectionalLight(0xfff2d0, 2);
-  sun.position.set(60, 100, 40);
-  scene.add(sun);
-  return scene;
-}
-
-/** Ground at height 0 with houses on both sides. */
-function createStreet(): THREE.Group {
-  const street = new THREE.Group();
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.MeshLambertMaterial({ color: 0x6f7a72 }));
-  ground.rotation.x = -Math.PI / 2;
-  street.add(ground);
-  const box = new THREE.BoxGeometry(16, 1, 16);
-  for (let i = 0; i < 12; i++) {
-    const height = 9 + ((i * 7) % 11);
-    const color = new THREE.Color().setHSL(0.05 + (i % 4) / 40, 0.4, 0.6);
-    const house = new THREE.Mesh(box, new THREE.MeshLambertMaterial({ color }));
-    house.scale.y = height;
-    house.position.set(i % 2 ? 15 : -15, height / 2, -15 - Math.floor(i / 2) * 30);
-    street.add(house);
-  }
-  return street;
-}
-
-function drawSheet(): string {
+function drawSheet(): Preview {
   const rows = Math.ceil(shots.length / COLUMNS);
   const sheet = document.createElement('canvas');
   sheet.width = COLUMNS * CELL.width;
-  sheet.height = rows * CELL.height + GAME_CELL.height;
+  sheet.height = rows * CELL.height + (gameShots.length / GAME_COLUMNS) * GAME_CELL.height;
   const context = sheet.getContext('2d')!;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
-  const scene = createScene();
+  // The light of the game.
+  const scene = new THREE.Scene();
+  const environment = createEnvironment(scene, renderer);
+  environment.update(0, 0, 0);
   const bird = createBird(NANDAY);
   const pose = createPose();
   const clock = (phase = MID_STROKE, stride = 0, time = 0): BirdClock => ({ flap: phase, stride, time, fall: 1.3, turns: 2 });
+  addSmallShadows(bird.object);
   scene.add(bird.object);
 
   const draw = (camera: THREE.PerspectiveCamera, label: string, x: number, y: number, size: typeof CELL) => {
@@ -142,17 +128,22 @@ function drawSheet(): string {
   });
 
   // In the game the bird is rarely seen against the sky.
-  const street = createStreet();
-  scene.add(street);
+  const city = createBuildings(CITY_DESIGN);
+  const spot = createContactSpot(NANDAY, SOLIDS);
+  scene.add(createGround(CITY), city.object, spot.object);
   const gameCamera = new THREE.PerspectiveCamera(65, 1, 0.03, 600);
-  gameShots.forEach(({ label, motion, height, behind, above }, i) => {
-    street.position.y = -height;
-    gameCamera.position.set(0, above, behind);
-    gameCamera.lookAt(0, 0, -behind / 2);
+  gameShots.forEach(({ label, motion, at: [x, y, z], behind, above }, i) => {
+    bird.object.position.set(x, y, z);
+    spot.update({ ...START, x, y, z });
+    gameCamera.position.set(x, y + above, z + behind);
+    gameCamera.lookAt(x, y, z - behind / 2);
+    city.update(gameCamera.position);
+    environment.update(x, z, 0);
     bird.applyPose(poseBird(clock(undefined, 0, CALM), motion, pose));
-    draw(gameCamera, label, i * GAME_CELL.width, rows * CELL.height, GAME_CELL);
+    const top = rows * CELL.height + Math.floor(i / GAME_COLUMNS) * GAME_CELL.height;
+    draw(gameCamera, label, (i % GAME_COLUMNS) * GAME_CELL.width, top, GAME_CELL);
   });
-  return sheet.toDataURL('image/png');
+  return { picture: sheet.toDataURL('image/png'), report: [], problems: [] };
 }
 
-window.birdPreview = drawSheet();
+window.preview = drawSheet();

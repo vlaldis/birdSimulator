@@ -22,7 +22,7 @@ app.whenReady().then(() => {
     (_details, callback) => callback({ cancel: true }),
   );
 
-  const window = new BrowserWindow({ width: 1280, height: 720, autoHideMenuBar: true });
+  const window = new BrowserWindow({ width: 1280, height: 720, autoHideMenuBar: true, backgroundColor: '#8fcaf0' });
   window.loadURL('app://game/index.html');
 });
 

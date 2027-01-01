@@ -4,7 +4,7 @@ import { ignoreRealInput, playGame } from './game';
 
 /**
  * Takes a picture and checks that the bird is in it, by the share of its own colours around the place where the camera
- * keeps it. Navy flight feathers tell it from a green background; the city has to match neither.
+ * keeps it. A shop front can be navy and a roof garden green, but only the bird brings both colours there.
  */
 async function photographBird(page: Page, name: string) {
   const picture = await page.screenshot({ path: test.info().outputPath(`${name}.png`) });

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { STAND_HEIGHT, type BirdState } from '../../sim/flight';
+import type { Building } from '../../sim/city';
+import { supportHeight } from '../../sim/collision';
+import type { BirdState } from '../../sim/flight';
 import { addFeather, FacetBuilder } from './geometry';
 import { somersaults } from './pose';
 import type { BirdSpecies } from './species';
@@ -27,10 +29,10 @@ const DRAG = 4.5;
 const SWAY_SPEED = 0.35;
 
 /**
- * A few feathers that a hard hit knocks out of the bird and that flutter down. Only for show. They are always drawn,
+ * A few feathers that a hard hit knocks out of the bird and that flutter down to the street or a roof. Only for show. They are always drawn,
  * at size 0 while there are none, because the first hit would stutter if their shader was compiled only then.
  */
-export function createLooseFeathers(species: BirdSpecies): LooseFeathers {
+export function createLooseFeathers(species: BirdSpecies, solids: readonly Building[]): LooseFeathers {
   const length = 0.24 * species.length;
   const green = new THREE.Color(species.colors.coverts);
   const navy = new THREE.Color(species.colors.flightFeathers).lerp(new THREE.Color(species.colors.tailTip), 0.4);
@@ -55,7 +57,6 @@ export function createLooseFeathers(species: BirdSpecies): LooseFeathers {
   const feathers = FEATHERS.map((plan) => ({
     ...plan,
     age: LIFETIME,
-    floor: -Infinity,
     position: new THREE.Vector3(),
     velocity: new THREE.Vector3(),
   }));
@@ -63,15 +64,12 @@ export function createLooseFeathers(species: BirdSpecies): LooseFeathers {
   let mode: BirdState['mode'] | undefined;
   /** Whether the current or the last fall is more than a stumble. */
   let hard = false;
-  /** From the landing until the bird leaves that place. */
-  let landed = false;
 
   const release = (bird: Readonly<BirdState>) => {
     for (const feather of feathers) {
       if (feather.when !== bird.mode) continue;
       const direction = bird.yaw + feather.angle;
       feather.age = 0;
-      feather.floor = -Infinity;
       feather.position.set(bird.x, bird.y, bird.z);
       feather.velocity.set(Math.sin(direction) * feather.out, feather.up, -Math.cos(direction) * feather.out);
     }
@@ -82,7 +80,7 @@ export function createLooseFeathers(species: BirdSpecies): LooseFeathers {
     update(bird, dt) {
       if (bird.mode !== mode) {
         const hit = mode === 'flying' && bird.mode === 'falling';
-        landed = mode === 'falling' && bird.mode === 'walking';
+        const landed = mode === 'falling' && bird.mode === 'walking';
         if (bird.mode === 'falling') hard = somersaults(bird.landsIn, mode) > 0;
         mode = bird.mode;
         if (hard && (hit || landed)) release(bird);
@@ -92,17 +90,17 @@ export function createLooseFeathers(species: BirdSpecies): LooseFeathers {
       feathers.forEach((feather, i) => {
         feather.age += dt;
         const { age, position, velocity } = feather;
-        // The first frames after the landing are drawn between two steps, with the bird still above the ground.
-        if (landed && feather.when === 'walking') feather.floor = bird.y - STAND_HEIGHT + LYING_HEIGHT;
-        const lying = position.y <= feather.floor;
-        if (!lying) {
+        // Of the place below the feather, which may have drifted over the edge of a roof.
+        const floor =
+          age < LIFETIME ? supportHeight(position.x, position.z, position.y, solids) + LYING_HEIGHT : -Infinity;
+        if (position.y > floor) {
           const sway = Math.cos(age * 5 + i) * SWAY_SPEED;
           velocity.multiplyScalar(slowing);
           velocity.y -= SINK_SPEED * (1 - slowing);
           position.addScaledVector(velocity, dt);
           position.x += Math.cos(i * 2) * sway * dt;
           position.z += Math.sin(i * 2) * sway * dt;
-          position.y = Math.max(position.y, feather.floor);
+          position.y = Math.max(position.y, floor);
           // Rocks with the sway and tumbles while it is still quick.
           const quick = Math.exp(-3 * age);
           place.rotation.set(0.5 * Math.sin(age * 5 + i) + 9 * quick, i * 2 + age, 0.4 * Math.cos(age * 5 + i));

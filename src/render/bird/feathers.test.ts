@@ -10,7 +10,7 @@ const STEP = 1 / 60;
 
 /** Lets a bird hit something and land after this many seconds; the landing is at the origin. */
 function fall(seconds: number) {
-  const feathers = createLooseFeathers(NANDAY);
+  const feathers = createLooseFeathers(NANDAY, []);
   feathers.update(START, STEP);
   for (let left = seconds; left > 0; left -= STEP) {
     feathers.update({ ...START, mode: 'falling', x: 0, y: 10 * left, z: 0, landsIn: left }, STEP);
@@ -66,7 +66,7 @@ describe('createLooseFeathers', () => {
     const wall: Building = { x: 0, z: -15, width: 40, depth: 10, height: 30 };
     let highestLanding = 0;
     for (let y = 2; y < 29; y += 1.3) {
-      const feathers = createLooseFeathers(NANDAY);
+      const feathers = createLooseFeathers(NANDAY, [wall]);
       let previous: BirdState = { ...START, x: 0, y, z: -8 };
       let bird = previous;
       let pending = 0.4 * STEP;
@@ -88,5 +88,23 @@ describe('createLooseFeathers', () => {
     }
     // Otherwise this test would not show anything.
     expect(highestLanding).toBeGreaterThan(0.1);
+  });
+
+  it('lets those from the hit and from the landing lie on a roof, and those beyond its edge sink on', () => {
+    const roof: Building = { x: 0, z: 0, width: 10, depth: 10, height: 10 };
+    const heights = (x: number) => {
+      const feathers = createLooseFeathers(NANDAY, [roof]);
+      const at = (mode: BirdState['mode'], y: number, landsIn = 0) =>
+        feathers.update({ ...START, mode, x, y, z: 0, yaw: 0, landsIn }, STEP);
+      at('flying', 10.8);
+      at('falling', 10.8, 0.8);
+      for (let t = 0; t < 2.9; t += STEP) at('walking', 10 + STAND_HEIGHT);
+      return positions(feathers.object).map(({ y }) => y);
+    };
+    for (const y of heights(0)) expect(y).toBeCloseTo(10.005);
+    // At the right edge the feathers thrown to the left stay and those thrown to the right leave the roof.
+    const atEdge = heights(4.95);
+    expect(atEdge.some((y) => Math.abs(y - 10.005) < 1e-6)).toBe(true);
+    expect(atEdge.some((y) => y < 9.8)).toBe(true);
   });
 });

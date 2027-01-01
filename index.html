@@ -5,11 +5,18 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://localhost:* data: blob:" />
     <title>Bird Simulator</title>
     <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #9fd0f0; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #f1e2c8; }
+      #title {
+        position: fixed; inset: 0; display: grid; place-content: center; margin: 0;
+        background: linear-gradient(#3f8fdc, #8fcaf0 45%, #f1e2c8 80%); color: #fff;
+        font: 800 64px/1.2 system-ui, sans-serif; text-shadow: 0 3px 0 #2a6cae;
+      }
       canvas { display: block; }
     </style>
   </head>
   <body>
+    <!-- Until the city is built. -->
+    <h1 id="title">Bird Simulator</h1>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
