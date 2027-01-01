@@ -66,6 +66,9 @@ let last = performance.now();
 let pending = 0;
 
 let flightHintVisible = true;
+/** Until the first landing, the way to land is shown again whenever the bird flies this low, in metres. */
+const LAND_HINT_HEIGHT = 6;
+let hasLanded = false;
 let wasSteering = false;
 let wasCaptured = false;
 
@@ -82,9 +85,11 @@ function updateFlightHint({ turn, climb }: FlightIntent) {
 
 /** On the ground always the way back into the air; nothing while the player has no control. */
 function currentHint(): Hint | null {
-  const { mode } = world.bird;
+  const { mode, y } = world.bird;
   if (mode === 'walking') return 'ground';
-  return isAirborne(mode) && flightHintVisible ? 'flight' : null;
+  if (!isAirborne(mode)) return null;
+  if (flightHintVisible) return 'flight';
+  return !hasLanded && y < LAND_HINT_HEIGHT ? 'land' : null;
 }
 
 function frame(now: number) {
@@ -101,6 +106,7 @@ function frame(now: number) {
     previous = world.bird;
     const intent = input.read(STEP);
     stepWorld(world, intent, STEP);
+    if (previous.mode === 'landing' && world.bird.mode === 'walking') hasLanded = true;
     updateFlightHint(intent);
   }
   const hint = currentHint();

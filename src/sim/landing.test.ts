@@ -126,6 +126,49 @@ describe('landing', () => {
     expect(states.at(-1)!.y).toBe(STAND_HEIGHT);
   });
 
+  it('never stands still for a step when a landing is called off or runs past an edge', () => {
+    const calledOff = play(flying(3), 4, (time) => (time < 0.4 ? DOWN : NOTHING));
+    const overrun = play(flying(11, { z: -18 }), 3, DOWN, [ROOF]);
+    for (const states of [calledOff, overrun]) {
+      expect(modes(states).slice(0, 3)).toEqual(['flying', 'landing', 'flying']);
+      states.slice(1).forEach((bird, i) => {
+        const before = states[i]!;
+        if (bird.mode === 'walking') return;
+        const forward = Math.hypot(bird.x - before.x, bird.z - before.z) / STEP;
+        expect(forward, `step ${i}`).toBeCloseTo(bird.speed * Math.cos(bird.pitch), 6);
+        expect((bird.y - before.y) / STEP, `step ${i}`).toBeCloseTo(bird.speed * Math.sin(bird.pitch), 6);
+      });
+    }
+  });
+
+  it('does not clip the edge of a roof that the landing just runs past', () => {
+    const roof: Building = { x: 0, z: 0, width: 16, depth: 16, height: 10 };
+    for (let z = -2; z > -8; z -= 0.05) {
+      for (const y of [10.6, 11.4, 12.2, 13]) {
+        expect(modes(play(flying(y, { z }), 2.5, DOWN, [roof])), `y ${y}, z ${z}`).not.toContain('falling');
+        // Almost along the edge.
+        const along = flying(y, { x: z, z: 7.6, yaw: Math.PI / 2 + 0.05 });
+        expect(modes(play(along, 2.5, DOWN, [roof])), `y ${y}, x ${z}`).not.toContain('falling');
+      }
+    }
+    const inCity = flying(20.29, { x: -41.37, z: 166.95, yaw: 5.202 });
+    expect(modes(play(inCity, 3, DOWN, SOLIDS))).not.toContain('falling');
+  });
+
+  it('stays on the roof when it comes to rest at the edge', () => {
+    const states = play({ ...START, mode: 'walking', x: 0, y: 10 + STAND_HEIGHT, z: -19.8, speed: 4, holdsDown: true }, 1, DOWN, [ROOF]);
+    expect(states.at(-1)).toMatchObject({ mode: 'walking', speed: 0 });
+  });
+
+  it('never stands at a speed that a walking bird cannot brake, also on a roof that appears right below', () => {
+    const edge: Building = { ...ROOF, z: -24 };
+    for (let y = 9.9; y < 12.5; y += 0.02) {
+      const states = play(flying(y, { mode: 'landing', pitch: -0.2 }), 4, DOWN, [edge]);
+      const touchdown = states.find(({ mode }, i) => mode === 'walking' && states[i - 1]!.mode === 'landing');
+      if (touchdown) expect(touchdown.speed, `from ${y} m`).toBeLessThanOrEqual(4);
+    }
+  });
+
   it('falls after a fast hit from the side and slides along a wall it only brushes', () => {
     const wall: Building = { x: 0, z: -8, width: 40, depth: 10, height: 30 };
     const hit = play(flying(2.5), 4, DOWN, [wall]);
@@ -161,6 +204,14 @@ describe('landing', () => {
     const off = play(landed, 2, (time) => ({ ...NOTHING, takeOff: time === 0 }));
     expect(modes(off)).toEqual(['walking', 'takingOff', 'flying']);
     expect(off.at(-1)!.holdsDown).toBe(false);
+  });
+
+  it('does not land again after a take-off until down has been released', () => {
+    const landed = play(flying(1), 4, DOWN).at(-1)!;
+    const held = play(landed, 6, (time) => ({ ...DOWN, takeOff: time === 0 }));
+    expect(modes(held)).toEqual(['walking', 'takingOff', 'flying']);
+    const again = play(play(held.at(-1)!, STEP, NOTHING).at(-1)!, 3, DOWN);
+    expect(modes(again)).toEqual(['flying', 'landing', 'walking']);
   });
 });
 

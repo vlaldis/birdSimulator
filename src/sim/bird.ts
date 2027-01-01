@@ -19,7 +19,7 @@ function stepMode(
     case 'walking':
       return stepWalk(bird, intent, dt, buildings);
     case 'takingOff':
-      return stepTakeOff(bird, dt, buildings);
+      return stepTakeOff(bird, intent, dt, buildings);
   }
 }
 

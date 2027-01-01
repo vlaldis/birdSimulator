@@ -46,8 +46,8 @@ Chosen by agents, not by the owner. Change them when the owner says otherwise.
 - A ring shows in flight where a drop would land. After a hit, a small picture shows the victim, whom the bird has already passed.
 - People are adults of varied looks, which never affect the rules. They walk on pavements, cross on zebras and walk around the bird; they neither block nor hurt it. A victim jumps, shakes a fist and hurries on.
 - Take-off is `Space` or the bottom face button (A) on a gamepad. Only a new press on the ground counts, so it cannot rescue a fall.
-- Flying into a building from the side causes a fall, also a light one and also during a landing, except that a bird that is landing may brush along a wall. So does hitting a roof hard from above. Falling costs no progress.
-- Holding down within 3 m of the street or a roof lands the bird on its feet, in about a second. Letting go or climbing before that flies on. Steering down less than half way only skims 1 m above the surface.
+- Flying into a building from the side causes a fall, also a light one and also during a landing, except that a bird that is landing may brush along a wall. So does hitting a roof hard from above. Close to the ground, also late in a landing, it is only a stumble without a somersault. Falling costs no progress.
+- Holding down within 3 m of the street or a roof lands the bird on its feet, in about a second. Letting go or climbing before that flies on. After a take-off, down has to be released once before it lands the bird again. Steering down less than half way only skims 1 m above the surface.
 - Looking around is the right stick on a gamepad, or dragging with the right mouse button. It never changes the flight, and steering stays relative to the bird. The view returns behind the bird by itself 1.5 s after the last input, but not while the bird stands. The camera keeps its distance and does not go below the bird.
 - Predators are cats, hawks and dogs; traps are nets, cages and glue boards. Being caught ends the current flight, not the overall progress.
 - Species differ in speed, agility, energy use and capacity. Conures: nanday first, then green-cheeked and sun.

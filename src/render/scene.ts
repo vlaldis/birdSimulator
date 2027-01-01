@@ -21,6 +21,9 @@ import { createSplatCam } from './poop/splat-cam';
 
 /** More detail than this is hard to see and costs too much on an integrated GPU. */
 const MAX_PIXEL_RATIO = 1.5;
+/** The ring fades between these heights of the bird above it, in metres. Skimming at 1 m still shows it. */
+const NO_RING_HEIGHT = 0.6;
+const FULL_RING_HEIGHT = 1;
 
 /** What one picture shows. */
 export interface Picture {
@@ -112,7 +115,10 @@ export function createView(
     people.update(life.people, camera, alpha);
     poop.update(life, landing, frameSeconds, alpha, bird.heightBehind(TAIL));
     camera.updateMatrixWorld();
-    poop.fadeMarker(aimBadge.update(poop.aim, camera, covered, frameSeconds));
+    const badge = aimBadge.update(poop.aim, camera, covered, frameSeconds);
+    // Close to the surface the ring would fill the picture around a landing bird, and a drop cannot hit anybody.
+    const near = landing ? 1 - THREE.MathUtils.smoothstep(state.y - landing.y, NO_RING_HEIGHT, FULL_RING_HEIGHT) : 0;
+    poop.fadeMarker(Math.max(badge, near));
     renderer.render(scene, camera);
     splatCam.update(life, state, alpha, frameSeconds);
     splatCam.render(renderer, scene);

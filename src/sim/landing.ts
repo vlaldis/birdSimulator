@@ -1,5 +1,5 @@
 import type { Building } from './city';
-import { resolveCollision } from './collision';
+import { resolveCollision, resolveWalls } from './collision';
 import {
   BIRD_RADIUS,
   CRUISE_SPEED,
@@ -11,6 +11,7 @@ import {
   STAND_HEIGHT,
   startFall,
   steer,
+  stepFlight,
   surfaceBelow,
   velocity,
   type BirdState,
@@ -25,6 +26,8 @@ const LAND_HEIGHT_MARGIN = 1;
 
 /** Forward speed just before the touchdown, in m/s. */
 const TOUCHDOWN_SPEED = 1.5;
+/** A faster bird skids over the surface until it is this slow, in m/s, because a walking bird could not brake. */
+const FASTEST_TOUCHDOWN = 4;
 /** How quickly the bird brakes, per second. */
 const BRAKE_RESPONSE = 3;
 /** Sinking speed per metre of height, and the slowest, in m/s. */
@@ -41,11 +44,21 @@ const RISE_SPEED = 1;
 const FLIGHT_ROOM = 0.4;
 /** It flies again once it sinks no faster than this, in m/s, or has more room than `LAND_HEIGHT`. */
 const FLIGHT_SINK = 0.5;
+/** A roof edge less than this far below the feet, in metres, must be fully behind before a bird that overran it flies. */
+const EDGE_ROOM = 1.2;
+/** How fast the bird sinks past such an edge while down is held, in m/s. */
+const OVERRUN_SINK = 1;
+/** Flight never points further down. */
+const STEEPEST_FLIGHT = -0.75;
+const ROUNDING = 1e-6;
 
 /** Whether the bird can go on in flight, where it collides as a whole sphere and not just above its feet. */
 function canFly(bird: BirdState, height: number, buildings: readonly Building[]): boolean {
-  const caught = height > LAND_HEIGHT || (height >= FLIGHT_ROOM && velocity(bird).vy >= -FLIGHT_SINK);
-  return caught && !resolveCollision(bird.x, bird.y, bird.z, BIRD_RADIUS, buildings);
+  if (resolveCollision(bird.x, bird.y, bird.z, BIRD_RADIUS, buildings)) return false;
+  if (height <= LAND_HEIGHT) return height >= FLIGHT_ROOM && velocity(bird).vy >= -FLIGHT_SINK;
+  // Slightly less than the radius, which the walls beside the bird keep free.
+  const edge = resolveWalls(bird.x, bird.z, bird.y - STAND_HEIGHT - EDGE_ROOM, BIRD_RADIUS - ROUNDING, buildings);
+  return !edge && bird.pitch >= STEEPEST_FLIGHT;
 }
 
 /** Moves the landing bird for a part of a step, until it stands or hits a wall. */
@@ -64,6 +77,7 @@ function move(bird: BirdState, dt: number, buildings: readonly Building[]): Bird
   if (y > standing) return { ...moved, y };
   if (vy < -HARD_TOUCH) return startFall({ ...moved, y: standing }, { nx: 0, ny: 1, nz: 0 }, vy);
   const speed = free.vx * Math.sin(bird.yaw) - free.vz * Math.cos(bird.yaw);
+  if (speed > FASTEST_TOUCHDOWN) return { ...moved, y: standing, pitch: 0, speed };
   return { ...moved, mode: 'walking', y: standing, pitch: 0, speed, holdsDown: true };
 }
 
@@ -78,8 +92,10 @@ export function stepLanding(
   buildings: readonly Building[],
 ): BirdState {
   const height = bird.y - surfaceBelow(bird, buildings);
-  const lands = intent.climb <= KEEP_INTENT && height <= LAND_HEIGHT + LAND_HEIGHT_MARGIN;
-  if (!lands && canFly(bird, height, buildings)) return { ...bird, mode: 'flying' };
+  const lands = !bird.holdsDown && intent.climb <= KEEP_INTENT && height <= LAND_HEIGHT + LAND_HEIGHT_MARGIN;
+  if (!lands && canFly(bird, height, buildings)) {
+    return stepFlight({ ...bird, mode: 'flying' }, intent, dt, buildings);
+  }
 
   const { vy } = velocity(bird);
   const forward = Math.cos(bird.pitch) * bird.speed;
@@ -87,7 +103,8 @@ export function stepLanding(
   const nextForward = lands
     ? ease(forward, TOUCHDOWN_SPEED, BRAKE_RESPONSE, dt)
     : ease(forward, CRUISE_SPEED, SPEED_RESPONSE, dt);
-  const nextVy = ease(vy, lands ? -sink : RISE_SPEED, SINK_RESPONSE, dt);
+  const calledOffVy = intent.climb <= KEEP_INTENT && height > LAND_HEIGHT ? -OVERRUN_SINK : RISE_SPEED;
+  const nextVy = ease(vy, lands ? -sink : calledOffVy, SINK_RESPONSE, dt);
   const speed = Math.hypot(nextForward, nextVy);
   const parts = movesPerStep(speed, dt);
   let moved: BirdState = { ...bird, ...steer(bird, intent.turn, dt), speed, pitch: Math.atan2(nextVy, nextForward) };

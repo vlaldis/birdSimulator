@@ -51,5 +51,6 @@ test('the bird hits a building, falls to the street without getting inside and t
     await expect(groundHint).toContainText('take off');
     await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })));
     await expect.poll(async () => (await birdState(page)).mode).toBe('flying');
-    await expect(groundHint).toHaveCSS('opacity', '0');
+    // The bird flies low and has not landed by itself yet.
+    await expect(groundHint).toHaveText('Hold down near the ground: land');
   }));

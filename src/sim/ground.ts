@@ -1,6 +1,6 @@
 import type { Building } from './city';
 import { resolveCollision, resolveWalls, supportHeight } from './collision';
-import { BIRD_RADIUS, clamp, ease, STAND_HEIGHT, type BirdIntent, type BirdState } from './flight';
+import { BIRD_RADIUS, clamp, ease, isDownHeld, STAND_HEIGHT, type BirdIntent, type BirdState, type FlightIntent } from './flight';
 
 /** Much stronger than real gravity, so that a fall is a quick joke and not a wait. */
 const GRAVITY = 25;
@@ -131,7 +131,7 @@ export function stepWalk(
 ): BirdState {
   if (intent.takeOff) {
     const launchYaw = findLaunchYaw(bird, intent.turn, buildings);
-    return { ...bird, mode: 'takingOff', speed: 0, turnRate: 0, launchYaw, holdsDown: false };
+    return { ...bird, mode: 'takingOff', speed: 0, turnRate: 0, launchYaw };
   }
 
   const turnRate = ease(bird.turnRate, clamp(intent.turn, -1, 1) * WALK_TURN_RATE, WALK_RESPONSE, dt);
@@ -142,7 +142,7 @@ export function stepWalk(
 
   // Ease towards the speed that the walls allow. Easing towards the wanted speed and losing a part of it to the wall
   // in every step would leave a bird that walks along a wall at a crawl.
-  const holdsDown = bird.holdsDown && intent.climb < -WALK_THRESHOLD;
+  const holdsDown = bird.holdsDown && isDownHeld(intent);
   const wanted = holdsDown ? 0 : walkingSpeed(intent.climb);
   const free = moveAtWalls(bird, forwardX * wanted, forwardZ * wanted, dt, buildings);
   const possible = free.vx * forwardX + free.vz * forwardZ;
@@ -161,6 +161,8 @@ export function stepWalk(
   const support = supportHeight(moved.x, moved.z, feet, buildings);
   const next: BirdState = { ...bird, x: moved.x, z: moved.z, yaw, pitch, turnRate, holdsDown };
   if (support < feet - ROUNDING) {
+    // A bird that only comes to rest, such as after a landing, stops at the edge.
+    if (wanted === 0) return { ...bird, yaw, pitch, turnRate, holdsDown, speed: 0 };
     return { ...next, mode: 'falling', speed: 0, turnRate: 0, holdsDown: false, vx: moved.vx, vy: 0, vz: moved.vz };
   }
   return { ...next, y: support + STAND_HEIGHT, speed: moved.vx * forwardX + moved.vz * forwardZ };
@@ -213,13 +215,18 @@ function findLaunchYaw(bird: BirdState, turn: number, buildings: readonly Buildi
 }
 
 /** A hop straight up, during which the bird turns to its launch heading and then starts to fly. */
-export function stepTakeOff(bird: BirdState, dt: number, buildings: readonly Building[]): BirdState {
+export function stepTakeOff(
+  bird: BirdState,
+  intent: FlightIntent,
+  dt: number,
+  buildings: readonly Building[],
+): BirdState {
   const launchHeight = supportHeight(bird.x, bird.z, bird.y - STAND_HEIGHT, buildings) + LAUNCH_HEIGHT;
   const y = Math.min(bird.y + HOP_SPEED * dt, launchHeight);
   const remaining = bird.launchYaw - bird.yaw;
   const yaw = bird.yaw + clamp(remaining, -HOP_TURN_RATE * dt, HOP_TURN_RATE * dt);
   const pitch = ease(bird.pitch, LAUNCH_PITCH, HOP_PITCH_RESPONSE, dt);
-  const next: BirdState = { ...bird, y, yaw, pitch };
+  const next: BirdState = { ...bird, y, yaw, pitch, holdsDown: isDownHeld(intent) };
   if (y < launchHeight || Math.abs(bird.launchYaw - yaw) > ROUNDING) return next;
   return { ...next, mode: 'flying', speed: LAUNCH_SPEED, launchYaw: 0 };
 }

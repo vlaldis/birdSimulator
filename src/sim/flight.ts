@@ -49,7 +49,10 @@ export interface BirdState {
   landsIn: number;
   /** The heading to fly off in, used only while taking off and otherwise 0. */
   launchYaw: number;
-  /** After a landing, until the player lets go of down. Down does not walk the bird backwards meanwhile. */
+  /**
+   * Down has been held since the last landing or take-off. Until the player lets go of it once, it neither walks the
+   * bird backwards nor lands it again.
+   */
   holdsDown: boolean;
 }
 
@@ -86,6 +89,8 @@ const MAX_RISE_PITCH = 0.3;
 
 /** Input that starts a landing. Weaker input only descends, so that the bird can skim along the surface. */
 const LAND_INTENT = -0.5;
+/** Weaker input than this lets go of down. */
+const RELEASE_INTENT = -0.15;
 /** A landing starts this close to the surface, in metres. */
 export const LAND_HEIGHT = 3;
 /** A bird that meets a surface from above faster than this falls instead of landing, in m/s. */
@@ -141,8 +146,10 @@ function flarePitch(bird: BirdState, wanted: number, buildings: readonly Buildin
   return Math.max(wanted, -pitchLimit(bird.y - MIN_CLEARANCE - surface));
 }
 
+export const isDownHeld = ({ climb }: FlightIntent) => climb < RELEASE_INTENT;
+
 const wantsToLand = (bird: BirdState, { climb }: FlightIntent, buildings: readonly Building[]) =>
-  climb <= LAND_INTENT && bird.y - surfaceBelow(bird, buildings) <= LAND_HEIGHT;
+  !bird.holdsDown && climb <= LAND_INTENT && bird.y - surfaceBelow(bird, buildings) <= LAND_HEIGHT;
 
 /** Climbing costs speed, diving gains it. */
 function targetSpeed(pitch: number): number {
@@ -166,6 +173,7 @@ export function startFall(bird: BirdState, { nx, ny, nz }: Omit<Contact, 'x' | '
     mode: 'falling',
     speed: 0,
     turnRate: 0,
+    holdsDown: false,
     vx: (vx - towards * nx) * BOUNCE_KEPT + nx * bounce,
     vy: Math.min(0, (vy - towards * ny) * BOUNCE_KEPT),
     vz: (vz - towards * nz) * BOUNCE_KEPT + nz * bounce,
@@ -220,7 +228,8 @@ export function stepFlight(
   const pitch = Math.min(raised, pitchLimit(MAX_HEIGHT - bird.y));
   const speed = ease(bird.speed, targetSpeed(pitch), SPEED_RESPONSE, dt);
   const parts = movesPerStep(speed, dt);
-  let moved: BirdState = { ...bird, yaw, pitch, speed, turnRate };
+  const holdsDown = bird.holdsDown && isDownHeld(intent);
+  let moved: BirdState = { ...bird, yaw, pitch, speed, turnRate, holdsDown };
   for (let i = 0; i < parts && moved.mode === 'flying'; i++) moved = move(moved, dt / parts, buildings);
   return moved.mode === 'flying' && wantsToLand(moved, intent, buildings) ? { ...moved, mode: 'landing' } : moved;
 }

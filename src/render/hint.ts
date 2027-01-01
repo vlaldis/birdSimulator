@@ -7,12 +7,14 @@ const STYLE = `
   pointer-events: none; user-select: none; transition: opacity 0.25s;
 `;
 
+const LAND = 'Hold down near the ground: land';
 const POOP = 'E or gamepad X: poop';
 const LOOK = 'Right button or right stick: look around';
 
 /** A narrow window breaks lines only between the parts. */
 const TEXTS = {
-  flight: ['Click to steer with the mouse, Esc to stop', 'W/A/S/D or left stick: steer', 'Hold down near the ground: land', POOP, LOOK],
+  flight: ['Click to steer with the mouse, Esc to stop', 'W/A/S/D or left stick: steer', LAND, POOP, LOOK],
+  land: [LAND],
   ground: ['Space or gamepad A: take off', 'W/A/S/D, mouse or left stick: walk', POOP, LOOK],
 };
 

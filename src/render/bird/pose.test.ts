@@ -142,8 +142,8 @@ describe('falling in the game', () => {
   });
 
   it('is a stumble after touching a roof or the top of a chimney and after a step off a chimney', () => {
-    expect(firstFall({ y: 12, z: 4.5 }, -1)).toBe(0);
-    expect(firstFall({ y: 12.35, z: 0.3, pitch: -0.5 }, -1)).toBe(0);
+    expect(firstFall({ y: 10.3, z: 4.5, pitch: -0.75, speed: 22 }, -1)).toBe(0);
+    expect(firstFall({ y: 12.5, z: 0.3, pitch: -0.75, speed: 22 }, -1)).toBe(0);
     expect(firstFall({ mode: 'walking', speed: 0, y: chimney.height + STAND_HEIGHT, z: 0 }, 1)).toBe(0);
   });
 });
