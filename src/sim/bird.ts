@@ -1,6 +1,7 @@
 import type { Building } from './city';
 import { stepFlight, type BirdIntent, type BirdState } from './flight';
 import { fallDuration, stepFall, stepTakeOff, stepWalk } from './ground';
+import { stepLanding } from './landing';
 
 function stepMode(
   bird: BirdState,
@@ -11,6 +12,8 @@ function stepMode(
   switch (bird.mode) {
     case 'flying':
       return stepFlight(bird, intent, dt, buildings);
+    case 'landing':
+      return stepLanding(bird, intent, dt, buildings);
     case 'falling':
       return stepFall(bird, dt, buildings);
     case 'walking':

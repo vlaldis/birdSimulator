@@ -20,6 +20,7 @@ const LEVEL: BirdMotion = { mode: 'flying', pitch: 0, speed: 14, turnRate: 0, la
 const STANDING: BirdMotion = { mode: 'walking', pitch: 0, speed: 0, turnRate: 0, landsIn: 0 };
 const WALKING: BirdMotion = { ...STANDING, speed: 1 };
 const FALLING: BirdMotion = { ...STANDING, mode: 'falling', landsIn: 0.5 };
+const LANDING: BirdMotion = { ...STANDING, mode: 'landing', pitch: -0.3, speed: 4 };
 const TAKING_OFF: BirdMotion = { ...STANDING, mode: 'takingOff', pitch: 0.3 };
 /** Long after landing, when the bird has come to its senses. */
 const CALM = 10;
@@ -73,6 +74,9 @@ const shots: Shot[] = [
     time: 1.3 - landsIn,
     size: 1.1,
   })),
+  { label: 'Landing, side', from: [-1, 0.05, 0], motion: LANDING, phase: 0.6, size: 1.2 },
+  { label: 'Landing, behind', from: REAR, motion: LANDING, phase: 2.6, size: 1.2 },
+  { label: 'Landing, front', from: [-0.8, 0.1, -1], motion: LANDING, phase: 0, size: 1.2 },
   { label: 'Taking off', from: [-0.8, 0.1, -1], motion: TAKING_OFF, phase: 0.9, time: 0.2, size: 1.2 },
 ];
 /** In the city, as the game camera sees the bird. */

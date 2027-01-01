@@ -5,7 +5,7 @@ import { createHud } from './render/hud';
 import { createView, type Picture } from './render/scene';
 import type { Building } from './sim/city';
 import { CITY_DESIGN, SOLIDS } from './sim/city-design';
-import { blendBird, type BirdState, type FlightIntent } from './sim/flight';
+import { blendBird, isAirborne, type BirdState, type FlightIntent } from './sim/flight';
 import type { Landing, StreetLife } from './sim/street-life';
 import { createWorld, predictDrop, stepWorld, type World } from './sim/world';
 
@@ -84,7 +84,7 @@ function updateFlightHint({ turn, climb }: FlightIntent) {
 function currentHint(): Hint | null {
   const { mode } = world.bird;
   if (mode === 'walking') return 'ground';
-  return mode === 'flying' && flightHintVisible ? 'flight' : null;
+  return isAirborne(mode) && flightHintVisible ? 'flight' : null;
 }
 
 function frame(now: number) {

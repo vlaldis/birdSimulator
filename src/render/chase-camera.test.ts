@@ -220,7 +220,7 @@ describe('createChaseCamera', () => {
         widestAngle = Math.max(widestAngle, Math.acos(Math.min(cosine, 1)));
       }
     }
-    expect(modes.size).toBe(4);
+    expect(modes.size).toBe(5);
     expect(closest).toBeGreaterThan(NEAR_PLANE_REACH);
     expect(lowest).toBeGreaterThanOrEqual(0.1);
     expect(furthestOwnShift).toBeLessThan(MAX_SHIFT_SPEED * FRAME + 1e-6);

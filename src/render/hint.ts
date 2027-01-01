@@ -12,7 +12,7 @@ const LOOK = 'Right button or right stick: look around';
 
 /** A narrow window breaks lines only between the parts. */
 const TEXTS = {
-  flight: ['Click to steer with the mouse, Esc to stop', 'W/A/S/D or left stick: steer', POOP, LOOK],
+  flight: ['Click to steer with the mouse, Esc to stop', 'W/A/S/D or left stick: steer', 'Hold down near the ground: land', POOP, LOOK],
   ground: ['Space or gamepad A: take off', 'W/A/S/D, mouse or left stick: walk', POOP, LOOK],
 };
 

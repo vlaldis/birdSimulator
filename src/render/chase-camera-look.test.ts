@@ -212,13 +212,13 @@ describe('looking around with the chase camera', () => {
       trip.modes.forEach((mode) => modes.add(mode));
       front += trip.front;
     }
-    expect(modes.size).toBe(4);
+    expect(modes.size).toBe(5);
     expect(front).toBeGreaterThan(500);
   });
 
   it('cuts to a clear place when the camera got stuck behind a house', () => {
     // Found among 3000 trips: without the cut, a house hides the bird for too long in each of these.
-    const shifts = [202, 275, 1708, 1893, 2023].map((seed) => {
+    const shifts = [660, 1331, 1546, 2238, 2560].map((seed) => {
       const trip = travel(seed);
       expect(trip.problem, `seed ${seed}`).toBeNull();
       return trip.furthestShift;

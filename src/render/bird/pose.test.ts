@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { stepBird } from '../../sim/bird';
 import type { Building } from '../../sim/city';
 import { STAND_HEIGHT, START, type BirdMode, type BirdState } from '../../sim/flight';
-import { advanceClock, createClock, createPose, MAX_BANK, poseBird, somersaults, type BirdMotion, type BirdPose } from './pose';
+import { advanceClock, createClock, createPose, MAX_BANK, poseBird, restartClock, somersaults, type BirdMotion, type BirdPose } from './pose';
 
 const LEVEL: BirdMotion = { mode: 'flying', pitch: 0, speed: 14, turnRate: 0, landsIn: 0 };
 const CLIMB: BirdMotion = { ...LEVEL, pitch: 0.75, speed: 11 };
@@ -169,6 +169,35 @@ describe('falling', () => {
       expect(spinAt(fall, 1 / 60)).toBeGreaterThan(somersaults(fall, 'flying') * FULL_TURN - 0.08);
       expect(spinAt(fall, 0)).toBeCloseTo(somersaults(fall, 'flying') * FULL_TURN);
     }
+  });
+});
+
+describe('landing', () => {
+  const LANDING: BirdMotion = { ...STANDING, mode: 'landing', pitch: -0.4, speed: 4 };
+
+  it('raises the body, spreads the wings and puts the feet forward', () => {
+    for (let flap = 0; flap < 2 * Math.PI; flap += 0.3) {
+      const landing = pose(flap, LANDING);
+      expect(landing.pitch).toBeGreaterThan(0.5);
+      expect(landing.wingFold).toBe(0);
+      expect(landing.legExtend).toBe(1);
+      expect(Math.min(landing.rightFootForward, landing.leftFootForward)).toBeGreaterThan(0.01);
+    }
+  });
+
+  it('leaves the bird steady on its feet, also after an earlier fall', () => {
+    const clock = { ...createClock(), fall: 1.2, turns: 2 };
+    restartClock(clock, LANDING, 'flying');
+    restartClock(clock, STANDING, 'landing');
+    const highest = (fall: number) => {
+      let most = 0;
+      for (let time = 0; time < 1.3; time += 0.02) {
+        most = Math.max(most, Math.abs(poseBird({ ...clock, fall: fall || clock.fall, time }, STANDING, createPose()).headRoll));
+      }
+      return most;
+    };
+    expect(highest(0)).toBeCloseTo(0);
+    expect(highest(1.2)).toBeGreaterThan(0.2);
   });
 });
 

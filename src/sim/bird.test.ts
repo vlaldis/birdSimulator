@@ -430,9 +430,11 @@ describe('long play', () => {
         }
       }
     }
-    expect(seen).toEqual(new Set(['flying', 'falling', 'walking', 'takingOff']));
-    expect(transitions).toEqual(
-      new Set(['flying > falling', 'falling > walking', 'walking > falling', 'walking > takingOff', 'takingOff > flying']),
-    );
+    expect(seen).toEqual(new Set(['flying', 'landing', 'falling', 'walking', 'takingOff']));
+    const usual = ['flying > falling', 'falling > walking', 'walking > falling', 'walking > takingOff', 'takingOff > flying'];
+    expect([...transitions]).toEqual(expect.arrayContaining(usual));
+    // So few flights need not contain every way to end a landing; `landing.test.ts` makes sure that each happens.
+    const landing = ['flying > landing', 'landing > flying', 'landing > falling', 'landing > walking'];
+    expect([...usual, ...landing]).toEqual(expect.arrayContaining([...transitions]));
   }, 30_000);
 });

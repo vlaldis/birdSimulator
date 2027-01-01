@@ -1,5 +1,5 @@
 import type { Building } from './city';
-import { resolveCollision, type Contact } from './collision';
+import { resolveCollision, supportHeight, type Contact } from './collision';
 
 /** What the player wants, independent of the device. Every axis is in [-1, 1]. */
 export interface FlightIntent {
@@ -21,7 +21,10 @@ export interface PlayerIntent extends BirdIntent {
   drop: boolean;
 }
 
-export type BirdMode = 'flying' | 'falling' | 'walking' | 'takingOff';
+export type BirdMode = 'flying' | 'landing' | 'falling' | 'walking' | 'takingOff';
+
+/** In the air and under the player's control. */
+export const isAirborne = (mode: BirdMode) => mode === 'flying' || mode === 'landing';
 
 /** Metres, seconds and radians. Y is up; yaw 0 flies towards -Z. */
 export interface BirdState {
@@ -46,6 +49,8 @@ export interface BirdState {
   landsIn: number;
   /** The heading to fly off in, used only while taking off and otherwise 0. */
   launchYaw: number;
+  /** After a landing, until the player lets go of down. Down does not walk the bird backwards meanwhile. */
+  holdsDown: boolean;
 }
 
 export const MAX_TURN_RATE = 2;
@@ -55,7 +60,7 @@ export const BIRD_RADIUS = 0.2;
 export const STAND_HEIGHT = 0.07;
 const MAX_PITCH = 0.75;
 
-const CRUISE_SPEED = 14;
+export const CRUISE_SPEED = 14;
 /** Approached in the steepest climb. */
 const MIN_SPEED = 10;
 /** Approached in the steepest dive. */
@@ -64,12 +69,27 @@ const MAX_SPEED = 22;
 /** How quickly each value approaches its target, per second. */
 const TURN_RESPONSE = 6;
 const PITCH_RESPONSE = 5;
-const SPEED_RESPONSE = 1;
+export const SPEED_RESPONSE = 1;
 
-const MIN_HEIGHT = 1;
+/** Lowest flight above the street or a roof. */
+const MIN_CLEARANCE = 1;
 const MAX_HEIGHT = 150;
-/** Within this distance of the ground or the ceiling the bird gradually levels out. */
+/** Within this distance of the lowest flight or the ceiling the bird gradually levels out. */
 const FLARE_DISTANCE = 8;
+/** How quickly the bird levels out when it is too steep for the surface below, which may be a sudden roof, per second. */
+const FLARE_RESPONSE = 12;
+/** A descent also minds the roofs that the bird reaches within these times, in seconds. */
+const LOOK_AHEAD_TIMES = [0.15, 0.3];
+/** A bird below the lowest flight rises: radians of pitch per metre that is missing, and the most. */
+const RISE_PER_METRE = 0.5;
+const MAX_RISE_PITCH = 0.3;
+
+/** Input that starts a landing. Weaker input only descends, so that the bird can skim along the surface. */
+const LAND_INTENT = -0.5;
+/** A landing starts this close to the surface, in metres. */
+export const LAND_HEIGHT = 3;
+/** A bird that meets a surface from above faster than this falls instead of landing, in m/s. */
+export const HARD_TOUCH = 6;
 
 /** Part of the speed along the surface that is left after a hit. */
 const BOUNCE_KEPT = 0.25;
@@ -91,6 +111,7 @@ export const START: Readonly<BirdState> = {
   vz: 0,
   landsIn: 0,
   launchYaw: 0,
+  holdsDown: false,
 };
 
 export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -99,8 +120,29 @@ export const clamp = (value: number, min: number, max: number) => Math.min(max, 
 export const ease = (value: number, target: number, rate: number, dt: number) =>
   value + (target - value) * (1 - Math.exp(-rate * dt));
 
-/** Steepest pitch allowed at this distance from the ground or the ceiling. */
+/** Steepest pitch allowed at this distance from the lowest flight or the ceiling. */
 const pitchLimit = (distance: number) => MAX_PITCH * clamp(distance / FLARE_DISTANCE, 0, 1);
+
+/** Height of the street or the roof right below the bird. */
+export const surfaceBelow = ({ x, y, z }: BirdState, buildings: readonly Building[]) =>
+  supportHeight(x, z, y - STAND_HEIGHT, buildings);
+
+/** The wanted pitch, or the lowest one allowed above the surfaces below and just ahead. */
+function flarePitch(bird: BirdState, wanted: number, buildings: readonly Building[]): number {
+  let surface = surfaceBelow(bird, buildings);
+  const room = bird.y - MIN_CLEARANCE - surface;
+  if (room < 0) return Math.max(wanted, Math.min(MAX_RISE_PITCH, -room * RISE_PER_METRE));
+  if (wanted >= 0) return wanted;
+  const { vx, vz } = velocity(bird);
+  for (const time of LOOK_AHEAD_TIMES) {
+    const ahead = { ...bird, x: bird.x + vx * time, z: bird.z + vz * time };
+    surface = Math.max(surface, surfaceBelow(ahead, buildings));
+  }
+  return Math.max(wanted, -pitchLimit(bird.y - MIN_CLEARANCE - surface));
+}
+
+const wantsToLand = (bird: BirdState, { climb }: FlightIntent, buildings: readonly Building[]) =>
+  climb <= LAND_INTENT && bird.y - surfaceBelow(bird, buildings) <= LAND_HEIGHT;
 
 /** Climbing costs speed, diving gains it. */
 function targetSpeed(pitch: number): number {
@@ -115,7 +157,7 @@ export function velocity({ yaw, pitch, speed }: BirdState) {
 }
 
 /** The bird bounces off the surface it hit and starts to fall. `towards` is its speed along the normal, negative. */
-function startFall(bird: BirdState, { nx, ny, nz }: Contact, towards: number): BirdState {
+export function startFall(bird: BirdState, { nx, ny, nz }: Omit<Contact, 'x' | 'y' | 'z'>, towards: number): BirdState {
   const { vx, vy, vz } = velocity(bird);
   const flat = Math.hypot(nx, nz);
   const bounce = flat > 0 ? BOUNCE_SPEED / flat : 0;
@@ -130,14 +172,23 @@ function startFall(bird: BirdState, { nx, ny, nz }: Contact, towards: number): B
   };
 }
 
-/** Moves the bird along its heading for a part of a step. Flying into a building starts a fall. */
+/** Turns by the same rules in flight and while landing. */
+export function steer(bird: BirdState, turn: number, dt: number): Pick<BirdState, 'yaw' | 'turnRate'> {
+  const turnRate = ease(bird.turnRate, clamp(turn, -1, 1) * MAX_TURN_RATE, TURN_RESPONSE, dt);
+  return { turnRate, yaw: bird.yaw + turnRate * dt };
+}
+
+/** Shorter moves than the radius keep the centre of the bird out of buildings, so it always stops at the side it hits. */
+export const movesPerStep = (speed: number, dt: number) => Math.floor((speed * dt) / BIRD_RADIUS) + 1;
+
+/** Moves the bird along its heading for a part of a step. Flying into a building starts a fall, a soft touch of a roof a landing. */
 function move(bird: BirdState, dt: number, buildings: readonly Building[]): BirdState {
   const { vx, vy, vz } = velocity(bird);
   let moved: BirdState = {
     ...bird,
     x: bird.x + vx * dt,
     // The flare already holds the limits; the clamp only guards against very long steps.
-    y: clamp(bird.y + vy * dt, MIN_HEIGHT, MAX_HEIGHT),
+    y: clamp(bird.y + vy * dt, BIRD_RADIUS, MAX_HEIGHT),
     z: bird.z + vz * dt,
   };
   // Twice, because the bird can leave one building while it hits another, such as a chimney on a roof.
@@ -146,31 +197,32 @@ function move(bird: BirdState, dt: number, buildings: readonly Building[]): Bird
     if (!contact) break;
     moved = { ...moved, x: contact.x, y: contact.y, z: contact.z };
     const towards = vx * contact.nx + vy * contact.ny + vz * contact.nz;
-    if (towards < 0) return startFall(moved, contact, towards);
+    if (towards >= 0) continue;
+    const onTop = contact.nx === 0 && contact.nz === 0;
+    if (onTop && towards > -HARD_TOUCH) return { ...moved, mode: 'landing' };
+    return startFall(moved, contact, towards);
   }
   return moved;
 }
 
-/** Flies for one step. A bird that hits a building comes back `falling`. */
+/** Flies for one step. A bird that hits a building comes back `falling`, one that is about to land `landing`. */
 export function stepFlight(
   bird: BirdState,
   intent: FlightIntent,
   dt: number,
   buildings: readonly Building[],
 ): BirdState {
-  const turnRate = ease(bird.turnRate, clamp(intent.turn, -1, 1) * MAX_TURN_RATE, TURN_RESPONSE, dt);
-  const yaw = bird.yaw + turnRate * dt;
-  const pitch = clamp(
-    ease(bird.pitch, clamp(intent.climb, -1, 1) * MAX_PITCH, PITCH_RESPONSE, dt),
-    -pitchLimit(bird.y - MIN_HEIGHT),
-    pitchLimit(MAX_HEIGHT - bird.y),
-  );
+  const { yaw, turnRate } = steer(bird, intent.turn, dt);
+  const steered = ease(bird.pitch, clamp(intent.climb, -1, 1) * MAX_PITCH, PITCH_RESPONSE, dt);
+  // Eased, because the lowest pitch jumps where the edge of a roof passes below.
+  const flared = flarePitch(bird, steered, buildings);
+  const raised = Math.max(steered, Math.min(flared, ease(bird.pitch, flared, FLARE_RESPONSE, dt)));
+  const pitch = Math.min(raised, pitchLimit(MAX_HEIGHT - bird.y));
   const speed = ease(bird.speed, targetSpeed(pitch), SPEED_RESPONSE, dt);
-  // Shorter moves than the radius keep the centre of the bird out of buildings, so it always stops at the side it hits.
-  const parts = Math.floor((speed * dt) / BIRD_RADIUS) + 1;
+  const parts = movesPerStep(speed, dt);
   let moved: BirdState = { ...bird, yaw, pitch, speed, turnRate };
   for (let i = 0; i < parts && moved.mode === 'flying'; i++) moved = move(moved, dt / parts, buildings);
-  return moved;
+  return moved.mode === 'flying' && wantsToLand(moved, intent, buildings) ? { ...moved, mode: 'landing' } : moved;
 }
 
 const mix = (a: number, b: number, alpha: number) => a * (1 - alpha) + b * alpha;
@@ -191,5 +243,6 @@ export function blendBird(from: BirdState, to: BirdState, alpha: number, out: Bi
   // It starts from its full value, not from 0.
   out.landsIn = from.mode === to.mode ? mix(from.landsIn, to.landsIn, alpha) : to.landsIn;
   out.launchYaw = mix(from.launchYaw, to.launchYaw, alpha);
+  out.holdsDown = to.holdsDown;
   return out;
 }

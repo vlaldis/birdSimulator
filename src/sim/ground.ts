@@ -57,7 +57,7 @@ interface Move {
  * Moves the bird horizontally. Walls cancel all movement into them, but only slowly push out a bird that already
  * overlaps them, for example after it dropped off the edge of a roof.
  */
-function moveAtWalls(bird: BirdState, vx: number, vz: number, dt: number, buildings: readonly Building[]): Move {
+export function moveAtWalls(bird: BirdState, vx: number, vz: number, dt: number, buildings: readonly Building[]): Move {
   const feet = bird.y - STAND_HEIGHT;
   const wallAt = (x: number, z: number) => {
     const contact = resolveWalls(x, z, feet, BIRD_RADIUS, buildings);
@@ -131,7 +131,7 @@ export function stepWalk(
 ): BirdState {
   if (intent.takeOff) {
     const launchYaw = findLaunchYaw(bird, intent.turn, buildings);
-    return { ...bird, mode: 'takingOff', speed: 0, turnRate: 0, launchYaw };
+    return { ...bird, mode: 'takingOff', speed: 0, turnRate: 0, launchYaw, holdsDown: false };
   }
 
   const turnRate = ease(bird.turnRate, clamp(intent.turn, -1, 1) * WALK_TURN_RATE, WALK_RESPONSE, dt);
@@ -142,7 +142,8 @@ export function stepWalk(
 
   // Ease towards the speed that the walls allow. Easing towards the wanted speed and losing a part of it to the wall
   // in every step would leave a bird that walks along a wall at a crawl.
-  const wanted = walkingSpeed(intent.climb);
+  const holdsDown = bird.holdsDown && intent.climb < -WALK_THRESHOLD;
+  const wanted = holdsDown ? 0 : walkingSpeed(intent.climb);
   const free = moveAtWalls(bird, forwardX * wanted, forwardZ * wanted, dt, buildings);
   const possible = free.vx * forwardX + free.vz * forwardZ;
   const speed = ease(bird.speed, possible, WALK_RESPONSE, dt);
@@ -158,9 +159,9 @@ export function stepWalk(
   const moved = moveAtWalls(bird, vx, vz, dt, buildings);
   const feet = bird.y - STAND_HEIGHT;
   const support = supportHeight(moved.x, moved.z, feet, buildings);
-  const next: BirdState = { ...bird, x: moved.x, z: moved.z, yaw, pitch, turnRate };
+  const next: BirdState = { ...bird, x: moved.x, z: moved.z, yaw, pitch, turnRate, holdsDown };
   if (support < feet - ROUNDING) {
-    return { ...next, mode: 'falling', speed: 0, turnRate: 0, vx: moved.vx, vy: 0, vz: moved.vz };
+    return { ...next, mode: 'falling', speed: 0, turnRate: 0, holdsDown: false, vx: moved.vx, vy: 0, vz: moved.vz };
   }
   return { ...next, y: support + STAND_HEIGHT, speed: moved.vx * forwardX + moved.vz * forwardZ };
 }

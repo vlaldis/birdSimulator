@@ -24,7 +24,7 @@ export interface BirdClock {
   stride: number;
   /** Seconds since the mode changed. */
   time: number;
-  /** Seconds that the current or the last fall takes in all. */
+  /** Seconds that the current or the last fall takes in all; 0 after a landing on the feet. */
   fall: number;
   /** Somersaults in that fall. */
   turns: number;
@@ -81,6 +81,7 @@ const TAU = Math.PI * 2;
 const LEVEL_FLAP_HZ = 5;
 const CLIMB_FLAP_HZ = 10;
 const TAKE_OFF_FLAP_HZ = 9;
+const LANDING_FLAP_HZ = 7;
 const STEEP_CLIMB = 0.75;
 /** Flapping fades out between these two pitches. */
 const GLIDE_STARTS = -0.1;
@@ -93,6 +94,9 @@ export const FLIGHT_BOUNCE = 0.14;
 const LEAN_LIFT = 0.035;
 /** The most that the bounce raises a bird of bounciness 1, in metres. */
 export const HIGHEST_BOUNCE = FLIGHT_BOUNCE * MAX_HEIGHT + LEAN_LIFT;
+
+/** How far the body is raised while the bird brakes to land. */
+const LANDING_PITCH = 0.65;
 
 /** Shortest falls with a somersault, in seconds: about 1.5 m after a hit, and 3 m after a step off an edge. */
 const HIT_FALL = 0.33;
@@ -171,6 +175,7 @@ export function restartClock(clock: BirdClock, motion: BirdMotion, from: BirdMod
     clock.fall = motion.landsIn;
     clock.turns = somersaults(clock.fall, from);
   }
+  if (motion.mode === 'landing') clock.fall = clock.turns = 0;
   // A take-off begins with a full downstroke.
   if (motion.mode === 'takingOff') clock.flap = 0;
   // Flight begins with the strokes that throw the bird up.
@@ -181,6 +186,7 @@ export function advanceClock(clock: BirdClock, motion: BirdMotion, dt: number): 
   clock.time += dt;
   if (motion.mode === 'walking') clock.stride += stepsPerSecond(motion.speed) * dt;
   else if (motion.mode === 'takingOff') clock.flap += TAU * TAKE_OFF_FLAP_HZ * dt;
+  else if (motion.mode === 'landing') clock.flap += TAU * LANDING_FLAP_HZ * dt;
   else {
     const climb = ease(motion.pitch, 0, STEEP_CLIMB);
     clock.flap += TAU * (LEVEL_FLAP_HZ + (CLIMB_FLAP_HZ - LEVEL_FLAP_HZ) * climb) * dt;
@@ -193,6 +199,8 @@ export function poseBird(clock: BirdClock, motion: BirdMotion, out: BirdPose, bo
   switch (motion.mode) {
     case 'flying':
       return poseFlight(clock, motion, bounciness, out);
+    case 'landing':
+      return poseLanding(clock.flap, motion, out);
     case 'falling':
       return poseFall(clock, motion, out);
     case 'walking':
@@ -299,9 +307,32 @@ function addBounce(bounces: number, weight: number, rest: number, out: BirdPose)
   out.leftFootUp = play * (0.005 - 0.02 * rise);
 }
 
+/** Brakes with raised body, spread wings and tail, and reaches for the ground with its feet. */
+function poseLanding(phase: number, motion: BirdMotion, out: BirdPose): BirdPose {
+  resetGround(out);
+  poseWings(phase, 0.75, out);
+  out.innerWing += 0.3;
+  // The wings push forward against the air.
+  out.wingSweep -= 0.2;
+  out.pitch = LANDING_PITCH;
+  out.bank = clamp(0.2 * motion.turnRate, -MAX_BANK, MAX_BANK);
+  out.tailYaw = 0.54 * out.bank;
+  // Not down, where it would reach the ground before the feet.
+  out.tailPitch = 0.35;
+  out.tailSpread = 1.8;
+  // The eyes stay on the landing place.
+  out.headPitch = -LANDING_PITCH - 0.1;
+  out.headRoll = -0.65 * out.bank;
+  out.headYaw = 0.39 * out.bank;
+  out.legExtend = 1;
+  out.rightFootForward = 0.03;
+  out.leftFootForward = 0.022;
+  return out;
+}
+
 /** Full turns in a fall of this length after this mode. A short one is only a stumble, such as a step off a chimney. */
 export function somersaults(fall: number, from: BirdMode | undefined): number {
-  const shortest = from === 'flying' ? HIT_FALL : STEP_FALL;
+  const shortest = from === 'flying' || from === 'landing' ? HIT_FALL : STEP_FALL;
   return fall < shortest ? 0 : Math.max(1, Math.round(fall / TURN_TIME));
 }
 
@@ -379,7 +410,7 @@ function poseWalk({ stride, time, fall, turns }: BirdClock, motion: BirdMotion, 
   // Just after a fall: a squashed landing, a swaying head and an indignant shake of the feathers.
   const squash = Math.exp(-time * 9) * Math.cos(time * 16);
   const impact = fall > 0 ? (turns > 0 ? 0.5 : 0.25) + 0.5 * ease(fall, 0.3, 0.8) : 0;
-  const dazed = (0.5 + 0.5 * impact) * (1 - ease(time, 0.5, 1.5)) * (1 - 0.6 * moving);
+  const dazed = (fall > 0 ? 0.5 + 0.5 * impact : 0) * (1 - ease(time, 0.5, 1.5)) * (1 - 0.6 * moving);
   const shake = ease(time, 1.4, 1.55) * (1 - ease(time, 1.75, 2)) * Math.sin(time * 62);
   const resting = (1 - moving) * ease(time, 2, 2.6);
 
