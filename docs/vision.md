@@ -14,6 +14,7 @@ The source of truth for what the game should be. Agents decide open details in t
 - When the bird collides with a building, it falls to the ground. The fall is quick and funny, with a somersault.
 - On the ground the bird walks until the player presses the take-off button.
 - Controls: keyboard and mouse, or a gamepad.
+- The left mouse button is an attack on a person and an attack on food. The attack uses the beak; pooping has its own control.
 - The player can look at the bird from all sides: with the secondary stick on a gamepad, and with the usual mouse control on a PC.
 - The game runs on a local computer, offline. There is no online version.
 - The look is colourful, stylised low-poly. Models and animations are generated in code. See "Look and animation".
@@ -38,8 +39,9 @@ Chosen by agents, not by the owner. Change them when the owner says otherwise.
 - Single player, third-person camera, 3D, comic and non-gory tone.
 - Eating restores energy and refills the ammunition for pooping, which ties food to the main goal.
 - Until there is food, pooping needs no ammunition. At most one drop every 0.4 s.
-- Pooping is the left mouse button once the mouse is captured, `E`, or `X` or the right trigger on a gamepad. It works in flight and while walking, not during a fall or a take-off.
+- Pooping is `E`, or `X` or the right trigger on a gamepad. It works in flight and while walking, not during a fall or a take-off.
 - A hit is forgiving: within 0.7 m of a person, after a fall of at least 1 m. One drop hits one person.
+- A gentle aim assist bends a drop that would land up to 2.5 m from a clean person so that it hits them, by at most 2 m/s and never through a wall. Without it the moment to press would be shorter than a player's reaction.
 - The score is the number of people hit. A person counts again once clean, after 45 s; hitting a dirty one changes nothing. A miss ends the series of hits in a row, unless the drop fell less than 1 m, such as onto the roof that the bird walks on.
 - A ring shows in flight where a drop would land. After a hit, a small picture shows the victim, whom the bird has already passed.
 - People are adults of varied looks, which never affect the rules. They walk on pavements, cross on zebras and walk around the bird; they neither block nor hurt it. A victim jumps, shakes a fist and hurries on.
