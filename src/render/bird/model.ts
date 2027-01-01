@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { STAND_HEIGHT } from '../../sim/flight';
 import { addFeather, FacetBuilder, facetHeight, levelRing, sectionRing, type Point, type Section } from './geometry';
 import {
+  HIGHEST_BOUNCE,
   advanceClock,
   blendPose,
   createClock,
@@ -21,6 +22,8 @@ export interface BirdModel {
   applyPose(pose: BirdPose): void;
   /** Advances the animation and poses the bird. */
   update(motion: BirdMotion, dt: number): void;
+  /** Height of the drawn body this far behind its middle, from the middle of the real bird, in metres. */
+  heightBehind(distance: number): number;
 }
 
 const SEGMENTS = 12;
@@ -97,7 +100,7 @@ export function createBird(species: BirdSpecies): BirdModel {
   const material = createMaterial();
   const skin = createSkin(parts, material);
   // Around every pose, so that it needs no new measurement for each of them.
-  skin.boundingSphere = new THREE.Sphere(new THREE.Vector3(), species.length);
+  skin.boundingSphere = new THREE.Sphere(new THREE.Vector3(), species.length + HIGHEST_BOUNCE * species.bounciness);
   object.add(skin);
 
   const hip = new THREE.Vector3();
@@ -173,6 +176,7 @@ export function createBird(species: BirdSpecies): BirdModel {
   return {
     object,
     applyPose,
+    heightBehind: (distance) => body.position.y - distance * Math.sin(body.rotation.x),
     update(motion, dt) {
       if (motion.mode !== mode) {
         // The first pose has nothing to blend from.

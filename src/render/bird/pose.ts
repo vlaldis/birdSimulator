@@ -1,5 +1,5 @@
 import type { BirdMode } from '../../sim/flight';
-import { BOUNCE_HZ, createBeat, readBounce } from './bounce';
+import { BOUNCE_HZ, createBeat, MAX_HEIGHT, readBounce } from './bounce';
 
 /** The part of the bird's state that shapes its pose. */
 export interface BirdMotion {
@@ -91,6 +91,8 @@ const TOP_SPEED = 22;
 export const FLIGHT_BOUNCE = 0.14;
 /** Raises the bounce in the steepest lean by this many metres, because one wing then reaches far down. */
 const LEAN_LIFT = 0.035;
+/** The most that the bounce raises a bird of bounciness 1, in metres. */
+export const HIGHEST_BOUNCE = FLIGHT_BOUNCE * MAX_HEIGHT + LEAN_LIFT;
 
 /** Shortest falls with a somersault, in seconds: about 1.5 m after a hit, and 3 m after a step off an edge. */
 const HIT_FALL = 0.33;

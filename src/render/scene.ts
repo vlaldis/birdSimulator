@@ -3,6 +3,7 @@ import type { Building } from '../sim/city';
 import type { BuildingDesign } from '../sim/city-design';
 import type { BirdState } from '../sim/flight';
 import type { LookIntent } from '../sim/look';
+import { TAIL } from '../sim/poop';
 import type { Landing, StreetLife } from '../sim/street-life';
 import { createContactSpot } from './bird/contact-spot';
 import { createLooseFeathers } from './bird/feathers';
@@ -109,7 +110,7 @@ export function createView(
     // Shadows are needed where the player looks, which is not always ahead of the bird.
     environment.update(state.x, state.z, state.yaw + angles.yaw);
     people.update(life.people, camera, alpha);
-    poop.update(life, landing, frameSeconds, alpha);
+    poop.update(life, landing, frameSeconds, alpha, bird.heightBehind(TAIL));
     camera.updateMatrixWorld();
     poop.fadeMarker(aimBadge.update(poop.aim, camera, covered, frameSeconds));
     renderer.render(scene, camera);

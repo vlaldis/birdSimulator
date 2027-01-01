@@ -57,6 +57,26 @@ describe('drops', () => {
     expect(count({ splats: [{ ...splat, age: 0.1 }] })).toBeGreaterThan(5);
     expect(count({ splats: [{ ...splat, age: 1 }] })).toBe(0);
   });
+
+  it('leave at the drawn tail, never rise and join their real path before they can hit', () => {
+    const drop = { id: 1, x: 2, y: 20, z: 3, vx: 0, vy: 0, vz: -14, fallen: 0 };
+    const falling = life({ drops: [drop] });
+    const matrix = new THREE.Matrix4();
+    const place = new THREE.Vector3();
+    let last = Infinity;
+    for (let fallen = 0; fallen <= 1.5; fallen += 0.01) {
+      Object.assign(drop, { y: 20 - fallen, fallen });
+      // The bird bounces on, which must not move a drop that has left it.
+      drops.update(falling, 0, fallen === 0 ? 0.16 : -0.05);
+      (drops.object as THREE.InstancedMesh).getMatrixAt(0, matrix);
+      place.setFromMatrixPosition(matrix);
+      if (fallen === 0) expect(place.y).toBeCloseTo(20.16);
+      if (fallen >= 1) expect(place.y).toBeCloseTo(20 - fallen);
+      expect(place.y).toBeLessThan(last);
+      expect([place.x, place.z]).toEqual([2, 3]);
+      last = place.y;
+    }
+  });
 });
 
 describe('splatSize', () => {

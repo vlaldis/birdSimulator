@@ -93,6 +93,20 @@ describe('createBird', () => {
     }
   }, 20_000);
 
+  it('stays inside the sphere that decides whether it is drawn, also when a species bounces more', () => {
+    for (const bounciness of [0, 1, 1.5]) {
+      const bird = createBird({ ...NANDAY, bounciness });
+      const sphere = (meshesOf(bird.object)[0] as THREE.SkinnedMesh).boundingSphere!;
+      for (const [pitch, turnRate] of [[0, 0], [0.75, 0], [-0.7, 0], [0, MAX_TURN_RATE]] as const) {
+        for (let i = 0; i < 150; i++) {
+          bird.update({ ...LEVEL, pitch, turnRate }, 1 / 60);
+          const furthest = vertices(bird.object).reduce((most, point) => Math.max(most, point.length()), 0);
+          expect(furthest).toBeLessThan(sphere.radius);
+        }
+      }
+    }
+  }, 20_000);
+
   it('leaves flight without a jump at any moment of a bounce', () => {
     for (const mode of ['falling', 'walking', 'takingOff'] as const) {
       for (let frames = 120; frames < 180; frames += 4) {
