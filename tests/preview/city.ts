@@ -235,7 +235,7 @@ function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[])
       score.hits++;
       score.lastHitPerson = victim.id;
       score.lastHitAge = 0.3;
-      splatCam.update(life, score, { ...state, x: victim.x, z: victim.z, yaw }, 1, 0);
+      splatCam.update(life, score, createAttack(), { ...state, x: victim.x, z: victim.z, yaw }, 1);
       splatCam.render(renderer, scene);
       Object.assign(victim, before);
     },

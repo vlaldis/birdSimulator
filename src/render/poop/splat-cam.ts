@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import type { Building } from '../../sim/city';
 import { isAirborne, type BirdState } from '../../sim/flight';
-import type { Person, Score, StreetLife } from '../../sim/street-life';
+import type { Attack, Person, Score, StreetLife } from '../../sim/street-life';
 import { CAMERA_NEAR } from '../chase-camera';
+import { createCloseUp, SHOW_TIME, type CloseUp } from './close-up';
 
 export interface SplatCam {
-  /** Shows the last person hit for a moment. Call it after the step, before `render`. */
-  update(life: StreetLife, score: Readonly<Score>, bird: Readonly<BirdState>, alpha: number, dt: number): void;
+  /**
+   * Shows the person whom this player just hit, or else the one whom they just pecked. Call it after the step, before
+   * `render`.
+   */
+  update(life: StreetLife, score: Readonly<Score>, attack: Readonly<Attack>, bird: Readonly<BirdState>, alpha: number): void;
   /** Draws the panel over the finished picture, if it is open. */
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void;
 }
@@ -21,8 +25,6 @@ export interface SplatCamOptions {
   prepare(camera: THREE.PerspectiveCamera): void;
 }
 
-/** Seconds after the hit. */
-export const SHOW_TIME = 2;
 const SLIDE_TIME = 0.14;
 
 /** Directions to choose from, evenly around the victim. */
@@ -61,9 +63,14 @@ const STYLE = `
 `;
 const LABEL_STYLE = `
   position: absolute; left: 50%; bottom: -20px; transform: translateX(-50%) rotate(-3deg);
-  padding: 2px 16px 4px; border-radius: 12px; background: #ffd60a; color: #18263a;
+  padding: 2px 16px 4px; border-radius: 12px;
   font: 900 24px/1.2 system-ui, sans-serif; letter-spacing: 1px;
 `;
+/** Yellow is for a hit that counts, as in the score; the other one is the colour of the mark over the target. */
+const LABELS: Record<NonNullable<CloseUp['kind']>, { text: string; background: string; color: string }> = {
+  splat: { text: 'SPLAT!', background: '#ffd60a', color: '#18263a' },
+  peck: { text: 'EEEK!', background: '#ff4f5e', color: '#fff' },
+};
 
 /** Whether the straight line between two points passes a box, grown by the margin. */
 function isBlocked(from: THREE.Vector3, to: THREE.Vector3, { x, z, width, depth, height }: Building): boolean {
@@ -150,7 +157,6 @@ export function createSplatCam({ container, solids, hidden, prepare }: SplatCamO
   frame.style.cssText = STYLE;
   const label = document.createElement('div');
   label.style.cssText = LABEL_STYLE;
-  label.textContent = 'SPLAT!';
   frame.append(label);
   container.append(frame);
 
@@ -159,39 +165,44 @@ export function createSplatCam({ container, solids, hidden, prepare }: SplatCamO
   const background = new THREE.Color(0xf1e2c8);
   const previousClear = new THREE.Color();
   const wasVisible: boolean[] = [];
-  let victim = -1;
-  let hits = 0;
+  const findCloseUp = createCloseUp();
+  let shot = 0;
   let angle = 0;
   /** Share of the panel that is on the screen. */
   let shown = 0;
-  /** The same at the moment of the last hit. */
-  let shownAtHit = 0;
+  /** The same when the person in it came in. */
+  let shownBefore = 0;
 
   return {
-    update({ people }, score, bird, alpha) {
-      const open = score.lastHitPerson >= 0 && score.lastHitAge < SHOW_TIME;
-      // Ids are positions in the list unless somebody reorders it.
-      const person = open ? findPerson(people, score.lastHitPerson) : undefined;
-      if (!person) {
+    update({ people }, score, attack, bird, alpha) {
+      const closeUp = findCloseUp(people, score, attack);
+      const { kind, person, age } = closeUp;
+      if (!kind || !person) {
         shown = 0;
         frame.style.display = 'none';
         return;
       }
       const x = person.previousX + (person.x - person.previousX) * alpha;
       const z = person.previousZ + (person.z - person.previousZ) * alpha;
-      if (victim !== person.id || hits !== score.hits) {
-        victim = person.id;
-        hits = score.hits;
-        shownAtHit = shown;
+      if (shot !== closeUp.shot) {
+        shot = closeUp.shot;
+        shownBefore = shown;
+        const { text, background, color } = LABELS[kind];
+        frame.dataset['kind'] = kind;
+        label.textContent = text;
+        label.style.background = background;
+        label.style.color = color;
         const ahead = isAirborne(bird.mode) ? bird.speed * LOOK_AHEAD : 0;
         const birdX = bird.x + Math.sin(bird.yaw) * ahead;
         const birdZ = bird.z - Math.cos(bird.yaw) * ahead;
-        angle = chooseAngle(person, Math.atan2(birdX - x, z - birdZ), people, solids);
+        // A startled person does not turn to the bird.
+        const facing = kind === 'splat' ? Math.atan2(birdX - x, z - birdZ) : person.yaw;
+        angle = chooseAngle(person, facing, people, solids);
       }
-      shown = slideAt(score.lastHitAge, shownAtHit);
+      shown = slideAt(age, shownBefore);
       place(x, z, angle, camera.position);
       head.set(x, TARGET_HEIGHT, z);
-      camera.position.lerp(head, ZOOM * (score.lastHitAge / SHOW_TIME));
+      camera.position.lerp(head, ZOOM * (age / SHOW_TIME));
       camera.lookAt(head);
     },
     render(renderer, scene) {
@@ -229,9 +240,4 @@ export function createSplatCam({ container, solids, hidden, prepare }: SplatCamO
       hidden.forEach((object, i) => (object.visible = wasVisible[i]!));
     },
   };
-}
-
-function findPerson(people: readonly Person[], id: number): Person | undefined {
-  const person = people[id];
-  return person?.id === id ? person : people.find((other) => other.id === id);
 }

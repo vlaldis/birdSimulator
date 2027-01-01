@@ -4,9 +4,9 @@ import type { Aim } from './marker';
 export interface AimBadge {
   /**
    * `covered` is the height in CSS pixels at the bottom of the window where something lies over the picture. Returns
-   * 1 when the badge shows the landing, and 0 when the ring has to.
+   * 1 when the badge shows the landing, and 0 when the ring has to. `veil` hides it, from 0 to 1.
    */
-  update(aim: Aim, camera: THREE.PerspectiveCamera, covered: number, dt: number): 0 | 1;
+  update(aim: Aim, camera: THREE.PerspectiveCamera, covered: number, dt: number, veil?: number): 0 | 1;
 }
 
 /** Where to draw the badge, in CSS pixels from the middle of the window, to the right and down. */
@@ -92,7 +92,7 @@ export function createAimBadge(container: HTMLElement): AimBadge {
   let free = -1;
   let visible = false;
   return {
-    update(aim, camera, covered, dt) {
+    update(aim, camera, covered, dt, veil = 0) {
       free = free < 0 ? covered : free + (covered - free) * (1 - Math.exp(-RESPONSE * dt));
       let show = false;
       if (aim.visible) {
@@ -106,6 +106,7 @@ export function createAimBadge(container: HTMLElement): AimBadge {
       visible = show;
       if (!show) return 0;
       const size = (1 + (BRIGHT_SIZE - 1) * aim.brightness) * aim.pulse;
+      element.style.opacity = String(1 - veil);
       element.style.color = aim.color.getStyle();
       element.style.transform = `translate(${place.x}px, ${place.y}px) scale(${size})`;
       arrow.setAttribute('transform', `rotate(${THREE.MathUtils.radToDeg(place.angle)})`);

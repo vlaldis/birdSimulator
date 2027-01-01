@@ -5,6 +5,7 @@ import type { BirdState } from '../sim/flight';
 import type { LookIntent } from '../sim/look';
 import { TAIL } from '../sim/poop';
 import type { Attack, Landing, Score, StreetLife } from '../sim/street-life';
+import { createAimVeil } from './attack/aim-veil';
 import { createTargetMarker } from './attack/target-marker';
 import { createContactSpot } from './bird/contact-spot';
 import { createLooseFeathers } from './bird/feathers';
@@ -88,6 +89,7 @@ export function createView(
   const follow = createChaseCamera(solids);
 
   const aimBadge = createAimBadge(container);
+  const veilAim = createAimVeil();
   let shown: Picture;
   const splatCam = createSplatCam({
     container,
@@ -124,12 +126,13 @@ export function createView(
     poop.update(life, landing, frameSeconds, alpha, bird.heightBehind(TAIL));
     camera.updateMatrixWorld();
     targetMarker.update(attack, state, life.people, camera, alpha, frameSeconds);
-    const badge = aimBadge.update(poop.aim, camera, covered, frameSeconds);
+    const veil = veilAim(attack, frameSeconds);
+    const badge = aimBadge.update(poop.aim, camera, covered, frameSeconds, veil);
     // Close to the surface the ring would fill the picture around a landing bird.
     const near = landing ? 1 - THREE.MathUtils.smoothstep(state.y - landing.y, NO_RING_HEIGHT, FULL_RING_HEIGHT) : 0;
-    poop.fadeMarker(Math.max(badge, near));
+    poop.fadeMarker(Math.max(badge, near, veil));
     renderer.render(scene, camera);
-    splatCam.update(life, score, state, alpha, frameSeconds);
+    splatCam.update(life, score, attack, state, alpha);
     splatCam.render(renderer, scene);
     return pose;
   };
