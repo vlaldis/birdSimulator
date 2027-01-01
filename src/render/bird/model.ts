@@ -15,13 +15,14 @@ import {
   type BirdPose,
 } from './pose';
 import type { BirdSpecies } from './species';
+import { addPeck, addSwoop, STRIKE_ROOM, type Strike } from './strike';
 
 export interface BirdModel {
   /** Faces -Z, origin at the body centre. The caller sets position and yaw only. */
   object: THREE.Group;
   applyPose(pose: BirdPose): void;
-  /** Advances the animation and poses the bird. */
-  update(motion: BirdMotion, dt: number): void;
+  /** Advances the animation and poses the bird. Without a strike it does not attack. */
+  update(motion: BirdMotion, dt: number, strike?: Strike): void;
   /** Height of the drawn body this far behind its middle, from the middle of the real bird, in metres. */
   heightBehind(distance: number): number;
 }
@@ -30,6 +31,10 @@ const SEGMENTS = 12;
 /** How long the bird takes to change its pose with the mode, in seconds. */
 const BLEND_TIME = 0.25;
 const LEGS_OUT_TIME = 0.1;
+/** How quickly the bird gets into the pose of a swoop and out of it, per second. */
+const SWOOP_RESPONSE = 14;
+/** How far the lower bill opens, in radians. */
+const GAPE = 0.85;
 /** Where a standing foot is behind the centre of the body, in metres. */
 const STANDING_FOOT_Z = 0.004;
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -67,6 +72,8 @@ export function createBird(species: BirdSpecies): BirdModel {
   joint(body, bodyGeometry(species, palette), 0, 0, 0);
   const headZ = -0.43 * bodyLength;
   const head = joint(body, headGeometry(species, palette), 0, 0.09 * bodyWidth, headZ);
+  const hinge = billPoint(species.proportions, -0.3, 0.1);
+  const jaw = joint(head, lowerBillGeometry(species, palette).translate(0, -hinge[0], -hinge[1]), 0, ...hinge);
   const tail = joint(body, tailGeometry(species, palette), 0, 0.08 * bodyWidth, 0.42 * bodyLength);
 
   const armGeometry = innerWingGeometry(species, palette);
@@ -100,7 +107,7 @@ export function createBird(species: BirdSpecies): BirdModel {
   const material = createMaterial();
   const skin = createSkin(parts, material);
   // Around every pose, so that it needs no new measurement for each of them.
-  skin.boundingSphere = new THREE.Sphere(new THREE.Vector3(), species.length + HIGHEST_BOUNCE * species.bounciness);
+  skin.boundingSphere = new THREE.Sphere(new THREE.Vector3(), species.length + HIGHEST_BOUNCE * species.bounciness + STRIKE_ROOM);
   object.add(skin);
 
   const hip = new THREE.Vector3();
@@ -136,11 +143,14 @@ export function createBird(species: BirdSpecies): BirdModel {
 
   const applyPose = (pose: BirdPose) => {
     body.position.y = pose.bodyLift;
+    body.position.z = -pose.lunge;
     body.rotation.x = pose.pitch + pose.spin;
     material.color.setScalar(1 - BELLY_SHADE * Math.max(0, Math.cos(body.rotation.x - SUNNY_BELLY)));
     body.rotation.z = -pose.bank;
     head.rotation.set(pose.headPitch, -pose.headYaw, -pose.headRoll);
     head.position.z = headZ - pose.headForward / body.scale.x;
+    head.scale.z = 1 + pose.headStretch;
+    jaw.rotation.x = -GAPE * pose.beakOpen;
     tail.rotation.set(-pose.tailPitch, pose.tailYaw, 0);
     tail.scale.x = pose.tailSpread;
     const fold = pose.wingFold;
@@ -171,13 +181,16 @@ export function createBird(species: BirdSpecies): BirdModel {
   const goal = createPose();
   /** The pose at the last change of mode. */
   const start = createPose();
+  /** The pose with an attack added, which must not become the start of a blend. */
+  const shown = createPose();
+  let swooping = 0;
   let mode: BirdMotion['mode'] | undefined;
   let blending = BLEND_TIME;
   return {
     object,
     applyPose,
     heightBehind: (distance) => body.position.y - distance * Math.sin(body.rotation.x),
-    update(motion, dt) {
+    update(motion, dt, strike) {
       if (motion.mode !== mode) {
         // The first pose has nothing to blend from.
         blending = mode ? 0 : BLEND_TIME;
@@ -205,7 +218,12 @@ export function createBird(species: BirdSpecies): BirdModel {
         // Also in the shortest fall the legs are out in time for the landing.
         pose.legExtend = Math.max(pose.legExtend, 1 - motion.landsIn / LEGS_OUT_TIME);
       }
-      applyPose(pose);
+      const swoops = strike?.phase === 'swoop' ? 1 : 0;
+      swooping += (swoops - swooping) * (1 - Math.exp(-SWOOP_RESPONSE * dt));
+      blendPose(pose, pose, 0, shown);
+      addSwoop(swooping, motion.pitch, strike?.age ?? 0, shown);
+      if (strike?.phase === 'peck') addPeck(strike, mode === 'walking', shown);
+      applyPose(shown);
     },
   };
 }
@@ -385,38 +403,57 @@ function headGeometry({ proportions }: BirdSpecies, palette: Palette): THREE.Buf
     return mix(body, mix(palette.belly, breast, 0.85), THREE.MathUtils.smoothstep(-height, -0.3, 0.6));
   });
 
-  addBill(builder, proportions, palette);
+  addUpperBill(builder, proportions, palette);
   for (const side of [1, -1]) addEye(builder, side, size, palette);
   return builder.build();
 }
 
-/** Strongly hooked upper bill over a short lower one. Units are bill sizes from the forehead. */
-function addBill(builder: FacetBuilder, { headSize, billSize }: BirdSpecies['proportions'], palette: Palette): void {
-  const at = (y: number, z: number): [number, number] => [-0.02 * headSize + y * billSize, -1.02 * headSize + z * billSize];
-  const ring = (top: [number, number], bottom: [number, number], halfWidth: number) =>
-    sectionRing({ top: at(...top), bottom: at(...bottom), halfWidth: halfWidth * billSize }, 6);
+/** Height and depth in the frame of the head. Units are bill sizes from the forehead. */
+const billPoint = ({ headSize, billSize }: BirdSpecies['proportions'], y: number, z: number): [number, number] => [
+  -0.02 * headSize + y * billSize,
+  -1.02 * headSize + z * billSize,
+];
+
+const billRing = (proportions: BirdSpecies['proportions'], top: [number, number], bottom: [number, number], halfWidth: number) =>
+  sectionRing(
+    { top: billPoint(proportions, ...top), bottom: billPoint(proportions, ...bottom), halfWidth: halfWidth * proportions.billSize },
+    6,
+  );
+
+/** Strongly hooked. */
+function addUpperBill(builder: FacetBuilder, proportions: BirdSpecies['proportions'], palette: Palette): void {
   const { bill, eyeRing } = palette;
   const shine = mix(bill, eyeRing, 0.07);
   const cere = mix(bill, eyeRing, 0.24);
   // From the tip back to the forehead.
   builder.loft(
     [
-      ring([-0.92, -0.82], [-0.94, -0.78], 0.02),
-      ring([-0.36, -1.08], [-0.6, -0.68], 0.2),
-      ring([0.16, -0.94], [-0.42, -0.5], 0.36),
-      ring([0.5, -0.52], [-0.38, -0.26], 0.46),
-      ring([0.65, -0.2], [-0.36, -0.08], 0.49),
-      ring([0.68, 0.1], [-0.34, 0.1], 0.47),
+      billRing(proportions, [-0.92, -0.82], [-0.94, -0.78], 0.02),
+      billRing(proportions, [-0.36, -1.08], [-0.6, -0.68], 0.2),
+      billRing(proportions, [0.16, -0.94], [-0.42, -0.5], 0.36),
+      billRing(proportions, [0.5, -0.52], [-0.38, -0.26], 0.46),
+      billRing(proportions, [0.65, -0.2], [-0.36, -0.08], 0.49),
+      billRing(proportions, [0.68, 0.1], [-0.34, 0.1], 0.47),
     ],
     (part, segment) => {
       if (segment > 2) return bill;
       return part >= 3 ? cere : shine;
     },
   );
+}
+
+/** Short, and a part of its own, so that the beak can snap. */
+function lowerBillGeometry({ proportions }: BirdSpecies, palette: Palette): THREE.BufferGeometry {
+  const builder = new FacetBuilder();
   builder.loft(
-    [ring([-0.42, -0.58], [-0.62, -0.52], 0.2), ring([-0.3, -0.36], [-0.78, -0.24], 0.35), ring([-0.2, 0.1], [-0.76, 0.15], 0.38)],
-    () => bill,
+    [
+      billRing(proportions, [-0.42, -0.58], [-0.62, -0.52], 0.2),
+      billRing(proportions, [-0.3, -0.36], [-0.78, -0.24], 0.35),
+      billRing(proportions, [-0.2, 0.1], [-0.76, 0.15], 0.38),
+    ],
+    () => palette.bill,
   );
+  return builder.build();
 }
 
 function addEye(builder: FacetBuilder, side: number, size: number, palette: Palette): void {

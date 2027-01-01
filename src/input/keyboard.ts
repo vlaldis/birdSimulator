@@ -2,6 +2,7 @@ import type { PlayerIntent } from '../sim/flight';
 
 const TAKE_OFF = 'Space';
 const DROP = 'KeyE';
+const ATTACK = 'KeyF';
 
 /** Everything the game listens to, including the keys of the beak attack (#33). */
 const GAME_KEYS: ReadonlySet<string> = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', TAKE_OFF, DROP]);
@@ -43,6 +44,7 @@ export function createKeyboard(target: Window): () => PlayerIntent {
       climb: axis('KeyW', 'KeyS'),
       takeOff: pressed.has(TAKE_OFF),
       drop: pressed.has(DROP),
+      attack: pressed.has(ATTACK),
     };
     pressed.clear();
     return intent;

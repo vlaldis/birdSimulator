@@ -31,10 +31,13 @@ export function createPlayerInput(target: Window, surface: HTMLElement): PlayerI
     read(dt) {
       const keyboard = readKeyboard();
       const gamepad = readGamepad();
+      // Read every time, so that no press is left for later.
+      const mouseAttack = mouse.readAttack();
       return {
         ...combineIntents(keyboard, gamepad, mouse.read(dt)),
         takeOff: keyboard.takeOff || gamepad.takeOff,
         drop: keyboard.drop || gamepad.drop,
+        attack: keyboard.attack || gamepad.attack || mouseAttack,
       };
     },
     readLook(frameSeconds) {

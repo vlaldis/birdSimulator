@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { PECK_SAFE_TIME } from '../../sim/attack';
 import { CITY } from '../../sim/city';
 import { createPeople, stepPeople } from '../../sim/people';
 import type { Person, StreetLife } from '../../sim/street-life';
@@ -7,7 +8,7 @@ import { createWalkGraph } from '../../sim/streets';
 import { createPlayer } from '../../sim/world';
 import { createFarPerson, createNearPerson, JOINT } from './geometry';
 import { solidityOf } from './in-the-way';
-import { createPeopleView, FADE_END, FADE_START, NEAR_DISTANCE, sizeAt, strideAt } from './people';
+import { createPeopleView, FADE_END, FADE_START, NEAR_DISTANCE, sincePeck, sizeAt, strideAt } from './people';
 
 const graph = createWalkGraph(CITY);
 
@@ -137,6 +138,22 @@ describe('view of people', () => {
     expect(sizeAt(FADE_START)).toBe(1);
     expect(sizeAt((FADE_START + FADE_END) / 2)).toBeCloseTo(0.5);
     expect(sizeAt(FADE_END)).toBe(0);
+  });
+});
+
+describe('sincePeck', () => {
+  const sincePeckOf = (changes: Partial<Person>) => sincePeck({ ...placed(0, 0), ...changes });
+
+  it('goes on without a jump when a startled person is hit by a drop', () => {
+    const before = sincePeckOf({ reaction: 'startled', reactionAge: 1.2, peckSafeFor: PECK_SAFE_TIME - 1.2 });
+    expect(before).toBe(1.2);
+    expect(sincePeckOf({ reaction: 'outraged', reactionAge: 0, peckSafeFor: PECK_SAFE_TIME - 1.2 })).toBeCloseTo(before);
+  });
+
+  it('is over for everybody else', () => {
+    expect(sincePeckOf({})).toBe(-1);
+    expect(sincePeckOf({ reaction: 'outraged' })).toBe(-1);
+    expect(sincePeckOf({ peckSafeFor: 9 })).toBe(-1);
   });
 });
 

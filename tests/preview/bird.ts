@@ -3,6 +3,7 @@ import { createContactSpot } from '../../src/render/bird/contact-spot';
 import { createBird } from '../../src/render/bird/model';
 import { createPose, poseBird, type BirdClock, type BirdMotion } from '../../src/render/bird/pose';
 import { NANDAY } from '../../src/render/bird/species';
+import { addPeck, addSwoop } from '../../src/render/bird/strike';
 import { createBuildings } from '../../src/render/city/buildings';
 import { addSmallShadows, createEnvironment } from '../../src/render/city/environment';
 import { createGround } from '../../src/render/city/ground';
@@ -34,6 +35,9 @@ interface Shot {
   stride?: number;
   /** Seconds in this mode. */
   time?: number;
+  swoops?: boolean;
+  /** Seconds since the beak began to snap. */
+  peck?: number;
   /** Direction to the camera; -Z is in front of the bird. */
   from: [number, number, number];
   /** Point to look at, in bird lengths from the body centre. */
@@ -77,6 +81,18 @@ const shots: Shot[] = [
   { label: 'Landing, side', from: [-1, 0.05, 0], motion: LANDING, phase: 0.6, size: 1.2 },
   { label: 'Landing, behind', from: REAR, motion: LANDING, phase: 2.6, size: 1.2 },
   { label: 'Landing, front', from: [-0.8, 0.1, -1], motion: LANDING, phase: 0, size: 1.2 },
+  { label: 'Swoop, side', from: [-1, 0.1, 0], motion: { ...LEVEL, pitch: -0.4, speed: 18 }, swoops: true, size: 1.1 },
+  { label: 'Swoop, front', from: [-0.5, 0.2, -1], motion: { ...LEVEL, pitch: -0.4, speed: 18 }, swoops: true, size: 1.1 },
+  { label: 'Peck in the air', from: [-1, 0.1, 0], motion: LEVEL, peck: 0.05, size: 1.2 },
+  ...[0.03, 0.06, 0.1, 0.18, 0.21].map((peck): Shot => ({
+    label: `Peck on the ground, ${peck} s`,
+    from: [-1, 0.1, 0],
+    target: [0, 0.2, -0.4],
+    motion: STANDING,
+    time: CALM,
+    peck,
+    size: 1.5,
+  })),
   { label: 'Taking off', from: [-0.8, 0.1, -1], motion: TAKING_OFF, phase: 0.9, time: 0.2, size: 1.2 },
 ];
 /** In the city, as the game camera sees the bird. */
@@ -122,7 +138,12 @@ function drawSheet(): Preview {
   const camera = new THREE.PerspectiveCamera(20, 1, 0.01, 20);
   const target = new THREE.Vector3();
   shots.forEach((shot, i) => {
-    bird.applyPose(poseBird(clock(shot.phase, shot.stride, shot.time), shot.motion ?? LEVEL, pose));
+    const motion = shot.motion ?? LEVEL;
+    Object.assign(pose, createPose());
+    poseBird(clock(shot.phase, shot.stride, shot.time), motion, pose);
+    if (shot.swoops) addSwoop(1, motion.pitch, 0, pose);
+    if (shot.peck !== undefined) addPeck({ phase: 'peck', age: shot.peck, angle: 0, reach: 0.25 }, motion.mode === 'walking', pose);
+    bird.applyPose(pose);
     target.set(...(shot.target ?? [0, 0, 0])).multiplyScalar(NANDAY.length);
     const height = (shot.size ?? 1) * NANDAY.length;
     const distance = height / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
@@ -143,7 +164,7 @@ function drawSheet(): Preview {
     gameCamera.lookAt(x, y, z - behind / 2);
     city.update(gameCamera.position);
     environment.update(x, z, 0);
-    bird.applyPose(poseBird(clock(undefined, 0, CALM), motion, pose));
+    bird.applyPose(poseBird(clock(undefined, 0, CALM), motion, Object.assign(pose, createPose())));
     const top = rows * CELL.height + Math.floor(i / GAME_COLUMNS) * GAME_CELL.height;
     draw(gameCamera, label, (i % GAME_COLUMNS) * GAME_CELL.width, top, GAME_CELL);
   });

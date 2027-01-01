@@ -62,6 +62,12 @@ export interface BirdPose {
   headYaw: number;
   /** Metres that the head is pushed forward. */
   headForward: number;
+  /** How much longer the head and the neck are, as a share of their usual length. */
+  headStretch: number;
+  /** 0 = shut, 1 = wide open. */
+  beakOpen: number;
+  /** Metres that the whole body is in front of its usual place. The feet stay where they are. */
+  lunge: number;
   /** 0 = tucked under the tail, 1 = feet at standing height. */
   legExtend: number;
   /** 0 = extended feet turn with the body, 1 = they stand on the ground. */
@@ -149,6 +155,9 @@ export function createPose(): BirdPose {
     headRoll: 0,
     headYaw: 0,
     headForward: 0,
+    headStretch: 0,
+    beakOpen: 0,
+    lunge: 0,
     legExtend: 0,
     planted: 0,
     rightFootForward: 0,

@@ -18,6 +18,8 @@ const START_ATTEMPTS = 10;
 /** How long a person jumps with hands on head, and when the whole reaction ends. In between they shake a fist. */
 export const JUMP_DURATION = 1;
 export const OUTRAGE_DURATION = 3;
+/** A startled person jumps just as long, and then looks around with hands on head until this time. */
+export const STARTLE_DURATION = 3;
 /** Faster walk of a dirty person. */
 const HURRY = 1.5;
 
@@ -115,6 +117,7 @@ export function createPeople(graph: readonly WalkNode[], count: number, random: 
       reaction: 'none',
       reactionAge: 0,
       dirtyFor: 0,
+      peckSafeFor: 0,
       provokedBy: -1,
     });
   }
@@ -389,18 +392,38 @@ function stepWalker(
   advance(person, Math.min(wantedSpeed * pace, surroundings.maxSpeed), graph, dt);
 }
 
+/**
+ * Speed at which the person gets as far along their heading in this time as they will if nobody is in the way: that of
+ * now, unless they are startled. Then they stop, and walk on once they have recovered.
+ */
+export function averageSpeed(person: Person, seconds: number): number {
+  const { speed, walkSpeed, dirtyFor, reaction, reactionAge } = person;
+  if (reaction !== 'startled' || seconds <= 0) return speed;
+  const braking = Math.min(seconds, speed / ACCELERATION);
+  const walking = Math.max(0, seconds - Math.max(0, STARTLE_DURATION - reactionAge));
+  const wantedSpeed = walkSpeed * (dirtyFor > 0 ? HURRY : 1);
+  const speedingUp = Math.min(walking, wantedSpeed / ACCELERATION);
+  const before = braking * (speed - (ACCELERATION * braking) / 2);
+  const after = speedingUp * ((ACCELERATION * speedingUp) / 2) + (walking - speedingUp) * wantedSpeed;
+  return (before + after) / seconds;
+}
+
+/** Stands still until the reaction is over. */
+function stepReaction(person: Person, duration: number, graph: readonly WalkNode[], dt: number): void {
+  face(person.yaw);
+  advance(person, 0, graph, dt);
+  if (person.reactionAge < duration) return;
+  person.reaction = 'none';
+  person.reactionAge = 0;
+}
+
 /** Stops, and faces the bird that did it to shake a fist at it. */
 function stepOutrage(person: Person, graph: readonly WalkNode[], bird: BirdState | undefined, dt: number): void {
-  person.reactionAge += dt;
   if (bird && person.reactionAge > JUMP_DURATION) {
     const turn = wrap(Math.atan2(bird.x - person.x, person.z - bird.z) - person.yaw);
     person.yaw += clamp(ease(0, turn, FACE_RESPONSE, dt), -TURN_RATE * dt, TURN_RATE * dt);
   }
-  face(person.yaw);
-  advance(person, 0, graph, dt);
-  if (person.reactionAge < OUTRAGE_DURATION) return;
-  person.reaction = 'none';
-  person.reactionAge = 0;
+  stepReaction(person, OUTRAGE_DURATION, graph, dt);
 }
 
 /** Everyone walks on along the streets, around each other and around every bird on the ground. */
@@ -421,7 +444,10 @@ export function stepPeople(
   for (let i = 0; i < people.length; i++) {
     const person = people[i]!;
     person.dirtyFor = Math.max(0, person.dirtyFor - dt);
+    person.peckSafeFor = Math.max(0, person.peckSafeFor - dt);
+    if (person.reaction !== 'none') person.reactionAge += dt;
     if (person.reaction === 'outraged') stepOutrage(person, graph, players[person.provokedBy]?.bird, dt);
+    else if (person.reaction === 'startled') stepReaction(person, STARTLE_DURATION, graph, dt);
     else stepWalker(person, i, life, graph, players, dt);
   }
 }

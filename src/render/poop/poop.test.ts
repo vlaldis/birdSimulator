@@ -8,7 +8,8 @@ import { createAimBadge, HANDOVER, placeBadge, showsBadge, type BadgePlace } fro
 import { BURST_TIME, createDrops } from './drops';
 import { createGlide } from './glide';
 import { createMarker } from './marker';
-import { chooseAngle, SHOW_TIME, slideAt } from './splat-cam';
+import { SHOW_TIME } from './close-up';
+import { chooseAngle, slideAt } from './splat-cam';
 import { splatSize } from './splats';
 import { layOnSurface } from './surface';
 

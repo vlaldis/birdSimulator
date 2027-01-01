@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createEnvironment } from '../../src/render/city/environment';
 import { createPeopleView } from '../../src/render/people/people';
+import { PECK_SAFE_TIME } from '../../src/sim/attack';
 import { DIRTY_TIME } from '../../src/sim/poop';
 import type { Person } from '../../src/sim/street-life';
 import type { Preview } from './preview';
@@ -27,6 +28,12 @@ const hit = (reactionAge: number, look = 3): Partial<Person> => ({
   dirtyFor: DIRTY_TIME - reactionAge,
   look,
 });
+const pecked = (reactionAge: number, look = 3): Partial<Person> => ({
+  reaction: 'startled',
+  reactionAge,
+  peckSafeFor: PECK_SAFE_TIME - reactionAge,
+  look,
+});
 /** People side by side, each with the changes that `vary` returns. */
 const row = (count: number, vary: (i: number) => Partial<Person>, gap = 0.75) =>
   Array.from({ length: count }, (_, i): Partial<Person> => ({ x: (i - (count - 1) / 2) * gap, look: i, ...vary(i) }));
@@ -50,6 +57,17 @@ const shots: Shot[] = [
   { label: 'Fist', people: reaction([1.1, 1.3, 1.42, 1.9, 2.9]), size: 3.1 },
   { label: 'Outrage from the side', people: [0.25, 0.5, 1.3, 1.42].map((age, i) => ({ ...hit(age, 5), x: 0, z: (i - 1.5) * 1.2 })), from: SIDE, size: 3.1 },
   { label: 'Outrage far away', people: reaction([0.25, 0.5, 1.3, 1.42, 1.9]), size: 3.1, distance: 30 },
+  { label: 'Startled', people: row(5, (i) => pecked([0.05, 0.15, 0.28, 0.42, 0.55][i]!, i + 2), 1.15), size: 3.6 },
+  { label: 'Startled, looking around', people: row(5, (i) => pecked([0.7, 1, 1.5, 2, 2.9][i]!, i + 2), 1), size: 3.1 },
+  { label: 'Startled from the side', people: [0.15, 0.28, 0.5, 1].map((age, i) => ({ ...pecked(age, 5), x: 0, z: (i - 1.5) * 1.3 })), from: SIDE, size: 3.6 },
+  {
+    label: 'Startled, then hit by a drop',
+    people: row(5, (i) => {
+      const age = [0, 0.05, 0.12, 0.25, 0.5][i]!;
+      return { ...hit(age, 4), peckSafeFor: PECK_SAFE_TIME - 1 - age };
+    }, 1),
+    size: 3.1,
+  },
   { label: 'Dirty', people: row(6, (i) => ({ ...walking, look: i + 30, stride: i, dirtyFor: 30 })), from: [0, 0.35, -1] },
   { label: 'Dirty from above', people: row(6, (i) => ({ ...walking, look: i + 30, stride: i, dirtyFor: 30 })), from: [0, 1.4, 1] },
   { label: 'Dirty from above, far away', people: row(6, (i) => ({ ...walking, look: i + 30, stride: i, dirtyFor: 30 })), from: [0, 1.4, 1], distance: 30 },
@@ -73,6 +91,7 @@ const person = (changes: Partial<Person>, id: number): Person => {
     reaction: 'none' as const,
     reactionAge: 0,
     dirtyFor: 0,
+    peckSafeFor: 0,
     provokedBy: -1,
     ...changes,
   };

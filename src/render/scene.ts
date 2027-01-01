@@ -4,11 +4,14 @@ import type { BuildingDesign } from '../sim/city-design';
 import type { BirdState } from '../sim/flight';
 import type { LookIntent } from '../sim/look';
 import { TAIL } from '../sim/poop';
-import type { Landing, Score, StreetLife } from '../sim/street-life';
+import type { Attack, Landing, Score, StreetLife } from '../sim/street-life';
+import { createAimVeil } from './attack/aim-veil';
+import { createTargetMarker } from './attack/target-marker';
 import { createContactSpot } from './bird/contact-spot';
 import { createLooseFeathers } from './bird/feathers';
 import { createBird } from './bird/model';
 import { NANDAY } from './bird/species';
+import { createStrike, readStrike, turnOf } from './bird/strike';
 import { CAMERA_NEAR, createChaseCamera, type ChasePose } from './chase-camera';
 import { createBuildings } from './city/buildings';
 import { addSmallShadows, createEnvironment } from './city/environment';
@@ -31,6 +34,8 @@ export interface Picture {
   bird: BirdState;
   /** After the last step, like `life`. */
   score: Score;
+  /** What this player's beak is doing. */
+  attack: Attack;
   life: StreetLife;
   /** Where a drop released now would land; null hides the marker. */
   landing: Landing | null;
@@ -67,7 +72,8 @@ export function createView(
   const spot = createContactSpot(NANDAY, solids);
   const people = createPeopleView();
   const poop = createPoopView();
-  scene.add(bird.object, feathers.object, spot.object, people.object, poop.object);
+  const targetMarker = createTargetMarker();
+  scene.add(bird.object, feathers.object, spot.object, people.object, poop.object, targetMarker.object);
 
   const camera = new THREE.PerspectiveCamera(65, 1, CAMERA_NEAR, 600);
   const resize = () => {
@@ -83,11 +89,12 @@ export function createView(
   const follow = createChaseCamera(solids);
 
   const aimBadge = createAimBadge(container);
+  const veilAim = createAimVeil();
   let shown: Picture;
   const splatCam = createSplatCam({
     container,
     solids,
-    hidden: [...environment.backdrop, bird.object, feathers.object, spot.object, poop.marker],
+    hidden: [...environment.backdrop, bird.object, feathers.object, spot.object, poop.marker, targetMarker.object],
     prepare(closeUp) {
       people.update(shown.life.people, closeUp, shown.alpha);
       city.update(closeUp.position, undefined, 'simple');
@@ -97,12 +104,14 @@ export function createView(
   // All at once, which the graphics driver does in parallel; otherwise the first picture waits for one after another.
   renderer.compile(scene, camera);
 
+  const strike = createStrike();
   return (picture) => {
     shown = picture;
-    const { bird: state, score, life, landing, alpha, frameSeconds, look, covered } = picture;
+    const { bird: state, score, attack, life, landing, alpha, frameSeconds, look, covered } = picture;
     bird.object.position.set(state.x, state.y, state.z);
-    bird.object.rotation.y = -state.yaw;
-    bird.update(state, frameSeconds);
+    readStrike(attack, state, life.people, alpha, strike);
+    bird.object.rotation.y = -state.yaw - turnOf(strike);
+    bird.update(state, frameSeconds, strike);
     feathers.update(state, frameSeconds);
     spot.update(state);
     const angles = lookAround(look, state, frameSeconds);
@@ -116,12 +125,14 @@ export function createView(
     people.update(life.people, camera, alpha, bird.object.position);
     poop.update(life, landing, frameSeconds, alpha, bird.heightBehind(TAIL));
     camera.updateMatrixWorld();
-    const badge = aimBadge.update(poop.aim, camera, covered, frameSeconds);
+    targetMarker.update(attack, state, life.people, camera, alpha, frameSeconds);
+    const veil = veilAim(attack, frameSeconds);
+    const badge = aimBadge.update(poop.aim, camera, covered, frameSeconds, veil);
     // Close to the surface the ring would fill the picture around a landing bird.
     const near = landing ? 1 - THREE.MathUtils.smoothstep(state.y - landing.y, NO_RING_HEIGHT, FULL_RING_HEIGHT) : 0;
-    poop.fadeMarker(Math.max(badge, near));
+    poop.fadeMarker(Math.max(badge, near, veil));
     renderer.render(scene, camera);
-    splatCam.update(life, score, state, alpha, frameSeconds);
+    splatCam.update(life, score, attack, state, alpha);
     splatCam.render(renderer, scene);
     return pose;
   };

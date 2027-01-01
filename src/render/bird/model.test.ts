@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { BIRD_RADIUS, MAX_TURN_RATE, STAND_HEIGHT, type BirdMode } from '../../sim/flight';
+import { PECK_DURATION } from '../../sim/attack';
 import { createBird } from './model';
 import { createClock, createPose, poseBird, type BirdMotion } from './pose';
 import { NANDAY } from './species';
+import type { Strike } from './strike';
 
 const LEVEL: BirdMotion = { mode: 'flying', pitch: 0, speed: 14, turnRate: 0, landsIn: 0 };
 
@@ -151,6 +153,35 @@ describe('createBird', () => {
           expect(furthest).toBeLessThan(sphere.radius);
         }
       }
+    }
+  }, 20_000);
+
+  it('attacks without a jump and stays inside the sphere that decides whether it is drawn', () => {
+    const motions: BirdMotion[] = [{ ...LEVEL, pitch: -0.4 }, LEVEL, { ...LEVEL, mode: 'landing', speed: 4 }, { ...LEVEL, mode: 'walking', speed: 0 }];
+    for (const motion of motions) {
+      const bird = createBird({ ...NANDAY, bounciness: 0 });
+      const { radius } = (meshesOf(bird.object)[0] as THREE.SkinnedMesh).boundingSphere!;
+      for (let i = 0; i < 180; i++) bird.update(motion, 1 / 60);
+      const strike: Strike = { phase: 'swoop', age: 0, angle: 0, reach: 0.3 };
+      let before = vertices(bird.object);
+      let fastest = 0;
+      let furthest = 0;
+      for (let i = 0; i < 150; i++) {
+        const age = i / 240;
+        if (motion.mode === 'walking') strike.phase = age < PECK_DURATION ? 'peck' : 'idle';
+        else strike.phase = age < 0.2 ? 'swoop' : age < 0.2 + PECK_DURATION ? 'peck' : 'idle';
+        strike.age = strike.phase === 'peck' && motion.mode !== 'walking' ? age - 0.2 : age;
+        bird.update(motion, 1 / 240, strike);
+        const now = vertices(bird.object);
+        now.forEach((point, k) => {
+          fastest = Math.max(fastest, point.distanceTo(before[k]!));
+          furthest = Math.max(furthest, point.length());
+        });
+        before = now;
+      }
+      // The tips of flapping wings move as quickly.
+      expect(fastest, motion.mode).toBeLessThan(0.055);
+      expect(furthest, motion.mode).toBeLessThan(radius);
     }
   }, 20_000);
 

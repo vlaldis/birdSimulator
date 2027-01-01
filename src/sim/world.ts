@@ -1,3 +1,4 @@
+import { createAttack, startAttack, steerAttack, stepAttack } from './attack';
 import { stepBird } from './bird';
 import { CITY } from './city';
 import { SOLIDS } from './city-design';
@@ -34,7 +35,12 @@ export function createStreetLife(seed: number): StreetLife {
   };
 }
 
-export const createPlayer = (): Player => ({ bird: { ...START }, score: createScore(), cooldown: 0 });
+export const createPlayer = (): Player => ({
+  bird: { ...START },
+  score: createScore(),
+  cooldown: 0,
+  attack: createAttack(),
+});
 
 /** A game with one player. */
 export const createWorld = (seed: number): World => ({ players: [createPlayer()], life: createStreetLife(seed) });
@@ -46,10 +52,14 @@ export function stepWorld({ players, life }: World, intents: readonly PlayerInte
     if (intents[i]!.drop) releaseDrop(life, players, i, SOLIDS);
   }
   for (let i = 0; i < players.length; i++) {
+    if (intents[i]!.attack) startAttack(life, players, i);
+  }
+  for (let i = 0; i < players.length; i++) {
     const player = players[i]!;
-    player.bird = stepBird(player.bird, intents[i]!, dt, SOLIDS);
+    player.bird = stepBird(player.bird, steerAttack(life, player, intents[i]!, SOLIDS, dt), dt, SOLIDS);
   }
   stepPeople(life, WALK_GRAPH, players, dt);
+  for (let i = 0; i < players.length; i++) stepAttack(life, players, i, SOLIDS, dt);
   stepPoop(life, players, SOLIDS, dt);
 }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createTargetMarker } from '../../src/render/attack/target-marker';
 import { createContactSpot } from '../../src/render/bird/contact-spot';
 import { createLooseFeathers } from '../../src/render/bird/feathers';
 import { createBird } from '../../src/render/bird/model';
@@ -14,6 +15,7 @@ import { CITY } from '../../src/sim/city';
 import { CITY_DESIGN, SOLIDS } from '../../src/sim/city-design';
 import { START, type BirdState } from '../../src/sim/flight';
 import type { Landing, StreetLife } from '../../src/sim/street-life';
+import { createAttack } from '../../src/sim/attack';
 import { MAX_DROPS, MAX_SPLATS } from '../../src/sim/poop';
 import { createScore } from '../../src/sim/score';
 import { createStreetLife } from '../../src/sim/world';
@@ -192,19 +194,21 @@ function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[])
   const state: BirdState = { ...START };
   const people = createPeopleView();
   const poop = createPoopView();
+  const marker = createTargetMarker();
+  const attack = { ...createAttack(), target: 0 };
   const bird = new THREE.Group();
   const model = createBird(NANDAY);
   addSmallShadows(model.object);
   const loose = createLooseFeathers(NANDAY, SOLIDS).object;
   bird.add(model.object, loose, createContactSpot(NANDAY, SOLIDS).object);
   bird.visible = false;
-  scene.add(people.object, poop.object, bird);
+  scene.add(people.object, poop.object, marker.object, bird);
 
   let buildings: ReturnType<typeof createBuildings>;
   const splatCam = createSplatCam({
     container: document.body,
     solids: SOLIDS,
-    hidden: [...backdrop, bird, poop.marker],
+    hidden: [...backdrop, bird, poop.marker, marker.object],
     prepare(camera) {
       people.update(life.people, camera, 1);
       buildings.update(camera.position, undefined, 'simple');
@@ -217,6 +221,10 @@ function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[])
       model.object.position.copy(camera.position).add(camera.getWorldDirection(new THREE.Vector3()));
       people.update(life.people, camera, 1);
       poop.update(life, landing, 0);
+      // Somebody in the picture is marked, so that the marker is drawn.
+      const ahead = camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(8).add(camera.position);
+      attack.target = life.people.reduce((a, b) => (Math.hypot(b.x - ahead.x, b.z - ahead.z) < Math.hypot(a.x - ahead.x, a.z - ahead.z) ? b : a)).id;
+      marker.update(attack, state, life.people, camera, 1, 1);
     },
     hit(x: number, z: number, yaw: number, renderer: THREE.WebGLRenderer, shown: ReturnType<typeof createBuildings>) {
       buildings = shown;
@@ -227,7 +235,7 @@ function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[])
       score.hits++;
       score.lastHitPerson = victim.id;
       score.lastHitAge = 0.3;
-      splatCam.update(life, score, { ...state, x: victim.x, z: victim.z, yaw }, 1, 0);
+      splatCam.update(life, score, createAttack(), { ...state, x: victim.x, z: victim.z, yaw }, 1);
       splatCam.render(renderer, scene);
       Object.assign(victim, before);
     },

@@ -9,7 +9,7 @@ import { createView, type Picture } from './render/scene';
 import type { Building } from './sim/city';
 import { CITY_DESIGN, SOLIDS } from './sim/city-design';
 import { blendBird, isAirborne, surfaceBelow, type BirdState, type FlightIntent } from './sim/flight';
-import type { Landing, Score, StreetLife } from './sim/street-life';
+import type { Attack, Landing, Score, StreetLife } from './sim/street-life';
 import { createWorld, predictDrop, stepWorld } from './sim/world';
 
 const STEP = 1 / 60;
@@ -23,6 +23,7 @@ declare global {
     birdSimulator: {
       getState: (player?: number) => BirdState;
       getScore: (player?: number) => Score;
+      getAttack: (player?: number) => Attack;
       getStreetLife: () => StreetLife;
       /** Null before the first picture. */
       getCamera: (player?: number) => { x: number; y: number; z: number } | null;
@@ -100,6 +101,7 @@ const landing: Landing = { x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, seconds: 0, wi
 const picture: Picture = {
   bird: drawn,
   score: player.score,
+  attack: player.attack,
   life: world.life,
   landing: null,
   alpha: 0,
@@ -188,6 +190,7 @@ function frame(now: number) {
 window.birdSimulator = {
   getState: (player = 0) => ({ ...world.players[player]!.bird }),
   getScore: (player = 0) => ({ ...world.players[player]!.score }),
+  getAttack: (player = 0) => ({ ...world.players[player]!.attack }),
   getStreetLife: () => structuredClone(world.life),
   // Only the first player has a picture so far.
   getCamera: (player = 0) => (player === 0 && camera ? { ...camera.position } : null),

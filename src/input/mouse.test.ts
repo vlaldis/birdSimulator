@@ -124,6 +124,60 @@ describe('createMouse', () => {
   });
 });
 
+describe('attacking with the left button', () => {
+  it('attacks once per press, but not with the click that captures the mouse', () => {
+    const { mouse, click, press, release } = setUp();
+    press(0);
+    release(0);
+    click();
+    expect(mouse.captured).toBe(true);
+    expect(mouse.readAttack()).toBe(false);
+    press(0);
+    // At once, not only when the button is released.
+    expect(mouse.readAttack()).toBe(true);
+    expect(mouse.readAttack()).toBe(false);
+    release(0);
+    click();
+    expect(mouse.readAttack()).toBe(false);
+  });
+
+  it('does not attack with another button, nor while the mouse is free', () => {
+    const { mouse, click, press } = setUp();
+    press(0);
+    expect(mouse.readAttack()).toBe(false);
+    click();
+    press(1);
+    press(2);
+    expect(mouse.readAttack()).toBe(false);
+  });
+
+  it('works while looking around, which goes on', () => {
+    const { mouse, click, press, release, move } = setUp();
+    click();
+    press(2);
+    press(0);
+    move(100, 0, 3);
+    expect(mouse.readAttack()).toBe(true);
+    release(0);
+    click();
+    move(100, 0, 2);
+    expect(mouse.readLook()).toMatchObject({ yaw: expect.closeTo(1.2), active: true });
+    // A press is not lost when looking around begins right after it.
+    release(2);
+    press(0);
+    press(2);
+    expect(mouse.readAttack()).toBe(true);
+  });
+
+  it.each(['escape', 'blur', 'losePointer'] as const)('forgets a press before %s', (event) => {
+    const game = setUp();
+    game.click();
+    game.press(0);
+    game[event]();
+    expect(game.mouse.readAttack()).toBe(false);
+  });
+});
+
 describe('looking around with the right button', () => {
   const STILL = { yaw: 0, pitch: 0, active: false };
   const HELD = 2;
