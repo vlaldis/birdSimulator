@@ -110,7 +110,7 @@ function frame(now: number) {
   picture.alpha = pending / STEP;
   blendBird(previous, world.bird, picture.alpha, drawn.bird);
   // Only in flight, and from the bird as it is drawn, so that the marker moves as evenly as the bird.
-  picture.landing = world.bird.mode === 'flying' && predictDrop(drawn, landing) ? landing : null;
+  picture.landing = isAirborne(world.bird.mode) && predictDrop(drawn, landing) ? landing : null;
   picture.frameSeconds = frameSeconds;
   picture.look = input.readLook(frameSeconds);
   camera = draw(picture);

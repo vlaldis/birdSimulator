@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Building } from '../../sim/city';
-import type { BirdState } from '../../sim/flight';
+import { isAirborne, type BirdState } from '../../sim/flight';
 import type { Person, StreetLife } from '../../sim/street-life';
 import { CAMERA_NEAR } from '../chase-camera';
 
@@ -183,7 +183,7 @@ export function createSplatCam({ container, solids, hidden, prepare }: SplatCamO
         victim = person.id;
         hits = score.hits;
         shownAtHit = shown;
-        const ahead = bird.mode === 'flying' ? bird.speed * LOOK_AHEAD : 0;
+        const ahead = isAirborne(bird.mode) ? bird.speed * LOOK_AHEAD : 0;
         const birdX = bird.x + Math.sin(bird.yaw) * ahead;
         const birdZ = bird.z - Math.cos(bird.yaw) * ahead;
         angle = chooseAngle(person, Math.atan2(birdX - x, z - birdZ), people, solids);

@@ -39,7 +39,7 @@ Chosen by agents, not by the owner. Change them when the owner says otherwise.
 - Single player, third-person camera, 3D, comic and non-gory tone.
 - Eating restores energy and refills the ammunition for pooping, which ties food to the main goal.
 - Until there is food, pooping needs no ammunition. At most one drop every 0.4 s.
-- Pooping is `E`, or `X` or the right trigger on a gamepad. It works in flight and while walking, not during a fall or a take-off.
+- Pooping is `E`, or `X` or the right trigger on a gamepad. It works in flight, while landing and while walking, not during a fall or a take-off.
 - A hit is forgiving: within 0.7 m of a person, after a fall of at least 1 m. One drop hits one person.
 - A gentle aim assist bends a drop that would land up to 2.5 m from a clean person so that it hits them, by at most 2 m/s and never through a wall. Without it the moment to press would be shorter than a player's reaction.
 - The score is the number of people hit. A person counts again once clean, after 45 s; hitting a dirty one changes nothing. A miss ends the series of hits in a row, unless the drop fell less than 1 m, such as onto the roof that the bird walks on.
