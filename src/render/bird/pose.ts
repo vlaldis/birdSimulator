@@ -87,8 +87,10 @@ const GLIDE_STARTS = -0.1;
 const GLIDE_FULL = -0.42;
 const CRUISE_SPEED = 14;
 const TOP_SPEED = 22;
-/** Usual height of a bounce in level flight, in metres. Together with the dip, this stays well inside the collision sphere below. */
+/** Usual height of a bounce in level flight, in metres. Together with the dip, the drawn bird stays inside the collision sphere below. */
 export const FLIGHT_BOUNCE = 0.14;
+/** Raises the bounce in the steepest lean by this many metres, because one wing then reaches far down. */
+const LEAN_LIFT = 0.035;
 
 /** Shortest falls with a somersault, in seconds: about 1.5 m after a hit, and 3 m after a step off an edge. */
 const HIT_FALL = 0.33;
@@ -258,7 +260,8 @@ function addBounce(bounces: number, weight: number, rest: number, out: BirdPose)
   const { height, rise, stroke, tuck, whim, paddle, fright } = beat;
   const calm = Math.min(weight, 1) * rest;
   // A leaning bird has less time for nonsense.
-  const play = weight * (1 - 0.75 * Math.min(Math.abs(out.bank) / MAX_BANK, 1));
+  const lean = Math.min(Math.abs(out.bank) / MAX_BANK, 1);
+  const play = weight * (1 - 0.75 * lean);
 
   // Bursts of strokes instead of an even beat.
   const { innerWing, outerWing, wingSweep } = out;
@@ -272,7 +275,7 @@ function addBounce(bounces: number, weight: number, rest: number, out: BirdPose)
 
   // Nose up while it is thrown up, nose down in the drop.
   const thrown = rise * (0.55 + 0.45 * rest);
-  out.bodyLift = FLIGHT_BOUNCE * weight * height * (0.45 + 0.55 * rest);
+  out.bodyLift = weight * (FLIGHT_BOUNCE * height * (0.45 + 0.55 * rest) + LEAN_LIFT * lean);
   out.pitch += 0.38 * play * thrown;
   out.bank += play * rest * (0.3 * whim + 0.14 * paddle);
   // The head tries to stay level, looks around while the bird hangs, and stretches out in the drop.

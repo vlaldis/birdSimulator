@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { BIRD_RADIUS, STAND_HEIGHT, type BirdMode } from '../../sim/flight';
+import { BIRD_RADIUS, MAX_TURN_RATE, STAND_HEIGHT, type BirdMode } from '../../sim/flight';
 import { createBird } from './model';
 import { createClock, createPose, poseBird, type BirdMotion } from './pose';
 import { NANDAY } from './species';
@@ -80,15 +80,18 @@ describe('createBird', () => {
   });
 
   it('stays inside its collision sphere below, so that the bounce does not dip into a roof', () => {
-    const bird = createBird(NANDAY);
-    for (const [pitch, turnRate] of [[0, 0], [0, 1.2], [0.3, 0]] as const) {
-      for (let i = 0; i < 300; i++) {
-        bird.update({ ...LEVEL, pitch, turnRate }, 1 / 60);
-        const lowest = vertices(bird.object).reduce((least, { y }) => Math.min(least, y), Infinity);
-        expect(lowest).toBeGreaterThan(-BIRD_RADIUS);
+    for (const pitch of [-0.2, -0.1, 0, 0.15, 0.3, 0.75]) {
+      for (const turnRate of [0, MAX_TURN_RATE / 2, MAX_TURN_RATE, -MAX_TURN_RATE]) {
+        const bird = createBird(NANDAY);
+        let lowest = Infinity;
+        for (let i = 0; i < 300; i++) {
+          bird.update({ ...LEVEL, pitch, turnRate }, 1 / 60);
+          lowest = Math.min(lowest, boundsOf(bird.object).min.y);
+        }
+        expect(lowest, `pitch ${pitch}, turn rate ${turnRate}`).toBeGreaterThan(-BIRD_RADIUS);
       }
     }
-  });
+  }, 20_000);
 
   it('leaves flight without a jump at any moment of a bounce', () => {
     for (const mode of ['falling', 'walking', 'takingOff'] as const) {
