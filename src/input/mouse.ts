@@ -9,6 +9,7 @@ const CLIMB_DECAY = 0.8;
 
 /** Radians of view per pixel while dragging: about 520 px for half a turn. */
 const LOOK_SENSITIVITY = 0.006;
+const LEFT_BUTTON = 0;
 /** The right button as `event.button`, and as its bit in `event.buttons`. */
 const RIGHT_BUTTON = 2;
 const RIGHT_BUTTON_BIT = 2;
@@ -33,14 +34,16 @@ export function centreStick(stick: FlightIntent, dt: number): FlightIntent {
 
 export interface Mouse {
   read(dt: number): FlightIntent;
+  /** Whether the left button was pressed since the last call while the pointer was captured. */
+  readDrop(): boolean;
   /** The view turned by dragging since the last call. */
   readLook(): LookIntent;
   readonly captured: boolean;
 }
 
 /**
- * Steers with the mouse while the pointer is captured; a click on the surface captures it. Dragging with the right
- * button turns the view instead, captured or not.
+ * Steers and drops with the mouse while the pointer is captured; a click on the surface captures it. Dragging with the
+ * right button turns the view instead of steering, captured or not.
  */
 export function createMouse(target: Window, surface: HTMLElement): Mouse {
   const { document } = target;
@@ -49,6 +52,7 @@ export function createMouse(target: Window, surface: HTMLElement): Mouse {
   let dragging = false;
   let lookYaw = 0;
   let lookPitch = 0;
+  let dropPressed = false;
   /** Ends steering and dragging. */
   const stop = () => {
     stick = { turn: 0, climb: 0 };
@@ -56,10 +60,13 @@ export function createMouse(target: Window, surface: HTMLElement): Mouse {
   };
   const release = () => {
     stop();
+    dropPressed = false;
     document.exitPointerLock();
   };
 
   surface.addEventListener('mousedown', (event) => {
+    // Also during a drag. The press of the click that captures the pointer comes before the capture, so it does nothing.
+    if (event.button === LEFT_BUTTON && isCaptured()) dropPressed = true;
     if (event.button !== RIGHT_BUTTON) return;
     stop();
     dragging = true;
@@ -90,7 +97,9 @@ export function createMouse(target: Window, surface: HTMLElement): Mouse {
   target.addEventListener('blur', release);
   document.addEventListener('pointerlockchange', () => {
     // The news of a capture comes a frame late, when the player may already be dragging. Only a loss ends anything.
-    if (!isCaptured()) stop();
+    if (isCaptured()) return;
+    stop();
+    dropPressed = false;
   });
 
   return {
@@ -98,6 +107,11 @@ export function createMouse(target: Window, surface: HTMLElement): Mouse {
       const current = stick;
       stick = centreStick(stick, dt);
       return current;
+    },
+    readDrop() {
+      const pressed = dropPressed;
+      dropPressed = false;
+      return pressed;
     },
     readLook() {
       const look = { yaw: lookYaw, pitch: lookPitch, active: dragging || lookYaw !== 0 || lookPitch !== 0 };

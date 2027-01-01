@@ -33,8 +33,9 @@ describe('createPlayerInput', () => {
     const target = Object.assign(new EventTarget(), { document, navigator: { getGamepads: () => [pad] } });
     const send = (type: string, values: object = {}) => target.dispatchEvent(Object.assign(new Event(type), values));
     const input = createPlayerInput(target as unknown as Window, surface as unknown as HTMLElement);
-    const pressRight = () => surface.dispatchEvent(Object.assign(new Event('mousedown'), { button: 2 }));
-    return { input, pad, send, pressRight };
+    const pressMouse = (button: number) =>
+      surface.dispatchEvent(Object.assign(new Event('mousedown'), { button }));
+    return { input, pad, send, pressMouse, pressRight: () => pressMouse(2) };
   }
 
   it('reads the keyboard, gamepad and captured mouse at the same time', () => {
@@ -90,6 +91,30 @@ describe('createPlayerInput', () => {
     send('keydown', { code: 'Space' });
     send('blur');
     expect(input.read(STEP).takeOff).toBe(false);
+  });
+
+  it('drops once per press of E, the left mouse button or X, without taking off', () => {
+    const { input, pad, send, pressMouse } = setUp();
+    const devices = [
+      () => send('keydown', { code: 'KeyE' }),
+      () => pressMouse(0),
+      () => (pad.buttons = [{ pressed: false }, { pressed: false }, { pressed: true }]),
+    ];
+    for (const press of devices) {
+      expect(input.read(STEP).drop).toBe(false);
+      press();
+      expect(input.read(STEP)).toMatchObject({ drop: true, takeOff: false });
+    }
+    send('keydown', { code: 'KeyE', repeat: true });
+    expect(input.read(STEP).drop).toBe(false);
+  });
+
+  it('drops only once when several devices press at the same time', () => {
+    const { input, send, pressMouse } = setUp();
+    send('keydown', { code: 'KeyE' });
+    pressMouse(0);
+    expect(input.read(STEP).drop).toBe(true);
+    expect(input.read(STEP).drop).toBe(false);
   });
 
   it('takes off with the gamepad too', () => {

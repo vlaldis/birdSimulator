@@ -34,6 +34,8 @@ export function createPlayerInput(target: Window, surface: HTMLElement): PlayerI
       return {
         ...combineIntents(keyboard, gamepad, mouse.read(dt)),
         takeOff: keyboard.takeOff || gamepad.takeOff,
+        // Always reads the mouse, so that its press does not wait for the next step.
+        drop: mouse.readDrop() || keyboard.drop || gamepad.drop,
       };
     },
     readLook(frameSeconds) {

@@ -7,7 +7,7 @@ import type { Landing } from './street-life';
 import { createWorld, predictDrop, stepWorld, type World } from './world';
 
 const STEP = 1 / 60;
-const NOTHING: PlayerIntent = { turn: 0, climb: 0, takeOff: false };
+const NOTHING: PlayerIntent = { turn: 0, climb: 0, takeOff: false, drop: false };
 const DROP: PlayerIntent = { ...NOTHING, drop: true };
 const COOLDOWN_STEPS = Math.round(COOLDOWN / STEP);
 
