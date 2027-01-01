@@ -14,6 +14,7 @@ import { addSmallShadows, createEnvironment } from './city/environment';
 import { createGround } from './city/ground';
 import { createLookAround } from './look-around';
 import { createPeopleView } from './people/people';
+import { createAimBadge } from './poop/aim-badge';
 import { createPoopView } from './poop/poop';
 import { createSplatCam } from './poop/splat-cam';
 
@@ -33,6 +34,8 @@ export interface Picture {
   /** Seconds since the last picture. */
   frameSeconds: number;
   look: LookIntent;
+  /** Height in CSS pixels at the bottom of the window that the hint covers. */
+  covered: number;
 }
 
 /**
@@ -74,6 +77,7 @@ export function createView(
   const lookAround = createLookAround();
   const follow = createChaseCamera(solids);
 
+  const aimBadge = createAimBadge(container);
   let shown: Picture;
   const splatCam = createSplatCam({
     container,
@@ -90,7 +94,7 @@ export function createView(
 
   return (picture) => {
     shown = picture;
-    const { bird: state, life, landing, alpha, frameSeconds, look } = picture;
+    const { bird: state, life, landing, alpha, frameSeconds, look, covered } = picture;
     bird.object.position.set(state.x, state.y, state.z);
     bird.object.rotation.y = -state.yaw;
     bird.update(state, frameSeconds);
@@ -106,6 +110,8 @@ export function createView(
     environment.update(state.x, state.z, state.yaw + angles.yaw);
     people.update(life.people, camera, alpha);
     poop.update(life, landing, frameSeconds, alpha);
+    camera.updateMatrixWorld();
+    poop.fadeMarker(aimBadge.update(poop.aim, camera, covered, frameSeconds));
     renderer.render(scene, camera);
     splatCam.update(life, state, alpha, frameSeconds);
     splatCam.render(renderer, scene);

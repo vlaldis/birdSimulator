@@ -1,11 +1,26 @@
 import * as THREE from 'three';
 import { HIT_RADIUS } from '../../sim/poop';
 import type { Landing } from '../../sim/street-life';
+import { createGlide } from './glide';
 import { layOnSurface } from './surface';
 
+/** The ring as it is drawn now, for whatever else shows the same landing. */
+export interface Aim {
+  readonly visible: boolean;
+  readonly place: Readonly<THREE.Vector3>;
+  /** From 0, a miss, to 1, a hit. */
+  readonly brightness: number;
+  readonly color: THREE.Color;
+  /** Current size as a share of the usual one. */
+  readonly pulse: number;
+}
+
 export interface Marker {
+  readonly aim: Aim;
   readonly object: THREE.Object3D;
   update(landing: Landing | null, dt: number): void;
+  /** Call it after `update`. At 1 the ring cannot be seen, because something else shows the landing. */
+  fade(share: number): void;
 }
 
 const FAINT = new THREE.Color(0xffffff);
@@ -18,8 +33,12 @@ const LINE = { metres: 0.035, perDistance: 0.0026 };
 /** Times as wide when it would hit. */
 const BRIGHT_LINE = 2;
 const PULSES_PER_SECOND = 3;
+/** How quickly the colour changes, per second. */
+const COLOR_RESPONSE = 20;
+/** Opacity of the parts behind the bird, a person or a wall, as a share of the rest. */
+const HIDDEN_SHARE = 0.6;
 
-/** A ring where a drop would land now, as large as the reach of a hit. */
+/** A ring where a drop would land now, as large as the reach of a hit. What covers it lets it shine through. */
 export function createMarker(): Marker {
   const positions: number[] = [];
   const edges: number[] = [];
@@ -60,25 +79,48 @@ export function createMarker(): Marker {
         vec3 transformed = position * (1.0 + edge * halfLine / ${HIT_RADIUS.toFixed(3)});`,
       );
   };
+  const hiddenMaterial = material.clone();
+  hiddenMaterial.onBeforeCompile = material.onBeforeCompile;
+  hiddenMaterial.depthFunc = THREE.GreaterDepth;
   const object = new THREE.Mesh(geometry, material);
-  object.frustumCulled = false;
-  object.renderOrder = 20;
+  const hidden = new THREE.Mesh(geometry, hiddenMaterial);
+  object.add(hidden);
+  object.frustumCulled = hidden.frustumCulled = false;
+  object.renderOrder = hidden.renderOrder = 20;
   object.visible = false;
 
+  const glide = createGlide();
+  const place = new THREE.Vector3();
+  const turn = new THREE.Quaternion();
+  const aim = { visible: false, place: glide.place, brightness: 0, color: material.color, pulse: 1 };
   let time = 0;
   return {
     object,
+    aim,
     update(landing, dt) {
-      object.visible = landing !== null;
-      if (!landing) return;
+      const appears = !object.visible;
+      object.visible = aim.visible = landing !== null;
+      if (!landing) {
+        glide.reset();
+        return;
+      }
       time = (time + dt) % 1;
-      object.position.set(landing.x + landing.nx * LIFT, landing.y + landing.ny * LIFT, landing.z + landing.nz * LIFT);
-      layOnSurface(landing, 0, object.quaternion);
-      const pulse = landing.willHit ? 1 + 0.1 * Math.sin(time * PULSES_PER_SECOND * 2 * Math.PI) : 1;
-      object.scale.setScalar(HIT_RADIUS * pulse);
-      lineWidth.value = landing.willHit ? BRIGHT_LINE : 1;
-      material.color.copy(landing.willHit ? BRIGHT : FAINT);
-      material.opacity = landing.willHit ? 1 : FAINT_OPACITY;
+      place.set(landing.x + landing.nx * LIFT, landing.y + landing.ny * LIFT, landing.z + landing.nz * LIFT);
+      glide.update(place, layOnSurface(landing, 0, turn), dt);
+      object.position.copy(glide.place);
+      object.quaternion.copy(glide.turn);
+      const goal = landing.willHit ? 1 : 0;
+      aim.brightness = appears ? goal : goal + (aim.brightness - goal) * Math.exp(-COLOR_RESPONSE * dt);
+      aim.pulse = 1 + 0.1 * aim.brightness * Math.sin(time * PULSES_PER_SECOND * 2 * Math.PI);
+      object.scale.setScalar(HIT_RADIUS * aim.pulse);
+      lineWidth.value = 1 + (BRIGHT_LINE - 1) * aim.brightness;
+      material.color.lerpColors(FAINT, BRIGHT, aim.brightness);
+      hiddenMaterial.color.copy(material.color);
+      this.fade(0);
+    },
+    fade(share) {
+      material.opacity = (FAINT_OPACITY + (1 - FAINT_OPACITY) * aim.brightness) * (1 - share);
+      hiddenMaterial.opacity = material.opacity * HIDDEN_SHARE;
     },
   };
 }

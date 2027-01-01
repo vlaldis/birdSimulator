@@ -32,7 +32,14 @@ await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)))
 
 const input = createPlayerInput(window, document.body);
 const draw = createView(document.body, CITY_DESIGN, SOLIDS);
-const showHint = createHint(document.body);
+const hintBox = document.createElement('div');
+document.body.append(hintBox);
+const showHint = createHint(hintBox);
+/** Height at the bottom of the window that the hint covers. Its lines wrap in a narrow window. */
+let hintHeight = 0;
+new ResizeObserver(([entry]) => {
+  hintHeight = window.innerHeight - entry!.target.getBoundingClientRect().top;
+}).observe(hintBox.firstElementChild!);
 const showScore = createHud(document.body);
 
 /** Covers the page until the first picture is drawn. */
@@ -50,6 +57,7 @@ const picture: Picture = {
   alpha: 0,
   frameSeconds: 0,
   look: { yaw: 0, pitch: 0, active: false },
+  covered: 0,
 };
 let camera: ChasePose | null = null;
 let last = performance.now();
@@ -88,7 +96,9 @@ function frame(now: number) {
     stepWorld(world, intent, STEP);
     updateFlightHint(intent);
   }
-  showHint(currentHint());
+  const hint = currentHint();
+  showHint(hint);
+  picture.covered = hint ? hintHeight : 0;
   showScore(world.life.score);
   picture.alpha = pending / STEP;
   blendBird(previous, world.bird, picture.alpha, drawn.bird);
