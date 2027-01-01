@@ -1,0 +1,257 @@
+import type { Building } from './city';
+import type { BirdState } from './flight';
+import { MAX_PERSON_HEIGHT } from './people';
+import { countHit, countMiss } from './score';
+import type { Drop, Landing, Person, StreetLife } from './street-life';
+
+const GRAVITY = 12;
+/** Least time between two drops. */
+export const COOLDOWN = 0.4;
+/** Where a drop leaves the bird, behind the middle of its body. */
+const TAIL = 0.1;
+/** Extra speed backwards of a drop from a walking bird, so that it can hit the pavement from the edge of a roof. */
+const WALKING_PUSH = 1;
+/** More than can be in the air at the same time in normal play. */
+export const MAX_DROPS = 24;
+
+/** Forgiving: about three times the width of a person. */
+export const HIT_RADIUS = 0.7;
+/** A drop hits people only after falling this far, so that a walking bird cannot just stand beside them. */
+const MIN_FALL = 1;
+/** How long a person stays dirty, and does not count again. */
+export const DIRTY_TIME = 45;
+
+export const MAX_SPLATS = 80;
+export const SPLAT_LIFETIME = 90;
+/** Keeps a step that ends exactly on a roof from taking it for a wall. */
+const ROUNDING = 1e-6;
+
+const canDrop = ({ mode }: BirdState) => mode === 'flying' || mode === 'walking';
+
+/** Gives the drop the place and the velocity at which it leaves the bird. */
+function launch(bird: BirdState, drop: Drop): void {
+  const sine = Math.sin(bird.yaw);
+  const cosine = Math.cos(bird.yaw);
+  const isWalking = bird.mode === 'walking';
+  const forward = isWalking ? bird.speed - WALKING_PUSH : Math.cos(bird.pitch) * bird.speed;
+  drop.x = bird.x - sine * TAIL;
+  drop.y = bird.y;
+  drop.z = bird.z + cosine * TAIL;
+  drop.vx = sine * forward;
+  drop.vy = isWalking ? 0 : Math.sin(bird.pitch) * bird.speed;
+  drop.vz = -cosine * forward;
+  drop.fallen = 0;
+}
+
+const emptyDrop = (id: number): Drop => ({ id, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, fallen: 0 });
+
+/** Releases one drop, unless the last one was a moment ago or the bird is falling or taking off. */
+export function releaseDrop(life: StreetLife, bird: BirdState): void {
+  if (life.cooldown > 0 || !canDrop(bird) || life.drops.length >= MAX_DROPS) return;
+  const drop = emptyDrop(life.nextId++);
+  launch(bird, drop);
+  life.drops.push(drop);
+  life.cooldown = COOLDOWN;
+}
+
+/** Seconds until the drop comes down to a height that its path reaches. */
+const timeToHeight = ({ y, vy }: Drop, height: number) =>
+  (vy + Math.sqrt(Math.max(0, vy * vy + 2 * GRAVITY * (y - height)))) / GRAVITY;
+
+/** How far the drop falls in this time; negative when it still rises. */
+const fallAfter = ({ vy }: Drop, seconds: number) => (GRAVITY / 2) * seconds * seconds - vy * seconds;
+
+// Scratch memory, so that a step allocates nothing.
+
+/** What a drop reaches first. */
+const impact = { seconds: 0, nx: 0, ny: 0, nz: 0 };
+/** When a drop is within a slab between two parallel walls. */
+const slab = { enter: 0, leave: 0 };
+
+function crossSlab(offset: number, velocity: number, half: number): void {
+  if (velocity === 0) {
+    const isInside = Math.abs(offset) < half;
+    slab.enter = isInside ? -Infinity : Infinity;
+    slab.leave = isInside ? Infinity : -Infinity;
+    return;
+  }
+  const a = (-half - offset) / velocity;
+  const b = (half - offset) / velocity;
+  slab.enter = Math.min(a, b);
+  slab.leave = Math.max(a, b);
+}
+
+function setImpact(seconds: number, nx: number, ny: number, nz: number): void {
+  impact.seconds = seconds;
+  impact.nx = nx;
+  impact.ny = ny;
+  impact.nz = nz;
+}
+
+/**
+ * Finds the first street, roof or wall on the exact path of a drop and writes it to `impact`. A single long step and
+ * many short ones give the same result, and no speed is too fast for a thin wall.
+ */
+function findImpact(drop: Drop, solids: readonly Building[]): void {
+  setImpact(Math.max(0, timeToHeight(drop, 0)), 0, 1, 0);
+  for (let i = 0; i < solids.length; i++) {
+    const { x, z, width, depth, height } = solids[i]!;
+    crossSlab(drop.x - x, drop.vx, width / 2);
+    const { enter: enterX, leave: leaveX } = slab;
+    if (enterX >= impact.seconds || leaveX <= 0) continue;
+    crossSlab(drop.z - z, drop.vz, depth / 2);
+    const enter = Math.max(enterX, slab.enter);
+    const leave = Math.min(leaveX, slab.leave);
+    if (enter >= impact.seconds || leave <= 0 || enter >= leave) continue;
+
+    const start = Math.max(enter, 0);
+    const heightThere = drop.y - fallAfter(drop, start);
+    if (heightThere > height - ROUNDING) {
+      const seconds = Math.max(0, timeToHeight(drop, height));
+      if (seconds < leave && seconds < impact.seconds) setImpact(seconds, 0, 1, 0);
+    } else if (enterX > slab.enter) {
+      setImpact(start, -Math.sign(drop.vx), 0, 0);
+    } else if (drop.vz !== 0) {
+      setImpact(start, 0, 0, -Math.sign(drop.vz));
+    } else {
+      // Released straight down inside a box.
+      setImpact(start, 0, 1, 0);
+    }
+  }
+}
+
+/** Seconds until the drop hits someone who moves at this velocity, or Infinity. The height is that of the person. */
+function timeToPerson(drop: Drop, person: Person, vx: number, vz: number): number {
+  const x = drop.x - person.x;
+  const z = drop.z - person.z;
+  const relativeX = drop.vx - vx;
+  const relativeZ = drop.vz - vz;
+  const a = relativeX * relativeX + relativeZ * relativeZ;
+  const b = x * relativeX + z * relativeZ;
+  const c = x * x + z * z - HIT_RADIUS * HIT_RADIUS;
+  let enter = -Infinity;
+  let leave = Infinity;
+  if (a > 0) {
+    const discriminant = b * b - a * c;
+    if (discriminant < 0) return Infinity;
+    const root = Math.sqrt(discriminant);
+    enter = (-b - root) / a;
+    leave = (-b + root) / a;
+  } else if (c > 0) return Infinity;
+  const headHeight = Math.min(person.height, drop.y + drop.fallen - MIN_FALL);
+  const seconds = Math.max(enter, drop.y <= headHeight ? 0 : timeToHeight(drop, headHeight), 0);
+  return seconds <= leave ? seconds : Infinity;
+}
+
+function hitPerson(life: StreetLife, person: Person): void {
+  countHit(life.score, person);
+  person.dirtyFor = DIRTY_TIME;
+  if (person.reaction === 'outraged') return;
+  person.reaction = 'outraged';
+  person.reactionAge = 0;
+}
+
+function addSplat(life: StreetLife, drop: Drop): void {
+  const { nx, ny, nz, seconds } = impact;
+  if (life.splats.length >= MAX_SPLATS) life.splats.shift();
+  life.splats.push({
+    id: life.nextId++,
+    x: drop.x + drop.vx * seconds,
+    y: Math.max(0, drop.y - fallAfter(drop, seconds)),
+    z: drop.z + drop.vz * seconds,
+    nx,
+    ny,
+    nz,
+    age: 0,
+  });
+}
+
+/** Moves a drop by one step. Returns false when it has hit something. */
+function stepDrop(life: StreetLife, drop: Drop, solids: readonly Building[], dt: number): boolean {
+  findImpact(drop, solids);
+  const limit = Math.min(impact.seconds, dt);
+  const fall = fallAfter(drop, dt);
+  if (drop.y - fall <= MAX_PERSON_HEIGHT) {
+    let victim: Person | null = null;
+    let soonest = limit;
+    for (let i = 0; i < life.people.length; i++) {
+      const person = life.people[i]!;
+      const seconds = timeToPerson(drop, person, 0, 0);
+      if (seconds > soonest || (victim && seconds === soonest)) continue;
+      victim = person;
+      soonest = seconds;
+    }
+    if (victim) {
+      hitPerson(life, victim);
+      return false;
+    }
+  }
+  if (impact.seconds <= dt) {
+    addSplat(life, drop);
+    countMiss(life.score);
+    return false;
+  }
+  drop.x += drop.vx * dt;
+  drop.y -= fall;
+  drop.z += drop.vz * dt;
+  drop.vy -= GRAVITY * dt;
+  drop.fallen += fall;
+  return true;
+}
+
+/** Advances drops, splats, the cooldown and the time since the last hit. */
+export function stepPoop(life: StreetLife, solids: readonly Building[], dt: number): void {
+  const { drops, splats, score } = life;
+  life.cooldown = Math.max(0, life.cooldown - dt);
+  if (score.lastHitPerson >= 0) score.lastHitAge += dt;
+
+  for (let i = 0; i < splats.length; i++) splats[i]!.age += dt;
+  while (splats.length > 0 && splats[0]!.age >= SPLAT_LIFETIME) splats.shift();
+
+  let kept = 0;
+  for (let i = 0; i < drops.length; i++) {
+    const drop = drops[i]!;
+    if (stepDrop(life, drop, solids, dt)) drops[kept++] = drop;
+  }
+  drops.length = kept;
+}
+
+const predicted = emptyDrop(-1);
+
+/**
+ * Writes to `out` where a drop released now would land. Returns false, without touching `out`, when the bird cannot
+ * drop anything now. The landing is on the street, roof or wall, even if a person is in the way.
+ */
+export function predictLanding(
+  bird: BirdState,
+  people: readonly Person[],
+  solids: readonly Building[],
+  out: Landing,
+): boolean {
+  if (!canDrop(bird)) return false;
+  launch(bird, predicted);
+  findImpact(predicted, solids);
+  const { seconds, nx, ny, nz } = impact;
+  out.x = predicted.x + predicted.vx * seconds;
+  out.y = Math.max(0, predicted.y - fallAfter(predicted, seconds));
+  out.z = predicted.z + predicted.vz * seconds;
+  out.nx = nx;
+  out.ny = ny;
+  out.nz = nz;
+  out.seconds = seconds;
+  out.willHit = false;
+  // A landing above everybody's head hits nobody.
+  if (out.y > MAX_PERSON_HEIGHT) return true;
+  // The last part of the path, low enough to hit anybody.
+  const lowTime = predicted.y > MAX_PERSON_HEIGHT ? seconds - timeToHeight(predicted, MAX_PERSON_HEIGHT) : seconds;
+  const flat = Math.sqrt(predicted.vx * predicted.vx + predicted.vz * predicted.vz);
+  for (let i = 0; i < people.length && !out.willHit; i++) {
+    const person = people[i]!;
+    const reach = HIT_RADIUS + lowTime * flat + person.speed * seconds;
+    if (Math.abs(person.x - out.x) > reach || Math.abs(person.z - out.z) > reach) continue;
+    const vx = Math.sin(person.yaw) * person.speed;
+    const vz = -Math.cos(person.yaw) * person.speed;
+    out.willHit = timeToPerson(predicted, person, vx, vz) <= seconds;
+  }
+  return true;
+}
