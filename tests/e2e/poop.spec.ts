@@ -78,6 +78,8 @@ test('the keyboard and the gamepad drop once per press, and the mouse does not',
     await ignoreRealInput(page);
     await fakePointerLock(page);
     await climbAboveRoofs(page);
+    // From up here the ring lies below the picture, so the badge at the edge stands in for it.
+    await expect(page.getByTestId('aim')).toBeVisible();
     const sendMouse = (...events: (readonly [type: string, button: number])[]) =>
       page.evaluate((events) => {
         for (const [type, button] of events) {
