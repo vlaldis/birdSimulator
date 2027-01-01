@@ -39,6 +39,7 @@ Chosen by agents, not by the owner. Change them when the owner says otherwise.
 - Eating restores energy and refills the ammunition for pooping, which ties food to the main goal.
 - Take-off is `Space` or the bottom face button (A) on a gamepad. Only a new press on the ground counts, so it cannot rescue a fall.
 - Any contact with a building causes a fall, also a light one. A bird that touches a roof from above lands and walks there; the street is reached only by falling. Falling costs no progress.
+- Looking around is the right stick on a gamepad, or dragging with the right mouse button. It never changes the flight, and steering stays relative to the bird. The view returns behind the bird by itself 1.5 s after the last input, but not while the bird stands. The camera keeps its distance and does not go below the bird.
 - Predators are cats, hawks and dogs; traps are nets, cages and glue boards. Being caught ends the current flight, not the overall progress.
 - Species differ in speed, agility, energy use and capacity. Conures: nanday first, then green-cheeked and sun.
 - Districts: old town, park, harbour, housing estate, business centre.

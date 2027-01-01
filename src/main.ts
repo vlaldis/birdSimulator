@@ -1,4 +1,5 @@
 import { createPlayerInput } from './input/player-input';
+import type { ChasePose } from './render/chase-camera';
 import { createHint, type Hint } from './render/hint';
 import { createView } from './render/scene';
 import { stepBird } from './sim/bird';
@@ -12,7 +13,12 @@ const MAX_FRAME = 0.25;
 declare global {
   interface Window {
     /** Read-only view of the game state for end-to-end tests. */
-    birdSimulator: { getState: () => BirdState; buildings: readonly Building[] };
+    birdSimulator: {
+      getState: () => BirdState;
+      /** Null before the first picture. */
+      getCamera: () => { x: number; y: number; z: number } | null;
+      buildings: readonly Building[];
+    };
   }
 }
 
@@ -30,6 +36,7 @@ let previous: BirdState = START;
 let bird: BirdState = START;
 /** Reused every frame: the state between the last two steps, so that motion looks even at any refresh rate. */
 const drawn: BirdState = { ...START };
+let camera: ChasePose | null = null;
 let last = performance.now();
 let pending = 0;
 
@@ -66,11 +73,15 @@ function frame(now: number) {
     updateFlightHint(intent);
   }
   showHint(currentHint());
-  draw(blendBird(previous, bird, pending / STEP, drawn), frameSeconds);
+  camera = draw(blendBird(previous, bird, pending / STEP, drawn), frameSeconds, input.readLook(frameSeconds));
   title?.remove();
   title = null;
   requestAnimationFrame(frame);
 }
 
-window.birdSimulator = { getState: () => ({ ...bird }), buildings: SOLIDS };
+window.birdSimulator = {
+  getState: () => ({ ...bird }),
+  getCamera: () => camera && { ...camera.position },
+  buildings: SOLIDS,
+};
 requestAnimationFrame(frame);

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { stepBird } from '../sim/bird';
-import { CITY, type Building } from '../sim/city';
+import type { Building } from '../sim/city';
+import { SOLIDS } from '../sim/city-design';
 import { BIRD_RADIUS, STAND_HEIGHT, START, type BirdMode, type BirdState } from '../sim/flight';
-import { createChaseCamera, LOOK_FULL_ANGLE, LOOK_MIN_DISTANCE, type ChasePose } from './chase-camera';
+import { createChaseCamera, LOOK_FULL_ANGLE, LOOK_MIN_DISTANCE, MAX_SHIFT_SPEED, type ChasePose } from './chase-camera';
 import { createLookAround, type LookAngles } from './look-around';
 
 const FRAME = 1 / 60;
@@ -15,15 +16,6 @@ const DEGREE = Math.PI / 180;
 /** Limits of the view angle. */
 const HIGHEST_VIEW = -50 * DEGREE;
 const LOWEST_VIEW = 10 * DEGREE;
-
-/** Everything the bird collides with: the houses, each with a chimney that runs down through it. */
-const SOLIDS: readonly Building[] = [
-  ...CITY,
-  ...CITY.map(({ x, z, height }, i): Building => {
-    const offset = (i % 5) * 2.5 - 5;
-    return { x: x + offset, z: z - offset / 2, width: 0.7, depth: 1, height: height + 1.5 };
-  }),
-];
 
 const TOWER: Building = { x: 0, z: 0, width: 16, depth: 16, height: 30 };
 const TOUCHING = 8 + BIRD_RADIUS;
@@ -165,40 +157,73 @@ describe('looking around with the chase camera', () => {
     }
   });
 
+  /** Flies, falls and walks through the city for 40 s while the player looks around at random. */
+  function travel(seed: number) {
+    const modes = new Set<BirdMode>();
+    let front = 0;
+    /** The furthest the camera moved around the bird in a frame. */
+    let furthestShift = 0;
+    let before: [number, number, number] | undefined;
+    let state = seed;
+    const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
+    const follow = createChaseCamera(SOLIDS);
+    const lookAround = createLookAround();
+    const judge = createJudge(SOLIDS);
+    let bird: BirdState = START;
+    let intent = { turn: 0, climb: 0, takeOff: false };
+    let stick = { yaw: 0, pitch: 0, active: false };
+    for (let step = 0; step < 60 * 40; step++) {
+      if (step % 25 === 0) {
+        const climb = bird.y > 22 ? -1 : Math.round(random() * 2 - 1);
+        intent = { turn: Math.round(random() * 2 - 1), climb, takeOff: random() < 0.15 };
+        if (Math.hypot(bird.x, bird.z) > 120) intent.turn = Math.sign(Math.sin(Math.atan2(-bird.x, bird.z) - bird.yaw));
+      }
+      // Long turns of the stick, quick flicks of the mouse, and pauses in which the view returns.
+      if (step % 70 === 0) {
+        const active = random() < 0.7;
+        const turn = (most: number) => (active ? (random() * 2 - 1) * most * FRAME : 0);
+        stick = { yaw: turn(6), pitch: turn(2), active };
+      }
+      const flick = stick.active && random() < 0.01 ? random() * 6 - 3 : 0;
+      bird = stepBird(bird, intent, FRAME, SOLIDS);
+      modes.add(bird.mode);
+      const look = lookAround({ ...stick, yaw: stick.yaw + flick }, bird, FRAME);
+      if (Math.abs(look.yaw) > 2.6) front++;
+      const pose = follow(bird, FRAME, look);
+      const around: [number, number, number] = [
+        pose.position.x - bird.x,
+        pose.position.y - bird.y,
+        pose.position.z - bird.z,
+      ];
+      if (before) furthestShift = Math.max(furthestShift, Math.hypot(...around.map((value, axis) => value - before![axis]!)));
+      before = around;
+      const problem = judge(pose, bird, look);
+      if (problem) return { modes, front, furthestShift, problem: `step ${step}, ${bird.mode}: ${problem}` };
+    }
+    return { modes, front, furthestShift, problem: null };
+  }
+
   it('keeps its rules in long trips with random looking', () => {
     const modes = new Set<BirdMode>();
     let front = 0;
-    // In the second half the camera once got stuck behind a house.
-    for (const seed of [1, 2, 3, 4, 16, 46, 164, 191, 214, 241]) {
-      let state = seed;
-      const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
-      const follow = createChaseCamera(SOLIDS);
-      const lookAround = createLookAround();
-      const judge = createJudge(SOLIDS);
-      let bird: BirdState = START;
-      let intent = { turn: 0, climb: 0, takeOff: false };
-      let stick = { yaw: 0, pitch: 0, active: false };
-      for (let step = 0; step < 60 * 40; step++) {
-        if (step % 25 === 0) {
-          intent = { turn: Math.round(random() * 2 - 1), climb: bird.y > 22 ? -1 : Math.round(random() * 2 - 1), takeOff: random() < 0.15 };
-          if (Math.hypot(bird.x, bird.z) > 120) intent.turn = Math.sign(Math.sin(Math.atan2(-bird.x, bird.z) - bird.yaw));
-        }
-        // Long turns of the stick, quick flicks of the mouse, and pauses in which the view returns.
-        if (step % 70 === 0) {
-          const active = random() < 0.7;
-          const turn = (most: number) => (active ? (random() * 2 - 1) * most * FRAME : 0);
-          stick = { yaw: turn(6), pitch: turn(2), active };
-        }
-        const flick = stick.active && random() < 0.01 ? random() * 6 - 3 : 0;
-        bird = stepBird(bird, intent, FRAME, SOLIDS);
-        modes.add(bird.mode);
-        const look = lookAround({ ...stick, yaw: stick.yaw + flick }, bird, FRAME);
-        if (Math.abs(look.yaw) > 2.6) front++;
-        const problem = judge(follow(bird, FRAME, look), bird, look);
-        if (problem) expect.fail(`seed ${seed}, step ${step}, ${bird.mode}: ${problem}`);
-      }
+    for (const seed of [1, 2, 3, 4]) {
+      const trip = travel(seed);
+      expect(trip.problem, `seed ${seed}`).toBeNull();
+      trip.modes.forEach((mode) => modes.add(mode));
+      front += trip.front;
     }
     expect(modes.size).toBe(4);
     expect(front).toBeGreaterThan(500);
+  });
+
+  it('cuts to a clear place when the camera got stuck behind a house', () => {
+    // Found among 3000 trips: without the cut, a house hides the bird for too long in each of these.
+    const shifts = [202, 275, 1708, 1893, 2023].map((seed) => {
+      const trip = travel(seed);
+      expect(trip.problem, `seed ${seed}`).toBeNull();
+      return trip.furthestShift;
+    });
+    // A change of the city or the flight can move the trips away from such places. Then look for other seeds.
+    expect(Math.max(...shifts), 'no trip needs the cut any more').toBeGreaterThan(4 * MAX_SHIFT_SPEED * FRAME);
   });
 });

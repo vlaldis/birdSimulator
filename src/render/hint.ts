@@ -7,8 +7,8 @@ const STYLE = `
 `;
 
 const TEXTS = {
-  flight: 'Click to steer with the mouse (Esc releases it) · A/D/W/S · Gamepad: left stick',
-  ground: 'Space or gamepad A: take off · W/S walk · A/D turn · Mouse or left stick also work',
+  flight: 'Click to steer with the mouse (Esc releases it) · A/D/W/S · Gamepad: left stick · Look around: hold right mouse button or right stick',
+  ground: 'Space or gamepad A: take off · W/S walk · A/D turn · Mouse or left stick also work · Look: right mouse button or right stick',
 };
 
 export type Hint = keyof typeof TEXTS;
