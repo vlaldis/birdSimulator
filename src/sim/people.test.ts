@@ -1,0 +1,233 @@
+import { describe, expect, it } from 'vitest';
+import { CITY } from './city';
+import { START, STAND_HEIGHT, type BirdState } from './flight';
+import { createPeople, OUTRAGE_DURATION, stepPeople } from './people';
+import type { Person, StreetLife } from './street-life';
+import { createWalkGraph, PAVEMENT, STREET, ZEBRA_LENGTH, ZEBRA_START } from './streets';
+
+const DT = 1 / 60;
+const CLEARANCE = 0.45;
+const graph = createWalkGraph(CITY);
+/** Four by four blocks, for a dense crowd. */
+const quarter = CITY.filter(({ x, z }) => Math.abs(x) < 60 && Math.abs(z) < 60);
+const quarterGraph = createWalkGraph(quarter);
+
+function createLife(count: number, seed = 1, nodes = graph): StreetLife {
+  const random = { seed };
+  return {
+    random,
+    people: createPeople(nodes, count, random),
+    drops: [],
+    splats: [],
+    score: { hits: 0, streak: 0, bestStreak: 0, lastHitPerson: -1, lastHitAge: 0 },
+    cooldown: 0,
+    nextId: 0,
+  };
+}
+
+function walk(life: StreetLife, seconds: number, nodes = graph, bird: BirdState = START, check?: () => void): void {
+  for (let i = 0; i < Math.round(seconds / DT); i++) {
+    stepPeople(life, nodes, bird, DT);
+    check?.();
+  }
+}
+
+/** A long straight pavement, closed by a loop far away. People on it walk towards -Z or back. */
+const straight = [
+  { x: 0, z: 0, links: [{ to: 1, crossing: false }, { to: 3, crossing: false }] },
+  { x: 0, z: -40, links: [{ to: 0, crossing: false }, { to: 2, crossing: false }] },
+  { x: 40, z: -40, links: [{ to: 1, crossing: false }, { to: 3, crossing: false }] },
+  { x: 40, z: 0, links: [{ to: 2, crossing: false }, { to: 0, crossing: false }] },
+];
+
+/** Puts someone on the straight pavement, `along` metres from its start. */
+function place(person: Person, along: number, towards: 1 | -1, side: number, walkSpeed = 1.4): void {
+  const yaw = towards === 1 ? 0 : Math.PI;
+  const x = side * towards;
+  Object.assign(person, { x, z: -along, yaw, side, walkSpeed, speed: walkSpeed });
+  [person.from, person.to] = towards === 1 ? [0, 1] : [1, 0];
+}
+
+const distance = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** Distance outside a block whose corners are rounded by `radius`; negative inside. */
+function outsideBlock(x: number, z: number, halfSize: number, radius: number): number {
+  const dx = Math.abs(x) - (halfSize - radius);
+  const dz = Math.abs(z) - (halfSize - radius);
+  return Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dz), 0) - radius;
+}
+
+/** Why a person may not be here, or null. */
+function misplaced({ x, z }: Person): string | null {
+  const BLOCK = 30;
+  const fromCentre = (value: number) => value - (Math.floor(value / BLOCK) + 0.5) * BLOCK;
+  const [inX, inZ] = [fromCentre(x), fromCentre(z)];
+  if (outsideBlock(inX, inZ, 8, 0) < CLEARANCE - 1e-6) return 'wall';
+  if (outsideBlock(inX, inZ, 8 + PAVEMENT, 2) <= -CLEARANCE + 1e-6) return null;
+  // On the road or at its edge: only within a zebra, along the one or the other street.
+  const fromStreet = (value: number) => value - Math.round(value / BLOCK) * BLOCK;
+  const [crossX, crossZ] = [Math.round(x / BLOCK), Math.round(z / BLOCK)];
+  const [streetX, streetZ] = [Math.abs(fromStreet(x)), Math.abs(fromStreet(z))];
+  const isInZebra = (along: number, across: number) =>
+    along >= ZEBRA_START && along <= ZEBRA_START + ZEBRA_LENGTH && across <= STREET / 2;
+  return (crossX + crossZ) % 2 === 0 && (isInZebra(streetX, streetZ) || isInZebra(streetZ, streetX)) ? null : 'road';
+}
+
+describe('createPeople', () => {
+  const { people } = createLife(1200);
+
+  it('makes people within the agreed limits', () => {
+    expect(people).toHaveLength(1200);
+    people.forEach((person, i) => {
+      expect(person.id).toBe(i);
+      expect(person.height).toBeGreaterThanOrEqual(1.5);
+      expect(person.height).toBeLessThanOrEqual(1.95);
+      expect(person.walkSpeed).toBeGreaterThanOrEqual(1.1);
+      expect(person.walkSpeed).toBeLessThanOrEqual(1.7);
+      expect(person.side).toBeGreaterThanOrEqual(0.3);
+      expect(person.side).toBeLessThanOrEqual(1.2);
+      expect(Number.isInteger(person.look) && person.look >= 0).toBe(true);
+      expect(misplaced(person)).toBeNull();
+    });
+  });
+
+  it('spreads them over the whole city, apart from each other', () => {
+    for (const [signX, signZ] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
+      const there = people.filter(({ x, z }) => x * signX > 0 && z * signZ > 0).length;
+      expect(Math.abs(there - 300)).toBeLessThan(75);
+    }
+    let closest = Infinity;
+    people.forEach((a, i) => {
+      for (let j = i + 1; j < people.length; j++) closest = Math.min(closest, distance(a, people[j]!));
+    });
+    expect(closest).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('stepPeople', () => {
+  it('gives the same result for the same seed after 10 minutes, also from saved data', () => {
+    const a = createLife(60, 5, quarterGraph);
+    const b = createLife(60, 5, quarterGraph);
+    walk(a, 300, quarterGraph);
+    walk(b, 300, quarterGraph);
+    const restored = JSON.parse(JSON.stringify(b)) as StreetLife;
+    walk(a, 300, quarterGraph);
+    walk(restored, 300, quarterGraph);
+    expect(restored).toEqual(a);
+    const other = createLife(60, 6, quarterGraph);
+    expect(other.people[0]).not.toEqual(createLife(60, 5, quarterGraph).people[0]);
+  });
+
+  it('keeps a dense crowd out of walls and off the road, moving smoothly and apart', () => {
+    // About twice as many as in the game.
+    const life = createLife(200, 2, quarterGraph);
+    const problems = new Set<string>();
+    let overlaps = 0;
+    let steps = 0;
+    const before = life.people.map(({ x, z }) => ({ x, z }));
+    walk(life, 120, quarterGraph, START, () => {
+      steps++;
+      for (const person of life.people) {
+        const problem = misplaced(person);
+        if (problem) problems.add(`${problem} ${person.x.toFixed(2)} ${person.z.toFixed(2)}`);
+        const moved = Math.hypot(person.x - person.previousX, person.z - person.previousZ);
+        // Somewhat more than walking while drifting away from someone, for cutting the corner of a building.
+        if (moved > 1.25 * (1.7 + 0.5) * DT) problems.add(`jump ${moved.toFixed(3)}`);
+        if (Math.abs(person.yaw - person.previousYaw) > 4 * DT + 1e-9) problems.add('spin');
+      }
+      if (steps % 30) return;
+      life.people.forEach((a, i) => {
+        for (let j = i + 1; j < life.people.length; j++) if (distance(a, life.people[j]!) < 0.35) overlaps++;
+      });
+    });
+    expect([...problems]).toEqual([]);
+    // Of 48,000 checks of a person.
+    expect(overlaps).toBeLessThan(50);
+    const travelled = life.people.map((person, i) => distance(person, before[i]!));
+    expect(travelled.filter((metres) => metres > 10).length).toBeGreaterThan(150);
+  });
+
+  it('uses the zebras', () => {
+    const life = createLife(100, 3, quarterGraph);
+    const crossed = new Set<number>();
+    walk(life, 60, quarterGraph, START, () => {
+      for (const { id, from, to } of life.people) {
+        if (quarterGraph[from]!.links.some((link) => link.to === to && link.crossing)) crossed.add(id);
+      }
+    });
+    expect(crossed.size).toBeGreaterThan(40);
+  });
+
+  it('moves the feet in step with the distance', () => {
+    const life = createLife(1, 1, straight);
+    const [person] = life.people as [Person];
+    place(person, 2, 1, 0.5);
+    person.stride = 0;
+    person.height = 1.8;
+    walk(life, 1, straight);
+    expect(-person.z - 2).toBeCloseTo(1.4, 2);
+    expect(person.stride).toBeCloseTo((2 * Math.PI * 1.4) / (0.82 * 1.8), 2);
+  });
+
+  it.each([0.3, 0, -0.3])('lets two people pass who meet head-on, both %f m from the middle', (side) => {
+    const life = createLife(2, 1, straight);
+    const [a, b] = life.people as [Person, Person];
+    place(a, 10, 1, side);
+    place(b, 20, -1, side);
+    let closest = Infinity;
+    walk(life, 8, straight, START, () => (closest = Math.min(closest, distance(a, b))));
+    expect(-a.z).toBeGreaterThan(20);
+    expect(-b.z).toBeLessThan(10);
+    expect(closest).toBeGreaterThan(0.45);
+  });
+
+  it('lets a fast walker overtake a slow one', () => {
+    const life = createLife(2, 1, straight);
+    const [fast, slow] = life.people as [Person, Person];
+    place(fast, 5, 1, 0.8, 1.7);
+    place(slow, 7, 1, 0.8, 1.1);
+    let closest = Infinity;
+    walk(life, 10, straight, START, () => (closest = Math.min(closest, distance(fast, slow))));
+    expect(slow.z - fast.z).toBeGreaterThan(1);
+    expect(closest).toBeGreaterThan(0.45);
+  });
+
+  it.each([-1.2, 0, 0.5, 1.2])('walks around a bird that stands %f m from the middle', (x) => {
+    const life = createLife(1, 1, straight);
+    const [person] = life.people as [Person];
+    place(person, 10, 1, 0.5);
+    const bird: BirdState = { ...START, mode: 'walking', x, y: STAND_HEIGHT, z: -14, speed: 0 };
+    let closest = Infinity;
+    walk(life, 6, straight, bird, () => (closest = Math.min(closest, distance(person, bird))));
+    expect(-person.z).toBeGreaterThan(17);
+    expect(closest).toBeGreaterThan(0.45);
+  });
+
+  it('ignores a bird in the air or on a roof', () => {
+    for (const bird of [{ ...START, y: 1 }, { ...START, mode: 'walking' as const, y: 10 }]) {
+      const life = createLife(1, 1, straight);
+      const [person] = life.people as [Person];
+      place(person, 10, 1, 0.5);
+      walk(life, 4, straight, { ...bird, x: 0.5, z: -13 }, () => expect(person.x).toBeCloseTo(0.5, 6));
+    }
+  });
+
+  it('stops an outraged person, turns them to the bird and then lets them hurry on, still dirty', () => {
+    const life = createLife(1, 1, straight);
+    const [person] = life.people as [Person];
+    place(person, 10, 1, 0.5);
+    Object.assign(person, { reaction: 'outraged', reactionAge: 0, dirtyFor: 45 });
+    const bird = { ...START, x: 30, z: -10.2 };
+    walk(life, OUTRAGE_DURATION - 0.1, straight, bird);
+    expect(person.reaction).toBe('outraged');
+    expect(person.speed).toBe(0);
+    expect(person.yaw).toBeCloseTo(Math.PI / 2, 1);
+    walk(life, 1.5, straight, bird);
+    expect(person).toMatchObject({ reaction: 'none', reactionAge: 0 });
+    expect(person.speed).toBeCloseTo(1.4 * 1.5, 1);
+    expect(person.dirtyFor).toBeCloseTo(45 - OUTRAGE_DURATION - 1.4, 1);
+    walk(life, 45, straight, bird);
+    expect(person.dirtyFor).toBe(0);
+    expect(person.speed).toBeCloseTo(1.4, 1);
+  });
+});
