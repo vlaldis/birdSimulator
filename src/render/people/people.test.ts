@@ -7,6 +7,7 @@ import { createScore } from '../../sim/score';
 import type { Person, StreetLife } from '../../sim/street-life';
 import { createWalkGraph } from '../../sim/streets';
 import { createFarPerson, createNearPerson, JOINT } from './geometry';
+import { solidityOf } from './in-the-way';
 import { createPeopleView, FADE_END, FADE_START, NEAR_DISTANCE, sizeAt, strideAt } from './people';
 
 const graph = createWalkGraph(CITY);
@@ -44,6 +45,70 @@ describe('models of people', () => {
       const part = geometry.getAttribute('part');
       const joints = new Set(Array.from({ length: part.count }, (_, i) => part.getX(i)));
       expect([...joints].sort((a, b) => a - b)).toEqual(Object.values(JOINT).flat().sort((a, b) => a - b));
+    }
+  });
+});
+
+describe('people in front of the bird', () => {
+  /** A walking bird at the origin, seen from behind like in the game. */
+  const bird = new THREE.Vector3(0, 0.07, 0);
+  const camera = new THREE.PerspectiveCamera(65, 16 / 9, 0.03, 600);
+  camera.position.set(0, 0.23, 0.62);
+
+  /** As the shader gets it. */
+  function solidity(x: number, z: number, clear?: THREE.Vector3): number {
+    const view = createPeopleView();
+    view.update([placed(x, z)], camera, 1, clear);
+    const near = (view.object.children[0] as THREE.Mesh).geometry as THREE.InstancedBufferGeometry;
+    expect(near.instanceCount).toBe(1);
+    return near.getAttribute('form').getW(0);
+  }
+
+  it('dissolve between the camera and the bird and at the camera', () => {
+    expect(solidity(0, 0.3, bird)).toBe(0);
+    expect(solidity(0.2, 0.4, bird)).toBe(0);
+    expect(solidity(0, 0.62, bird)).toBe(0);
+    expect(solidity(-0.2, 0.8, bird)).toBe(0);
+  });
+
+  it('are solid beside and beyond the bird, and in a view without the bird', () => {
+    expect(solidity(0.7, 0, bird)).toBe(1);
+    expect(solidity(-0.7, 0.4, bird)).toBe(1);
+    expect(solidity(0, -0.3, bird)).toBe(1);
+    expect(solidity(0, -5, bird)).toBe(1);
+    expect(solidity(0, 0.3)).toBe(1);
+  });
+
+  it('are solid below a line of sight above their heads', () => {
+    const high = (y: number) => solidityOf(0, 0, 1.7, new THREE.Vector3(0, y + 0.45, 1.3), new THREE.Vector3(0, y, 0));
+    expect(high(1.5)).toBe(0);
+    expect(high(2.4)).toBe(1);
+    // Straight from above, such as the next landing of a drop.
+    expect(solidityOf(0, 0, 1.7, new THREE.Vector3(0, 20.5, 0), new THREE.Vector3(0, 20, 0))).toBe(1);
+  });
+
+  it('change little by little from any side and height', () => {
+    const eye = new THREE.Vector3();
+    const place = new THREE.Vector3();
+    const step = 0.01;
+    for (const [above, behind] of [[0.16, 0.62], [0.45, 1.3], [0.5, 0.02], [-0.3, 1], [0, 1.3]] as const) {
+      for (const y of [0.07, 1, 1.6, 2]) {
+        place.set(0, y, 0);
+        eye.set(0, y + above, behind);
+        // One check for each view, because thousands of them are slow.
+        let largest = 0;
+        for (let x = -1; x <= 1; x += 0.1) {
+          for (let along = -2; along < 2; along += step) {
+            largest = Math.max(
+              largest,
+              Math.abs(solidityOf(x, along + step, 1.7, eye, place) - solidityOf(x, along, 1.7, eye, place)),
+              Math.abs(solidityOf(along + step, x, 1.7, eye, place) - solidityOf(along, x, 1.7, eye, place)),
+            );
+          }
+        }
+        expect(largest, `camera ${above} m above and ${behind} m behind a bird at ${y} m`).toBeLessThan(0.1);
+        expect(largest).toBeGreaterThan(0);
+      }
     }
   });
 });
