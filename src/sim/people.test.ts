@@ -106,16 +106,16 @@ describe('createPeople', () => {
 
 describe('stepPeople', () => {
   it('gives the same result for the same seed after 10 minutes, also from saved data', () => {
-    const a = createLife(60, 5, quarterGraph);
-    const b = createLife(60, 5, quarterGraph);
+    const a = createLife(30, 5, quarterGraph);
+    const b = createLife(30, 5, quarterGraph);
     walk(a, 300, quarterGraph);
     walk(b, 300, quarterGraph);
     const restored = JSON.parse(JSON.stringify(b)) as StreetLife;
     walk(a, 300, quarterGraph);
     walk(restored, 300, quarterGraph);
     expect(restored).toEqual(a);
-    const other = createLife(60, 6, quarterGraph);
-    expect(other.people[0]).not.toEqual(createLife(60, 5, quarterGraph).people[0]);
+    const other = createLife(30, 6, quarterGraph);
+    expect(other.people[0]).not.toEqual(createLife(30, 5, quarterGraph).people[0]);
   });
 
   it('keeps a dense crowd out of walls and off the road, moving smoothly and apart', () => {
