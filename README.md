@@ -20,6 +20,8 @@ npm start
 | Mouse | Right and left turn, up and down climb and descend | Right and left turn, up and down walk forward and back |
 | Gamepad | Left stick; up climbs | Left stick walks and turns, `A` (the bottom face button) takes off |
 
+To look at the bird from any side, hold the right mouse button and drag, or use the right stick of the gamepad. It does not change where the bird flies. The view returns behind the bird 1.5 s after you stop; while the bird stands on the ground, it stays.
+
 Click in the game to steer with the mouse; `Esc` releases the pointer. All devices work at the same time.
 
 Let go in flight and the bird levels out by itself. Diving gains speed and climbing loses it. A bird that touches a building falls to the street or the roof below and walks there until you take off again.

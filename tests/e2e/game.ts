@@ -52,13 +52,19 @@ function requireWebGL(page: Page): Promise<void> {
   });
 }
 
+const KEYBOARD_EVENTS = ['keydown', 'keyup', 'blur'];
+const MOUSE_EVENTS = ['mousemove', 'mousedown', 'mouseup', 'click', 'contextmenu'];
+
 /** For tests that fake a device: whoever uses the computer meanwhile cannot steer the bird. */
-export function ignoreRealInput(page: Page): Promise<void> {
-  return page.evaluate(() => {
-    for (const type of ['keydown', 'keyup', 'mousemove', 'click', 'blur']) {
-      window.addEventListener(type, (event) => event.isTrusted && event.stopImmediatePropagation(), { capture: true });
-    }
-  });
+export function ignoreRealInput(page: Page, { exceptMouse = false } = {}): Promise<void> {
+  return page.evaluate(
+    (types) => {
+      for (const type of types) {
+        window.addEventListener(type, (event) => event.isTrusted && event.stopImmediatePropagation(), { capture: true });
+      }
+    },
+    exceptMouse ? KEYBOARD_EVENTS : [...KEYBOARD_EVENTS, ...MOUSE_EVENTS],
+  );
 }
 
 export const birdState = (page: Page) => page.evaluate(() => window.birdSimulator.getState());
