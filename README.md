@@ -12,6 +12,8 @@ npx install-electron
 npm start
 ```
 
+The game also runs in a current Chrome, Edge or Firefox: `npm run build`, then `npx vite preview` and open the address that it prints. The folder `dist/` works under any web address, but not when `index.html` is opened as a file. Once loaded, the game makes no network requests.
+
 ### Controls
 
 | Device | In the air | On the ground |

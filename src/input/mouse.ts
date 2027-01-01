@@ -56,7 +56,7 @@ export function createMouse(target: Window, surface: HTMLElement): Mouse {
   };
   const release = () => {
     stop();
-    document.exitPointerLock();
+    document.exitPointerLock?.();
   };
 
   surface.addEventListener('mousedown', (event) => {
@@ -72,7 +72,8 @@ export function createMouse(target: Window, surface: HTMLElement): Mouse {
     // Chromium also reports a click of the right button when it is released while the pointer is captured.
     if (isCaptured() || dragging || event.button === RIGHT_BUTTON) return;
     // Chromium refuses for about a second after Escape. The player can simply click again.
-    Promise.resolve(surface.requestPointerLock()).catch(() => {});
+    // Browsers on phones may not have it at all.
+    Promise.resolve(surface.requestPointerLock?.()).catch(() => {});
   });
   target.addEventListener('mousemove', (event) => {
     // The button can be released outside the window, where the game does not hear of it.

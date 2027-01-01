@@ -231,3 +231,22 @@ describe('looking around with the right button', () => {
     expect(openMenu().defaultPrevented).toBe(true);
   });
 });
+
+describe('a browser without pointer lock', () => {
+  it('ignores a click, Escape and blur', () => {
+    const surface = new EventTarget();
+    const document = new EventTarget();
+    // An event target only reports what a listener throws, so call the listeners directly.
+    const listeners: Record<string, (event: object) => void> = {};
+    const listen = (type: string, listener: unknown) => (listeners[type] = listener as (event: object) => void);
+    surface.addEventListener = listen;
+    const target = { document, addEventListener: listen };
+    const mouse = createMouse(target as unknown as Window, surface as unknown as HTMLElement);
+    expect(() => {
+      listeners['click']!({ button: 0 });
+      listeners['keydown']!({ code: 'Escape' });
+      listeners['blur']!({});
+    }).not.toThrow();
+    expect(mouse.captured).toBe(false);
+  });
+});
