@@ -13,10 +13,8 @@ import { createSplatCam } from '../../src/render/poop/splat-cam';
 import { CITY } from '../../src/sim/city';
 import { CITY_DESIGN, SOLIDS } from '../../src/sim/city-design';
 import { START, type BirdState } from '../../src/sim/flight';
-import { createPeople } from '../../src/sim/people';
-import { createScore } from '../../src/sim/score';
 import type { Landing, StreetLife } from '../../src/sim/street-life';
-import { createWalkGraph } from '../../src/sim/streets';
+import { createStreetLife } from '../../src/sim/world';
 import type { Preview } from './preview';
 
 type Point = [x: number, y: number, z: number];
@@ -35,7 +33,6 @@ const COLUMNS = 2;
 const CELL = { width: 1280, height: 720 };
 const MAX_DRAW_CALLS = 200;
 const MAX_TRIANGLES = 500_000;
-const PEOPLE = 1200;
 
 /** The roof garden nearest to the middle of the city. */
 const garden = CITY_DESIGN.filter((design) => styleOf(design).roof === 'garden').reduce((a, b) =>
@@ -86,7 +83,7 @@ function drawSheet(): Preview {
   const detailed = { near: createBuildings(CITY_DESIGN, Infinity), far: createBuildings(CITY_DESIGN, 0) };
   scene.add(createGround(CITY));
   /** Everything that moves, always with the bird in the picture. */
-  const street = createStreetLife(scene);
+  const street = showStreetLife(scene);
 
   // The lens of the game camera.
   const camera = new THREE.PerspectiveCamera(65, CELL.width / CELL.height, 0.03, 600);
@@ -171,15 +168,11 @@ function drawSheet(): Preview {
 }
 
 /** People, a drop, a splat, the landing ring and the bird. */
-function createStreetLife(scene: THREE.Scene) {
-  const random = { seed: 1 };
+function showStreetLife(scene: THREE.Scene) {
   const life: StreetLife = {
-    random,
-    people: createPeople(createWalkGraph(CITY), PEOPLE, random),
+    ...createStreetLife(1),
     drops: [{ id: 1, x: 1, y: 12, z: 45, vx: 0, vy: -9, vz: -14, fallen: 5 }],
     splats: [{ id: 2, x: -1, y: 0, z: 40, nx: 0, ny: 1, nz: 0, age: 5 }],
-    score: createScore(),
-    cooldown: 0,
     nextId: 3,
   };
   const landing: Landing = { x: 1, y: 0, z: 30, nx: 0, ny: 1, nz: 0, seconds: 1, willHit: false };
