@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CASTER_INSET } from './buildings';
-import type { MeshBuilder } from './mesh-builder';
+import type { DetailRanges, MeshBuilder } from './mesh-builder';
 import {
   BAY_WIDTH,
   createBay,
+  createCorner,
   createCornice,
   createDoor,
   createGoods,
@@ -82,8 +83,10 @@ describe('roof units', () => {
 const KINDS = ['chimney', 'aircon', 'vent'] as const;
 
 /** Looks at a part along many lines and returns the first face on each. Both sides of every face can be hit. */
-function createProbe(part: MeshBuilder) {
-  const mesh = new THREE.Mesh(part.build(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+function createProbe(part: MeshBuilder, range: keyof DetailRanges = 'full') {
+  const geometry = part.build();
+  geometry.setDrawRange(...(geometry.userData['ranges'] as DetailRanges)[range]);
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
   const ray = new THREE.Raycaster();
   return (from: THREE.Vector3, direction: THREE.Vector3): 'front' | 'back' | 'nothing' => {
     ray.set(from, direction.normalize());
@@ -92,6 +95,32 @@ function createProbe(part: MeshBuilder) {
     return hit.face!.normal.dot(direction) < 0 ? 'front' : 'back';
   };
 }
+
+describe('detail by distance', () => {
+  it.each([
+    ['window with shutters', createBay(0), STOREY_HEIGHT],
+    ['wide window', createBay(1), STOREY_HEIGHT],
+    ['shop with a door', createShop(0), GROUND_HEIGHT],
+    ['shop with a blind', createShop(1), GROUND_HEIGHT],
+  ])('leaves no hole in the wall at any distance: %s', (_name, part, height) => {
+    for (const range of ['plain', 'coarse', 'full'] as const) {
+      const probe = createProbe(part, range);
+      for (let i = 0; i < 1500; i++) {
+        const from = new THREE.Vector3(0.001 + ((i * 0.7548) % 1) * (BAY_WIDTH - 0.002), 0.001 + ((i * 0.5698) % 1) * (height - 0.002), 1);
+        expect(probe(from, new THREE.Vector3(0, 0, -1)), `${range} at ${from.x}, ${from.y}`).toBe('front');
+      }
+    }
+  });
+
+  it('is cheaper from afar, and parts without a plain version stay', () => {
+    const count = (part: MeshBuilder, range: keyof DetailRanges) => (part.build().userData['ranges'] as DetailRanges)[range][1];
+    for (const part of [createBay(0), createBay(1), createShop(0)]) {
+      expect(count(part, 'plain')).toBeLessThan(count(part, 'coarse'));
+      expect(count(part, 'coarse')).toBeLessThan(count(part, 'full'));
+    }
+    for (const part of [createCorner(), ...GOODS.map(createGoods)]) expect(count(part, 'plain')).toBe(count(part, 'coarse'));
+  });
+});
 
 describe('hidden parts', () => {
   it.each(KINDS)('keeps the shadow box inside the drawn %s', (kind) => {

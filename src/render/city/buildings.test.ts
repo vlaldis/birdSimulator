@@ -38,4 +38,18 @@ describe('buildings seen from afar', () => {
     expect(planes.size).toBeGreaterThan(50);
     expect([...clashes].slice(0, 12)).toEqual([]);
   });
+
+  it('does not switch the window bars back and forth at their distance', () => {
+    const design = CITY_DESIGN[0]!;
+    const { x, z, depth } = design.building;
+    const { object, update } = createBuildings([design]);
+    const far = object.getObjectsByProperty('type', 'Mesh').find((part) => (part as THREE.Mesh).geometry.hasAttribute('lift')) as THREE.Mesh;
+    const drawnAt = (distance: number) => {
+      update(new THREE.Vector3(x, 10, z + depth / 2 + distance));
+      return far.geometry.drawRange.count;
+    };
+    const [without, withBars] = [drawnAt(160), drawnAt(140)];
+    expect(without).toBeLessThan(withBars);
+    expect([drawnAt(153), drawnAt(158), drawnAt(153), drawnAt(149)]).toEqual([withBars, without, without, withBars]);
+  });
 });
