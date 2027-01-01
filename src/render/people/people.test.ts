@@ -95,13 +95,19 @@ describe('people in front of the bird', () => {
       for (const y of [0.07, 1, 1.6, 2]) {
         place.set(0, y, 0);
         eye.set(0, y + above, behind);
+        // One check for each view, because thousands of them are slow.
+        let largest = 0;
         for (let x = -1; x <= 1; x += 0.1) {
           for (let along = -2; along < 2; along += step) {
-            const a = solidityOf(x, along, 1.7, eye, place);
-            expect(Math.abs(solidityOf(x, along + step, 1.7, eye, place) - a)).toBeLessThan(0.1);
-            expect(Math.abs(solidityOf(along, x, 1.7, eye, place) - solidityOf(along + step, x, 1.7, eye, place))).toBeLessThan(0.1);
+            largest = Math.max(
+              largest,
+              Math.abs(solidityOf(x, along + step, 1.7, eye, place) - solidityOf(x, along, 1.7, eye, place)),
+              Math.abs(solidityOf(along + step, x, 1.7, eye, place) - solidityOf(along, x, 1.7, eye, place)),
+            );
           }
         }
+        expect(largest, `camera ${above} m above and ${behind} m behind a bird at ${y} m`).toBeLessThan(0.1);
+        expect(largest).toBeGreaterThan(0);
       }
     }
   });
