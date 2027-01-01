@@ -21,6 +21,9 @@ export interface SidedGeometry {
 export const TINT = { none: 0, wall: 1, accent: 2, glass: 3 } as const;
 export type Tint = (typeof TINT)[keyof typeof TINT];
 
+/** Steps per metre of the height stored with foliage, which may grow up to 0.6 m. */
+export const FOLIAGE_STEPS = 400;
+
 /** What `TINT.glass` fades to where curtains are drawn. */
 export const CURTAIN = new THREE.Color(0xf1dfba);
 
@@ -54,6 +57,9 @@ export class MeshBuilder {
   /** Per quad: whether it is only worth drawing from close up. */
   private readonly fine: boolean[] = [];
   private drawingFine = false;
+  /** Per vertex: 0, or for foliage 1 plus its height above the ground in steps of `1 / FOLIAGE_STEPS` metres. */
+  private readonly foliage: number[] = [];
+  private foliageGround: number | null = null;
 
   get vertices(): number {
     return this.tints.length;
@@ -64,6 +70,13 @@ export class MeshBuilder {
     this.drawingFine = true;
     draw();
     this.drawingFine = false;
+  }
+
+  /** Marks everything that `draw` adds as foliage growing at this height, see `createFoliageMaterial`. */
+  asFoliage(ground: number, draw: () => void): void {
+    this.foliageGround = ground;
+    draw();
+    this.foliageGround = null;
   }
 
   /** Corners counter-clockwise seen from the front. `top` is the colour of the last two corners. */
@@ -77,6 +90,7 @@ export class MeshBuilder {
       this.normals.push(normal.x, normal.y, normal.z);
       this.colors.push(r, g, blue);
       this.tints.push(tint);
+      this.foliage.push(this.foliageGround === null ? 0 : 1 + Math.round((point[1] - this.foliageGround) * FOLIAGE_STEPS));
     });
   }
 
@@ -123,6 +137,11 @@ export class MeshBuilder {
     this.quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], color, tint);
   }
 
+  /** A level rectangle facing down. */
+  underside(x0: number, z0: number, x1: number, z1: number, y: number, color: THREE.Color): void {
+    this.quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], color);
+  }
+
   /** An upright prism or cone around (x, z); a top radius of 0 makes a point. `topColor` null leaves the top open. */
   round(
     [x, bottom, z]: Point,
@@ -147,6 +166,7 @@ export class MeshBuilder {
   add(part: MeshBuilder, matrix: THREE.Matrix4, paint: Paint): void {
     normalMatrix.getNormalMatrix(matrix);
     this.fine.push(...part.fine);
+    this.foliage.push(...part.foliage);
     for (let i = 0; i < part.tints.length; i++) {
       position.fromArray(part.positions, i * 3).applyMatrix4(matrix);
       normal.fromArray(part.normals, i * 3).applyMatrix3(normalMatrix).normalize();
@@ -209,7 +229,7 @@ export class MeshBuilder {
       }
     });
     const base = [...other, ...up];
-    // Visible sides are always next to each other, so one block for every first side covers all cases in one draw.
+    // The visible sides are nearly always next to each other, so one block for every first side covers them in one draw.
     const index = SIDES.flatMap((_, first) => [...base, ...SIDES.flatMap((_, i) => sides[(first + i) % 4]!)]);
     const geometry = this.buildVertices(index);
     const block = index.length / 4;
@@ -225,8 +245,10 @@ export class MeshBuilder {
         while (first < 4 && !(facing(first) && !facing(first + 3))) first++;
         // Either all sides are visible or none.
         const start = first < 4 ? first : 0;
+        // Above and between two houses only opposite sides can be visible. Then the block is drawn to its end.
+        const areOpposite = facing(start) && facing(start + 2) && !facing(start + 1);
         let count = base.length;
-        for (let i = 0; i < 4 && facing(start + i); i++) count += sides[(start + i) % 4]!.length;
+        for (let i = 0; i < 4 && (areOpposite || facing(start + i)); i++) count += sides[(start + i) % 4]!.length;
         const skipped = other.length === 0 && camera.y < lowest ? up.length : 0;
         geometry.setDrawRange(start * block + skipped, count - skipped);
       },
@@ -249,6 +271,7 @@ export class MeshBuilder {
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 4, true));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4, true));
+    geometry.setAttribute('foliage', new THREE.BufferAttribute(new Uint8Array(this.foliage), 1));
     geometry.setAttribute('tint', new THREE.BufferAttribute(new Uint8Array(this.tints), 1));
     return geometry;
   }

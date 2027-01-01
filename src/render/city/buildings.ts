@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Building } from '../../sim/city';
 import type { BuildingDesign, RoofUnitKind } from '../../sim/city-design';
-import { CURTAIN, MeshBuilder, shade, SIDES, TINT, type Paint, type Rect } from './mesh-builder';
+import { CURTAIN, FOLIAGE_STEPS, MeshBuilder, shade, SIDES, TINT, type Paint, type Rect } from './mesh-builder';
 import {
   BAY_WIDTH,
   CORNER_WIDTH,
@@ -39,8 +39,11 @@ import { noise, SHOP_COLORS, SHOPS, styleOf, type BuildingStyle } from './style'
 
 export interface CityBuildings {
   readonly object: THREE.Object3D;
-  /** Shows full detail around the camera and simple buildings further away. */
-  update(camera: THREE.Vector3): void;
+  /**
+   * Shows full detail around the camera and simple buildings further away. Foliage dissolves where it would hide the
+   * bird from the camera.
+   */
+  update(camera: THREE.Vector3, bird?: THREE.Vector3): void;
 }
 
 /** Two blocks and the streets around them. */
@@ -48,6 +51,10 @@ const CHUNK_SIZE = 60;
 export const NEAR_DISTANCE = 45;
 /** Detail stays until the camera is this much further, so that it does not switch back and forth. */
 const HYSTERESIS = 6;
+/** Foliage has its full height within this distance and is flat where the far version takes over. */
+const GROWN_DISTANCE = 26;
+/** Distances from the middle of the bird between which foliage in front of it appears, in metres. */
+const CLEAR_AROUND_BIRD = [0.16, 0.34] as const;
 /** Edges of a few centimetres, thinner than a pixel from further away, are drawn within this distance. */
 export const FINE_DISTANCE = 28;
 /** Shadows are cast by boxes hidden behind the deepest recess of the facades. */
@@ -148,7 +155,8 @@ export function createBuildings(designs: readonly BuildingDesign[], nearDistance
 
   return {
     object,
-    update(camera) {
+    update(camera, bird = camera) {
+      factory.birdPosition.copy(bird);
       for (const { bounds, near, far } of levels) {
         const reach = nearDistance + (near.object.visible ? HYSTERESIS : 0);
         near.object.visible = bounds.distanceToPoint(camera) < reach;
@@ -177,7 +185,8 @@ function createFactory() {
   };
   const signs = new Map(SHOPS.map(({ name }) => [name, createSignText(name)]));
   const partMaterial = createPartMaterial();
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const birdPosition = new THREE.Vector3();
+  const material = createFoliageMaterial(birdPosition);
   const farMaterial = createLayeredMaterial();
 
   /** One instanced mesh per kind of repeated part, and one mesh for everything else. */
@@ -326,7 +335,8 @@ function createFactory() {
             .multiply(new THREE.Matrix4().makeTranslation(0, floor * storeyHeight, 0))
             .scale(new THREE.Vector3(1, storeyHeight / STOREY_HEIGHT, 1));
           if (index === 0) addFlat([0, 0, wallWidth, 0.12], TRIM, storey, 1);
-          for (const rect of accents) addFlat(rect, shade(style.accent, 0.88), storey, 1);
+          // Shutters overlap the stone around the window.
+          for (const rect of accents) addFlat(rect, shade(style.accent, 0.88), storey, 2);
           addFlat(grown(opening, SURROUND), TRIM, storey, 1);
           const curtain = curtainAt(seed, floor, side, index);
           // The bars of the window lighten its colour a little.
@@ -338,9 +348,9 @@ function createFactory() {
             addFlat([middle - 0.04, opening[1] + 0.08, middle + 0.04, opening[3] - 0.08], TRIM, storey, 3);
           }
           if (!style.corners) continue;
-          if (index === 0) addFlat([0, 0, CORNER_WIDTH, STOREY_HEIGHT], TRIM, storey, 1);
+          if (index === 0) addFlat([0, 0, CORNER_WIDTH, STOREY_HEIGHT], TRIM, storey, 2);
           if (index === design.baysPerSide - 1) {
-            addFlat([BAY_WIDTH - CORNER_WIDTH, 0, BAY_WIDTH, STOREY_HEIGHT], TRIM, storey, 1);
+            addFlat([BAY_WIDTH - CORNER_WIDTH, 0, BAY_WIDTH, STOREY_HEIGHT], TRIM, storey, 2);
           }
         }
       });
@@ -371,7 +381,7 @@ function createFactory() {
     return { object, update: sided.update };
   }
 
-  return { createNear, createFar };
+  return { createNear, createFar, birdPosition };
 }
 
 function cornersOf({ building, storeyHeight }: BuildingDesign, y: number, style: BuildingStyle): Placement[] {
@@ -465,6 +475,49 @@ function createPartMaterial(): THREE.Material {
         if (tint > 2.5) vColor.rgb = mix(vColor.rgb, curtain, accentColor.a);
         else if (tint > 1.5) vColor.rgb *= accentColor.rgb;
         else if (tint > 0.5) vColor.rgb *= wallColor;`,
+      );
+  };
+  return material;
+}
+
+/**
+ * For parts with foliage. It sinks to the flat marks of the far version with the distance, so that it does not pop up
+ * when a chunk changes its detail, and dissolves in front of the bird.
+ */
+function createFoliageMaterial(bird: THREE.Vector3): THREE.Material {
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms['bird'] = { value: bird };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float foliage;\nvarying float isFoliage;')
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+        isFoliage = min(foliage, 1.0);
+        float flatness = isFoliage * smoothstep(${GROWN_DISTANCE.toFixed(1)}, ${NEAR_DISTANCE.toFixed(1)}, distance(position, cameraPosition));
+        objectNormal = normalize(mix(objectNormal, vec3(0.0, 1.0, 0.0), flatness));`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        transformed.y -= max(foliage - 1.0, 0.0) / ${FOLIAGE_STEPS.toFixed(1)} * 0.92 * flatness;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 bird;\nvarying float isFoliage;')
+      .replace(
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>
+        if (isFoliage > 0.5) {
+          vec3 toBird = (viewMatrix * vec4(bird, 1.0)).xyz;
+          float birdDistance = length(toBird);
+          // How far from the middle of the bird this pixel would be at the distance of the bird.
+          float beside = length(cross(normalize(vViewPosition), toBird));
+          float behind = smoothstep(birdDistance, birdDistance + 0.15, length(vViewPosition));
+          float visible = max(smoothstep(${CLEAR_AROUND_BIRD[0]}, ${CLEAR_AROUND_BIRD[1]}, beside), behind);
+          // A fine pattern of dots instead of transparency, which would need sorting.
+          float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          if (visible <= dots) discard;
+        }`,
       );
   };
   return material;

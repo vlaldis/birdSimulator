@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CASTER_INSET } from './buildings';
 import type { MeshBuilder } from './mesh-builder';
@@ -6,10 +7,13 @@ import {
   createBay,
   createCornice,
   createDoor,
+  createGoods,
   createRoofUnit,
   createShop,
   createSignText,
+  GOODS,
   GROUND_HEIGHT,
+  ROOF_UNIT_CORES,
   SIGN,
   STOREY_HEIGHT,
 } from './parts';
@@ -72,5 +76,67 @@ describe('roof units', () => {
       expect(Math.abs(value - expected)).toBeLessThan(0.05);
       expect(Math.abs(value)).toBeLessThanOrEqual(Math.abs(expected) + ROUNDING);
     }
+  });
+});
+
+const KINDS = ['chimney', 'aircon', 'vent'] as const;
+
+/** Looks at a part along many lines and returns the first face on each. Both sides of every face can be hit. */
+function createProbe(part: MeshBuilder) {
+  const mesh = new THREE.Mesh(part.build(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  const ray = new THREE.Raycaster();
+  return (from: THREE.Vector3, direction: THREE.Vector3): 'front' | 'back' | 'nothing' => {
+    ray.set(from, direction.normalize());
+    const hit = ray.intersectObject(mesh)[0];
+    if (!hit) return 'nothing';
+    return hit.face!.normal.dot(direction) < 0 ? 'front' : 'back';
+  };
+}
+
+describe('hidden parts', () => {
+  it.each(KINDS)('keeps the shadow box inside the drawn %s', (kind) => {
+    const probe = createProbe(createRoofUnit(kind));
+    const [side, top] = ROOF_UNIT_CORES[kind];
+    const visible: string[] = [];
+    for (let level = 0; level <= 20; level++) {
+      for (let i = 0; i < 40; i++) {
+        // Around the walls of the box, from just above the roof to its top, seen from inside.
+        const along = ((i % 10) / 10 - 0.5) * side;
+        const [x, z] = [[along, -side / 2], [side / 2, along], [-along, side / 2], [-side / 2, -along]][Math.floor(i / 10)]!;
+        const from = new THREE.Vector3(x, 0.01 + (level / 20) * (top - 0.01), z);
+        if (probe(from, new THREE.Vector3(x, 0, z)) !== 'back') visible.push(`${from.toArray().map((v) => v.toFixed(2))}`);
+      }
+    }
+    expect(visible).toEqual([]);
+  });
+
+  it.each([
+    ...KINDS.map((kind) => [kind, createRoofUnit(kind)] as const),
+    ...GOODS.map((goods) => [goods, createGoods(goods)] as const),
+  ])('shows no missing faces: %s', (_name, part) => {
+    const probe = createProbe(part);
+    const { min, max } = boundsOf(part);
+    const middle = min.clone().add(max).divideScalar(2);
+    const size = max.distanceTo(min);
+    const isUnit = max.y === 1 && min.x < -0.4;
+    let seen = 0;
+    for (let i = 0; i < 4000; i++) {
+      // Spread evenly over the box and all directions; goods are seen only through the shop window.
+      const share = (step: number) => (i * step) % 1;
+      const target = new THREE.Vector3(
+        min.x + share(0.7548) * (max.x - min.x),
+        min.y + share(0.5698) * (max.y - min.y),
+        min.z + share(0.3247) * (max.z - min.z),
+      );
+      const angle = isUnit ? share(0.618) * 2 * Math.PI : (0.2 + 0.6 * share(0.618)) * Math.PI;
+      const direction = new THREE.Vector3(Math.cos(angle), share(0.4142) * 1.6 - 0.8, Math.sin(angle));
+      const from = target.clone().addScaledVector(direction, 2 * size);
+      // Nothing is seen from below the ground it stands on.
+      if (from.y < min.y) continue;
+      const face = probe(from, direction.negate());
+      if (face === 'back') expect.fail(`open from ${from.sub(middle).toArray().map((v) => v.toFixed(2))} at ${target.toArray().map((v) => v.toFixed(2))}`);
+      if (face === 'front') seen++;
+    }
+    expect(seen).toBeGreaterThan(500);
   });
 });

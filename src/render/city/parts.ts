@@ -159,55 +159,57 @@ export const GOODS_COLORS: Readonly<Record<Goods, Color>> = {
 /** Four things on a shelf, whose front edge is the X axis and which the wall behind it closes at -`GOODS_DEPTH`. */
 export function createGoods(goods: Goods): MeshBuilder {
   const part = new MeshBuilder();
-  /** Corners left low, right low, right high, left high. Things have sides only from close up. */
-  const shape = (color: Color, corners: readonly [number, number][], sides: readonly number[], front = 0) => {
+  /** Corners left low, right low, right high, left high. Overlapping pieces are raised. Labels have no sides, others only from close up. */
+  const shape = (color: Color, corners: readonly [number, number][], layer: 'base' | 'raised' | 'label' = 'base') => {
+    const front = layer === 'base' ? 0 : RAISED;
     const [a, b, c, d] = corners.map(([x, y]): Point => [x, y, front]) as [Point, Point, Point, Point];
     part.quad(a, b, c, d, shade(color, 0.9), TINT.none, color);
+    if (layer === 'label') return;
     part.asFine(() => {
-      for (const side of sides) {
+      for (let side = 0; side < 4; side++) {
         const [from, to] = [corners[side]!, corners[(side + 1) % 4]!];
         // From the front edge backwards, seen from outside.
         part.quad([to[0], to[1], front], [from[0], from[1], front], [from[0], from[1], -GOODS_DEPTH], [to[0], to[1], -GOODS_DEPTH], shade(color, side === 2 ? 0.85 : 0.7));
       }
     });
   };
-  const box = (color: Color, x: number, y: number, width: number, height: number, sides = [1, 2, 3], front = 0) =>
-    shape(color, [[x, y], [x + width, y], [x + width, y + height], [x, y + height]], sides, front);
+  const box = (color: Color, x: number, y: number, width: number, height: number, layer: 'base' | 'raised' | 'label' = 'base') =>
+    shape(color, [[x, y], [x + width, y], [x + width, y + height], [x, y + height]], layer);
 
   for (let i = 0; i < 4; i++) {
     const x = 0.04 + i * 0.32;
     if (goods === 'shoes') {
       const color = [RED, LEATHER, BLUE, YELLOW][i]!;
-      shape(color, [[x, 0.03], [x + 0.27, 0.03], [x + 0.25, 0.1], [x, 0.14]], [2]);
-      box(color, x, 0.13, 0.12, i % 2 ? 0.05 : 0.17, [1, 2], RAISED);
-      box(CREAM, x, 0, 0.28, 0.03, [1]);
+      shape(color, [[x, 0.03], [x + 0.27, 0.03], [x + 0.25, 0.1], [x, 0.14]]);
+      box(color, x, 0.13, 0.12, i % 2 ? 0.05 : 0.17, 'raised');
+      box(CREAM, x, 0, 0.28, 0.03);
     } else if (goods === 'hats') {
       const color = [LEATHER, PINK, GREEN, CREAM][i]!;
-      box(color, x, 0.02, 0.28, 0.035, [1, 2, 3]);
-      shape(color, [[x + 0.05, 0.095], [x + 0.23, 0.095], [x + 0.2, i % 2 ? 0.2 : 0.3], [x + 0.08, i % 2 ? 0.2 : 0.3]], [1, 2, 3]);
-      box([YELLOW, CREAM, RED, BLUE][i]!, x + 0.05, 0.055, 0.18, 0.04, [], RAISED);
+      box(color, x, 0.02, 0.28, 0.035);
+      shape(color, [[x + 0.05, 0.095], [x + 0.23, 0.095], [x + 0.2, i % 2 ? 0.2 : 0.3], [x + 0.08, i % 2 ? 0.2 : 0.3]]);
+      box([YELLOW, CREAM, RED, BLUE][i]!, x + 0.05, 0.055, 0.18, 0.04, 'raised');
     } else if (goods === 'fish') {
       const color = i % 2 ? ORANGE : SILVER;
       const y = 0.09 + (i % 2) * 0.05;
-      shape(color, [[x, y], [x + 0.1, y - 0.07], [x + 0.21, y], [x + 0.1, y + 0.08]], [2, 3]);
-      shape(color, [[x + 0.19, y], [x + 0.28, y - 0.06], [x + 0.28, y + 0.07], [x + 0.19, y]], [1], RAISED);
+      shape(color, [[x, y], [x + 0.1, y - 0.07], [x + 0.21, y], [x + 0.1, y + 0.08]]);
+      shape(color, [[x + 0.19, y], [x + 0.28, y - 0.06], [x + 0.28, y + 0.07], [x + 0.19, y]], 'raised');
     } else if (goods === 'cups') {
       const color = [CREAM, BLUE, YELLOW, RED][i]!;
       const height = i === 1 ? 0.26 : 0.15;
-      shape(color, [[x + 0.04, 0], [x + 0.17, 0], [x + 0.2, height], [x + 0.01, height]], [1, 2, 3]);
-      box(color, x + 0.19, height * 0.35, 0.06, height * 0.45, [2]);
+      shape(color, [[x + 0.04, 0], [x + 0.17, 0], [x + 0.2, height], [x + 0.01, height]]);
+      box(color, x + 0.19, height * 0.35, 0.06, height * 0.45);
     } else if (goods === 'loaves') {
       const height = i % 2 ? 0.12 : 0.17;
-      shape(CRUST, [[x, 0], [x + 0.28, 0], [x + 0.22, height], [x + 0.06, height]], [1, 2, 3]);
-      shape(shade(YELLOW, 1.05), [[x + 0.1, height * 0.55], [x + 0.15, height * 0.45], [x + 0.19, height * 0.9], [x + 0.14, height]], [], RAISED);
+      shape(CRUST, [[x, 0], [x + 0.28, 0], [x + 0.22, height], [x + 0.06, height]]);
+      shape(shade(YELLOW, 1.05), [[x + 0.1, height * 0.55], [x + 0.15, height * 0.45], [x + 0.19, height * 0.9], [x + 0.14, height]], 'label');
     } else if (goods === 'plants') {
-      shape(POT, [[x + 0.06, 0], [x + 0.18, 0], [x + 0.21, 0.12], [x + 0.03, 0.12]], [1, 3]);
-      shape(GREEN, [[x + 0.06, 0.12], [x + 0.18, 0.12], [x + 0.26, 0.24], [x - 0.02, 0.24]], [1, 3]);
-      shape(i % 2 ? GREEN : [RED, PINK, PINK, YELLOW][i]!, [[x - 0.02, 0.24], [x + 0.26, 0.24], [x + 0.16, 0.36], [x + 0.08, 0.36]], [1, 2, 3]);
+      shape(POT, [[x + 0.06, 0], [x + 0.18, 0], [x + 0.21, 0.12], [x + 0.03, 0.12]]);
+      shape(GREEN, [[x + 0.06, 0.12], [x + 0.18, 0.12], [x + 0.26, 0.24], [x - 0.02, 0.24]]);
+      shape(i % 2 ? GREEN : [RED, PINK, PINK, YELLOW][i]!, [[x - 0.02, 0.24], [x + 0.26, 0.24], [x + 0.16, 0.36], [x + 0.08, 0.36]]);
     } else {
       const height = [0.22, 0.33, 0.17, 0.28][i]!;
       box([RED, BLUE, YELLOW, GREEN][i]!, x, 0, 0.25, height);
-      box(CREAM, x + 0.04, height * 0.35, 0.17, height * 0.3, [], RAISED);
+      box(CREAM, x + 0.04, height * 0.35, 0.17, height * 0.3, 'label');
     }
   }
   return part;
@@ -374,9 +376,10 @@ export function createCornice(width: number, overhang: number): MeshBuilder {
 
 /** Share of a roof unit's box that its body fills, sideways and upwards; a shadow box inside stays hidden. */
 export const ROOF_UNIT_CORES: Readonly<Record<RoofUnitKind, readonly [side: number, top: number]>> = {
-  chimney: [0.86, 0.9],
+  chimney: [0.86, 0.8],
   aircon: [0.8, 0.92],
-  vent: [0.6, 0.9],
+  // A square in a round pipe.
+  vent: [0.42, 0.9],
 };
 
 /**
@@ -387,12 +390,16 @@ export function createRoofUnit(kind: RoofUnitKind): MeshBuilder {
   const part = new MeshBuilder();
   if (kind === 'chimney') {
     part.box([-0.46, 0, -0.45], [0.46, 0.72, 0.45], BRICK);
+    part.underside(-0.48, -0.48, 0.48, 0.48, 0.3, shade(BRICK, 0.8));
     part.box([-0.48, 0.3, -0.48], [0.48, 0.36, 0.48], shade(BRICK, 0.8));
+    part.underside(-0.5, -0.5, 0.5, 0.5, 0.72, TRIM);
     part.box([-0.5, 0.72, -0.5], [0.5, 0.82, 0.5], TRIM);
     // Short pots carry a slab that keeps the rain out.
     for (const x of [-0.24, 0.24]) part.round([x, 0.82, 0], 0.94, 0.17, 0.14, 8, POT, null);
+    part.underside(-0.46, -0.44, 0.46, 0.44, 0.94, TRIM);
     part.box([-0.46, 0.94, -0.44], [0.46, 1, 0.44], shade(TRIM, 0.92));
   } else if (kind === 'aircon') {
+    part.underside(-0.5, -0.46, 0.5, 0.46, 0.1, LIGHT_METAL);
     part.box([-0.5, 0.1, -0.46], [0.5, 0.97, 0.46], LIGHT_METAL);
     for (const x of [-0.24, 0.24]) {
       part.box([x - 0.2, 0.97, -0.36], [x + 0.2, 0.985, 0.36], IRON);
@@ -408,6 +415,7 @@ export function createRoofUnit(kind: RoofUnitKind): MeshBuilder {
     }
   } else {
     part.round([0, 0, 0], 0.6, 0.3, 0.3, 8, CABLE);
+    part.round([0, 0.5, 0], 0.55, 0.3, 0.34, 8, LIGHT_METAL, null);
     part.round([0, 0.55, 0], 0.85, 0.34, 0.5, 8, LIGHT_METAL);
     part.round([0, 0.85, 0], 1, 0.5, 0.46, 8, LIGHT_METAL);
   }

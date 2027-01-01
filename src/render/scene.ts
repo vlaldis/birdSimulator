@@ -56,7 +56,7 @@ export function createView(
     const { position, target } = follow(state, frameSeconds);
     camera.position.set(position.x, position.y, position.z);
     camera.lookAt(target.x, target.y, target.z);
-    city.update(camera.position);
+    city.update(camera.position, bird.object.position);
     environment.update(state.x, state.z, state.yaw);
     renderer.render(scene, camera);
   };

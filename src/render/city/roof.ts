@@ -81,7 +81,9 @@ export function addRoof(mesh: MeshBuilder, design: BuildingDesign, style: RoofSt
       mesh.floor(x0, z0, x1, z1, height, pickField(SLABS, plantChance));
     } else {
       mesh.floor(x0, z0, x1, z1, height, pickField(GRASS, plantChance));
-      if (isFree && chance > BARE) addPlant(mesh, (x0 + x1) / 2, height, (z0 + z1) / 2, plantChance);
+      if (isFree && chance > BARE) {
+        mesh.asFoliage(height, () => addPlant(mesh, (x0 + x1) / 2, height, (z0 + z1) / 2, plantChance));
+      }
     }
   });
 }
@@ -98,9 +100,12 @@ export function addRoofMarks(mesh: MeshBuilder, design: BuildingDesign, style: R
     if (isSkylight) {
       mesh.floor(x0 + 0.08, z0 + 0.08, x1 - 0.08, z1 - 0.08, height, GLASS);
     } else if (style === 'garden' && !isPath && isFree && chance > BARE) {
-      const half = plantChance < 0.5 ? plantSize(plantChance) * 0.85 : 0.16;
+      const isBush = plantChance < 0.5;
+      // As much colour as the plant shows from above.
+      const half = isBush ? plantSize(plantChance) * 0.8 : 0.11;
+      const color = isBush ? leafOf(plantChance) : leafOf(plantChance).clone().lerp(flowerOf(plantChance), 0.7);
       const [x, z] = [(x0 + x1) / 2, (z0 + z1) / 2];
-      mesh.floor(x - half, z - half, x + half, z + half, height, shade(leafOf(plantChance), 0.9));
+      mesh.floor(x - half, z - half, x + half, z + half, height, color);
     } else if (plantChance >= 0.5) {
       mesh.floor(x0, z0, x1, z1, height, pickField(style === 'terrace' || isPath ? SLABS : GRASS, plantChance));
     }
@@ -159,6 +164,7 @@ function addSkylight(mesh: MeshBuilder, x0: number, z0: number, x1: number, z1: 
 }
 
 const leafOf = (chance: number) => pickBy(LEAVES, (chance * 7) % 1);
+const flowerOf = (chance: number) => pickBy(FLOWERS, (chance * 11) % 1);
 const plantSize = (chance: number) => 0.22 + chance * 0.3;
 
 /** A bush or a tuft of flowers, a little taller than the bird. */
@@ -170,7 +176,7 @@ function addPlant(mesh: MeshBuilder, x: number, y: number, z: number, chance: nu
     mesh.round([x, y + size * 0.55, z], y + size * 1.4, size, 0, 6, leaf);
     return;
   }
-  const flower = pickBy(FLOWERS, (chance * 11) % 1);
+  const flower = flowerOf(chance);
   for (let i = 0; i < 4; i++) {
     const angle = i * 1.7 + chance * 9;
     const [px, pz] = [x + Math.sin(angle) * 0.22, z + Math.cos(angle) * 0.22];
