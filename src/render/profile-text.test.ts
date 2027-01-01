@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestText, lastPlayedText, nameOf, privacyText } from './profile-text';
+import { bestText, lastPlayedText, memoryOnlyText, nameOf, privacyText } from './profile-text';
 
 describe('lastPlayedText', () => {
   const now = new Date(2026, 9, 20, 0, 30);
@@ -44,5 +44,9 @@ it('says where the players are stored', () => {
   expect(privacyText(false)).toBe(
     'There is no password. Names only keep players on this device apart: anyone using this browser can open or delete any player. Everything stays in this browser, and clearing its data deletes it.',
   );
-  expect(privacyText(true)).toContain('Everything stays on this computer, and clearing its data deletes it.');
+  expect(privacyText(true)).toBe(
+    'There is no password. Names only keep players on this device apart: anyone using this computer can open or delete any player. Everything stays on this computer.',
+  );
+  expect(memoryOnlyText(false)).toContain('This browser does not let the game store anything.');
+  expect(privacyText(true) + memoryOnlyText(true)).not.toMatch(/browser|page/);
 });

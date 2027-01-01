@@ -7,7 +7,7 @@ import {
   DAMAGED_TEXT,
   deleteText,
   lastPlayedText,
-  MEMORY_ONLY_TEXT,
+  memoryOnlyText,
   NAME_PROBLEMS,
   nameOf,
   NEWER_TEXT,
@@ -177,7 +177,7 @@ export const chooseProfile: ChooseProfile = (container, options) =>
         footer.push(createButton('Back to the game', resume));
         goBack ??= resume;
       }
-      if (!durable) footer.push(create('p', 'problem', MEMORY_ONLY_TEXT));
+      if (!durable) footer.push(create('p', 'problem', memoryOnlyText(desktop)));
       footer.push(createPrivacyNote());
       return footer;
     }

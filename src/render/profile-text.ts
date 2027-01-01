@@ -4,8 +4,11 @@ import type { NameCheck, BestResult, ProfileEntry } from '../profiles/profile';
 
 export const NEWER_TEXT = 'Reload the page to get the newer version.';
 export const DAMAGED_TEXT = 'The saved results are damaged. They are set aside, and this player starts with empty results.';
-export const MEMORY_ONLY_TEXT =
-  'This browser does not let the game store anything. Your player will be gone when you close the page.';
+/** Nothing can be stored. The desktop window does not look like a browser to its player, so the words differ. */
+export const memoryOnlyText = (desktop: boolean) =>
+  desktop
+    ? 'This computer does not let the game store anything. Your player will be gone when you close the game.'
+    : 'This browser does not let the game store anything. Your player will be gone when you close the page.';
 
 export const NAME_PROBLEMS: Record<Extract<NameCheck, { ok: false }>['reason'], string> = {
   empty: 'Type a name first.',
@@ -15,8 +18,10 @@ export const NAME_PROBLEMS: Record<Extract<NameCheck, { ok: false }>['reason'], 
 };
 
 export const privacyText = (desktop: boolean) =>
-  'There is no password. Names only keep players on this device apart: anyone using this browser can open or delete ' +
-  `any player. Everything stays ${desktop ? 'on this computer' : 'in this browser'}, and clearing its data deletes it.`;
+  'There is no password. Names only keep players on this device apart: ' +
+  (desktop
+    ? 'anyone using this computer can open or delete any player. Everything stays on this computer.'
+    : 'anyone using this browser can open or delete any player. Everything stays in this browser, and clearing its data deletes it.');
 
 export const deleteText = (name: string) => `Delete ${name} and all their results? This cannot be undone.`;
 
