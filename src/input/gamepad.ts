@@ -1,8 +1,11 @@
 import type { FlightIntent, PlayerIntent } from '../sim/flight';
+import type { LookIntent } from '../sim/look';
 
 /** The part of a browser `Gamepad` that the game needs. */
 export interface Pad extends Pick<Gamepad, 'connected' | 'axes'> {
   readonly buttons: readonly Pick<GamepadButton, 'pressed'>[];
+  /** Without the standard mapping the order of the axes is unknown. */
+  readonly mapping?: string;
 }
 
 /** The bottom face button, A on most pads. */
@@ -10,27 +13,47 @@ const TAKE_OFF_BUTTON = 0;
 
 /** A resting stick is rarely exactly centred. */
 const DEAD_ZONE = 0.15;
+/** How fast a fully deflected right stick turns the view, in rad/s. */
+const LOOK_SPEED = 2.5;
 
-/** Reads the left stick of the most deflected pad. Pushing the stick up climbs. */
-export function readPads(pads: readonly (Pad | null)[]): FlightIntent {
+/** Index of the horizontal axis; the vertical one follows it. */
+const LEFT_STICK = 0;
+const RIGHT_STICK = 2;
+
+/** Reads one stick of the pad that deflects it most. Each value is in [-1, 1]; right and up are positive. */
+function readStick(pads: readonly (Pad | null)[], axis: number): { right: number; up: number } {
   let x = 0;
   let y = 0;
   let deflection = 0;
   for (const pad of pads) {
     if (!pad?.connected) continue;
-    const padX = pad.axes[0] ?? 0;
-    const padY = pad.axes[1] ?? 0;
+    const padX = pad.axes[axis] ?? 0;
+    const padY = pad.axes[axis + 1] ?? 0;
     const padDeflection = Math.hypot(padX, padY);
     if (padDeflection <= deflection) continue;
     x = padX;
     y = padY;
     deflection = padDeflection;
   }
-  if (deflection <= DEAD_ZONE) return { turn: 0, climb: 0 };
+  if (deflection <= DEAD_ZONE) return { right: 0, up: 0 };
 
   // Starts at 0 at the edge of the dead zone; squared for finer control near the centre.
   const strength = Math.min(1, (deflection - DEAD_ZONE) / (1 - DEAD_ZONE)) ** 2;
-  return { turn: (x / deflection) * strength, climb: 0 - (y / deflection) * strength };
+  return { right: (x / deflection) * strength, up: 0 - (y / deflection) * strength };
+}
+
+/** Steers with the left stick. Pushing it up climbs. */
+export function readPads(pads: readonly (Pad | null)[]): FlightIntent {
+  const { right, up } = readStick(pads, LEFT_STICK);
+  return { turn: right, climb: up };
+}
+
+/** Turns the view with the right stick, at a speed given by its deflection. */
+export function readLookPads(pads: readonly (Pad | null)[], dt: number): LookIntent {
+  // On other pads these axes may be a trigger, which rests at -1 and would turn the view for ever.
+  const standard = pads.filter((pad) => pad?.mapping === 'standard');
+  const { right, up } = readStick(standard, RIGHT_STICK);
+  return { yaw: right * LOOK_SPEED * dt, pitch: up * LOOK_SPEED * dt, active: right !== 0 || up !== 0 };
 }
 
 const isTakeOffHeld = (pads: readonly (Pad | null)[]) =>
@@ -47,4 +70,8 @@ export function createGamepad(target: Window): () => PlayerIntent {
     wasHeld = held;
     return { ...readPads(pads), takeOff };
   };
+}
+
+export function createGamepadLook(target: Window): (dt: number) => LookIntent {
+  return (dt) => readLookPads(target.navigator.getGamepads(), dt);
 }

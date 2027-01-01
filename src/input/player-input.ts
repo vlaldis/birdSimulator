@@ -1,11 +1,14 @@
 import type { FlightIntent, PlayerIntent } from '../sim/flight';
-import { createGamepad } from './gamepad';
+import type { LookIntent } from '../sim/look';
+import { createGamepad, createGamepadLook } from './gamepad';
 import { createKeyboard } from './keyboard';
 import { createMouse } from './mouse';
 
 export interface PlayerInput {
   /** Call once per simulation step. */
   read(dt: number): PlayerIntent;
+  /** Call once per drawn frame. */
+  readLook(frameSeconds: number): LookIntent;
   readonly mouseCaptured: boolean;
 }
 
@@ -22,6 +25,7 @@ export function combineIntents(...intents: readonly FlightIntent[]): FlightInten
 export function createPlayerInput(target: Window, surface: HTMLElement): PlayerInput {
   const readKeyboard = createKeyboard(target);
   const readGamepad = createGamepad(target);
+  const readGamepadLook = createGamepadLook(target);
   const mouse = createMouse(target, surface);
   return {
     read(dt) {
@@ -30,6 +34,15 @@ export function createPlayerInput(target: Window, surface: HTMLElement): PlayerI
       return {
         ...combineIntents(keyboard, gamepad, mouse.read(dt)),
         takeOff: keyboard.takeOff || gamepad.takeOff,
+      };
+    },
+    readLook(frameSeconds) {
+      const gamepad = readGamepadLook(frameSeconds);
+      const drag = mouse.readLook();
+      return {
+        yaw: gamepad.yaw + drag.yaw,
+        pitch: gamepad.pitch + drag.pitch,
+        active: gamepad.active || drag.active,
       };
     },
     get mouseCaptured() {

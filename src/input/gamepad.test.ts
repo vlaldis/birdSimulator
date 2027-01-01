@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGamepad, readPads, type Pad } from './gamepad';
+import { createGamepad, readLookPads, readPads, type Pad } from './gamepad';
 
 const pad = (x: number, y: number, connected = true, pressed = false): Pad => ({
   connected,
@@ -48,6 +48,44 @@ describe('readPads', () => {
   it('uses the most deflected pad whatever the order', () => {
     expect(readPads([pad(0.1, 0), pad(-1, 0)]).turn).toBe(-1);
     expect(readPads([pad(-1, 0), pad(0.1, 0)]).turn).toBe(-1);
+  });
+});
+
+describe('readLookPads', () => {
+  const lookPad = (x: number, y: number, mapping = 'standard', connected = true): Pad => ({
+    connected,
+    axes: [0, 0, x, y],
+    buttons: [],
+    mapping,
+  });
+  const STILL = { yaw: 0, pitch: 0, active: false };
+
+  it('turns the view right and up at 2.5 rad/s with full deflection', () => {
+    expect(readLookPads([lookPad(1, 0)], 0.1)).toEqual({ yaw: 0.25, pitch: 0, active: true });
+    expect(readLookPads([lookPad(-1, 0)], 0.1)).toEqual({ yaw: -0.25, pitch: 0, active: true });
+    expect(readLookPads([lookPad(0, -1)], 0.1)).toEqual({ yaw: 0, pitch: 0.25, active: true });
+    expect(readLookPads([lookPad(0, 1)], 0.1)).toEqual({ yaw: 0, pitch: -0.25, active: true });
+  });
+
+  it('has the same dead zone and response as the left stick', () => {
+    expect(readLookPads([lookPad(0.15, 0)], 1)).toEqual(STILL);
+    expect(readLookPads([lookPad(0.16, 0)], 1).active).toBe(true);
+    expect(readLookPads([lookPad(0.575, 0)], 1).yaw).toBeCloseTo(2.5 * 0.25);
+  });
+
+  it('ignores pads with an unknown order of axes, disconnected pads and empty slots', () => {
+    const others = [null, lookPad(-1, -1, ''), lookPad(1, 0, 'standard', false), pad(0, 0)];
+    expect(readLookPads(others, 1)).toEqual(STILL);
+    expect(readLookPads([...others, lookPad(1, 0)], 1).yaw).toBe(2.5);
+  });
+
+  it('is independent of the left stick, also when they are on different pads', () => {
+    const steering: Pad = { connected: true, axes: [1, 0, 0, 0], buttons: [], mapping: 'standard' };
+    const looking = lookPad(-0.9, 0);
+    for (const pads of [[steering, looking], [looking, steering]]) {
+      expect(readPads(pads)).toEqual({ turn: 1, climb: 0 });
+      expect(readLookPads(pads, 1).yaw).toBeLessThan(-1);
+    }
   });
 });
 

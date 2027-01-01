@@ -29,11 +29,12 @@ describe('createPlayerInput', () => {
   function setUp() {
     const surface = new EventTarget();
     const document = Object.assign(new EventTarget(), { pointerLockElement: surface, exitPointerLock: () => {} });
-    const pad = { connected: true, axes: [0, 0], buttons: [{ pressed: false }] };
+    const pad = { connected: true, axes: [0, 0], buttons: [{ pressed: false }], mapping: 'standard' };
     const target = Object.assign(new EventTarget(), { document, navigator: { getGamepads: () => [pad] } });
     const send = (type: string, values: object = {}) => target.dispatchEvent(Object.assign(new Event(type), values));
     const input = createPlayerInput(target as unknown as Window, surface as unknown as HTMLElement);
-    return { input, pad, send };
+    const pressRight = () => surface.dispatchEvent(Object.assign(new Event('mousedown'), { button: 2 }));
+    return { input, pad, send, pressRight };
   }
 
   it('reads the keyboard, gamepad and captured mouse at the same time', () => {
@@ -45,6 +46,28 @@ describe('createPlayerInput', () => {
     expect(turn).toBeCloseTo(-0.55);
     expect(climb).toBe(1);
     expect(input.mouseCaptured).toBe(true);
+  });
+
+  it('adds up looking with the mouse and the right stick, apart from steering', () => {
+    const { input, pad, send, pressRight } = setUp();
+    expect(input.readLook(0.1)).toEqual({ yaw: 0, pitch: 0, active: false });
+    pad.axes = [-1, 0, 1, 0];
+    pressRight();
+    send('mousemove', { movementX: 50, movementY: 50, buttons: 2 });
+    const look = input.readLook(0.1);
+    expect(look.yaw).toBeCloseTo(0.25 + 0.3);
+    expect(look.pitch).toBeCloseTo(-0.3);
+    expect(look.active).toBe(true);
+    expect(input.read(STEP)).toMatchObject({ turn: -1, climb: 0 });
+  });
+
+  it('keeps the view active while only one of the devices is used', () => {
+    const { input, pad, pressRight } = setUp();
+    pad.axes = [0, 0, 0, -1];
+    expect(input.readLook(0.1).active).toBe(true);
+    pad.axes = [0, 0, 0, 0];
+    pressRight();
+    expect(input.readLook(0.1).active).toBe(true);
   });
 
   it('takes off once per press of Space, however long it is held', () => {

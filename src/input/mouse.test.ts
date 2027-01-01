@@ -59,8 +59,16 @@ function setUp(grant = true) {
     mouse,
     surface,
     click: () => surface.dispatchEvent(new Event('click')),
-    move: (movementX: number, movementY: number) =>
-      target.dispatchEvent(Object.assign(new Event('mousemove'), { movementX, movementY })),
+    move: (movementX: number, movementY: number, buttons = 0) =>
+      target.dispatchEvent(Object.assign(new Event('mousemove'), { movementX, movementY, buttons })),
+    press: (button = 2) => surface.dispatchEvent(Object.assign(new Event('mousedown'), { button })),
+    release: (button = 2) => target.dispatchEvent(Object.assign(new Event('mouseup'), { button })),
+    losePointer: () => setLock(null),
+    openMenu: () => {
+      const event = new Event('contextmenu', { cancelable: true });
+      target.dispatchEvent(event);
+      return event;
+    },
     escape: () => target.dispatchEvent(Object.assign(new Event('keydown'), { code: 'Escape' })),
     blur: () => target.dispatchEvent(new Event('blur')),
   };
@@ -112,5 +120,102 @@ describe('createMouse', () => {
     move(100, 0);
     expect(mouse.captured).toBe(false);
     expect(mouse.read(0.1)).toEqual(CENTRED);
+  });
+});
+
+describe('looking around with the right button', () => {
+  const STILL = { yaw: 0, pitch: 0, active: false };
+  const HELD = 2;
+
+  it.each([true, false])('turns the view instead of steering, pointer captured: %s', (captured) => {
+    const { mouse, click, press, move } = setUp();
+    if (captured) click();
+    press();
+    move(100, -50, HELD);
+    move(100, 0, HELD);
+    const look = mouse.readLook();
+    expect(look.yaw).toBeCloseTo(1.2);
+    expect(look.pitch).toBeCloseTo(0.3);
+    expect(look.active).toBe(true);
+    expect(mouse.read(0.1)).toEqual(CENTRED);
+    expect(mouse.captured).toBe(captured);
+  });
+
+  it('reports each movement once, and stays active while the button is held still', () => {
+    const { mouse, press, move } = setUp();
+    press();
+    move(100, 0, HELD);
+    mouse.readLook();
+    expect(mouse.readLook()).toEqual({ yaw: 0, pitch: 0, active: true });
+  });
+
+  it('keeps a quick drag that ends before the next read', () => {
+    const { mouse, press, move, release } = setUp();
+    press();
+    move(100, 0, HELD);
+    release();
+    expect(mouse.readLook()).toMatchObject({ active: true });
+    expect(mouse.readLook()).toEqual(STILL);
+  });
+
+  it('straightens the bird when a drag starts and steers again after it', () => {
+    const { mouse, click, press, move, release } = setUp();
+    click();
+    move(100, 0);
+    press();
+    expect(mouse.read(0.1)).toEqual(CENTRED);
+    move(100, 0, HELD);
+    release();
+    mouse.readLook();
+    move(100, 0);
+    expect(mouse.read(0.1).turn).toBeCloseTo(0.45);
+    expect(mouse.readLook()).toEqual(STILL);
+  });
+
+  it.each(['release', 'escape', 'blur', 'losePointer'] as const)('ends on %s until the next press', (event) => {
+    const game = setUp();
+    game.click();
+    game.press();
+    game[event]();
+    game.move(100, 0, HELD);
+    expect(game.mouse.readLook()).toEqual(STILL);
+    game.press();
+    game.move(100, 0, HELD);
+    expect(game.mouse.readLook().yaw).toBeCloseTo(0.6);
+  });
+
+  it('ends when the button was released outside the window', () => {
+    const { mouse, press, move } = setUp();
+    press();
+    move(100, 0);
+    move(100, 0, HELD);
+    expect(mouse.readLook()).toEqual(STILL);
+  });
+
+  it('is not started or ended by other buttons', () => {
+    const { mouse, press, move, release } = setUp();
+    press(0);
+    move(100, 0, HELD);
+    expect(mouse.readLook()).toEqual(STILL);
+    press();
+    release(0);
+    expect(mouse.readLook().active).toBe(true);
+  });
+
+  it('does not capture the pointer, not even with a left click during the drag', () => {
+    const { mouse, surface, click, press, release } = setUp();
+    press();
+    click();
+    expect(surface.requestPointerLock).not.toHaveBeenCalled();
+    release();
+    click();
+    expect(mouse.captured).toBe(true);
+  });
+
+  it('never opens the context menu', () => {
+    const { openMenu, press } = setUp();
+    expect(openMenu().defaultPrevented).toBe(true);
+    press();
+    expect(openMenu().defaultPrevented).toBe(true);
   });
 });

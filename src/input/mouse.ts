@@ -1,10 +1,17 @@
 import type { FlightIntent } from '../sim/flight';
+import type { LookIntent } from '../sim/look';
 
 /** Stick deflection per pixel of mouse movement. */
 const SENSITIVITY = 0.0045;
 /** Seconds in which a resting mouse loses about two thirds of its deflection. */
 const TURN_DECAY = 0.35;
 const CLIMB_DECAY = 0.8;
+
+/** Radians of view per pixel while dragging: about 520 px for half a turn. */
+const LOOK_SENSITIVITY = 0.006;
+/** The right button as `event.button`, and as its bit in `event.buttons`. */
+const RIGHT_BUTTON = 2;
+const RIGHT_BUTTON_BIT = 2;
 
 const clamp = (value: number) => Math.min(1, Math.max(-1, value));
 
@@ -26,41 +33,73 @@ export function centreStick(stick: FlightIntent, dt: number): FlightIntent {
 
 export interface Mouse {
   read(dt: number): FlightIntent;
+  /** The view turned by dragging since the last call. */
+  readLook(): LookIntent;
   readonly captured: boolean;
 }
 
-/** Steers with the mouse while the pointer is captured; a click on the surface captures it. */
+/**
+ * Steers with the mouse while the pointer is captured; a click on the surface captures it. Dragging with the right
+ * button turns the view instead, captured or not.
+ */
 export function createMouse(target: Window, surface: HTMLElement): Mouse {
   const { document } = target;
   let stick: FlightIntent = { turn: 0, climb: 0 };
   const isCaptured = () => document.pointerLockElement === surface;
-  const centre = () => {
+  let dragging = false;
+  let lookYaw = 0;
+  let lookPitch = 0;
+  /** Ends steering and dragging. */
+  const stop = () => {
     stick = { turn: 0, climb: 0 };
+    dragging = false;
   };
   const release = () => {
-    centre();
+    stop();
     document.exitPointerLock();
   };
 
+  surface.addEventListener('mousedown', (event) => {
+    if (event.button !== RIGHT_BUTTON) return;
+    stop();
+    dragging = true;
+  });
+  target.addEventListener('mouseup', (event) => {
+    if (event.button === RIGHT_BUTTON) dragging = false;
+  });
+  target.addEventListener('contextmenu', (event) => event.preventDefault());
   surface.addEventListener('click', () => {
-    if (isCaptured()) return;
+    if (isCaptured() || dragging) return;
     // Chromium refuses for about a second after Escape. The player can simply click again.
     Promise.resolve(surface.requestPointerLock()).catch(() => {});
   });
   target.addEventListener('mousemove', (event) => {
-    if (isCaptured()) stick = pushStick(stick, event.movementX, event.movementY);
+    // The button can be released outside the window, where the game does not hear of it.
+    if (!(event.buttons & RIGHT_BUTTON_BIT)) dragging = false;
+    if (dragging) {
+      lookYaw += event.movementX * LOOK_SENSITIVITY;
+      lookPitch -= event.movementY * LOOK_SENSITIVITY;
+    } else if (isCaptured()) {
+      stick = pushStick(stick, event.movementX, event.movementY);
+    }
   });
   target.addEventListener('keydown', (event) => {
     if (event.code === 'Escape') release();
   });
   target.addEventListener('blur', release);
-  document.addEventListener('pointerlockchange', centre);
+  document.addEventListener('pointerlockchange', stop);
 
   return {
     read(dt) {
       const current = stick;
       stick = centreStick(stick, dt);
       return current;
+    },
+    readLook() {
+      const look = { yaw: lookYaw, pitch: lookPitch, active: dragging || lookYaw !== 0 || lookPitch !== 0 };
+      lookYaw = 0;
+      lookPitch = 0;
+      return look;
     },
     get captured() {
       return isCaptured();
