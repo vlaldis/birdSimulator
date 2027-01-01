@@ -457,7 +457,7 @@ describe('predictLanding', () => {
     const people = createPeople(createWalkGraph(CITY), 1200, random).map((person) => ({ ...person, speed: 0 }));
     const landing = emptyLanding();
     let hits = 0;
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < 400; i++) {
       const bird = flying({
         x: Math.round(nextRandom(random) * 10 - 5) * 30 + nextRandom(random) * 12 - 6,
         y: 5 + 30 * nextRandom(random),

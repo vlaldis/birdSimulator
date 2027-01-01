@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { stepBird } from './bird';
 import { CITY, type Building } from './city';
-import { SOLIDS } from './city-design';
 import { resolveWalls } from './collision';
 import { BIRD_RADIUS, STAND_HEIGHT, START, type BirdMode, type BirdState, type BirdIntent } from './flight';
+import { solidsNear } from './solids';
 
 const STEP = 1 / 60;
 const NOTHING: BirdIntent = { turn: 0, climb: 0, takeOff: false };
@@ -393,9 +393,9 @@ describe('taking off', () => {
 
 describe('long play', () => {
   it.each([
-    ['the city', CITY],
-    ['the city with its roof units', SOLIDS],
-  ])('never enters a building in %s', (_name, buildings) => {
+    ['the city', () => CITY],
+    ['the city with everything on its roofs and in its streets', solidsNear],
+  ] as const)('never enters a building in %s', (_name, solidsAt) => {
     const seen = new Set<BirdMode>();
     const transitions = new Set<string>();
     for (let seed = 1; seed <= 10; seed++) {
@@ -413,6 +413,7 @@ describe('long play', () => {
           intent = { turn: (random() * 2 - 1) * (walks ? 0.2 : 1), climb, takeOff: false };
         }
         const mode: BirdMode = bird.mode;
+        const buildings = solidsAt(bird.x, bird.z);
         bird = stepBird(bird, { ...intent, takeOff: random() < 0.001 }, STEP, buildings);
         seen.add(bird.mode);
         if (mode !== bird.mode) transitions.add(`${mode} > ${bird.mode}`);

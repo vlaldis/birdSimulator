@@ -8,8 +8,9 @@ import { createBuildings } from '../../src/render/city/buildings';
 import { addSmallShadows, createEnvironment } from '../../src/render/city/environment';
 import { createGround } from '../../src/render/city/ground';
 import { CITY } from '../../src/sim/city';
-import { CITY_DESIGN, SOLIDS } from '../../src/sim/city-design';
+import { CITY_DESIGN } from '../../src/sim/city-design';
 import { STAND_HEIGHT, START } from '../../src/sim/flight';
+import { SOLIDS } from '../../src/sim/solids';
 import type { Preview } from './preview';
 
 const COLUMNS = 4;

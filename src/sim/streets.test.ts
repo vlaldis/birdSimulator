@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CITY } from './city';
-import { createWalkGraph, PAVEMENT, STREET, ZEBRA_LENGTH, ZEBRA_START } from './streets';
+import { createWalkGraph, PAVEMENT, STREET, WALK_LINE, ZEBRA_LENGTH, ZEBRA_START } from './streets';
 
 const graph = createWalkGraph(CITY);
 const BLOCK = 30;
@@ -31,12 +31,12 @@ describe('createWalkGraph', () => {
     }
   });
 
-  it('runs along the axes, in the middle of the pavement', () => {
+  it('runs along the axes, on the walking line', () => {
     for (const { from, to, crossing } of links) {
       expect(Math.min(Math.abs(from.x - to.x), Math.abs(from.z - to.z))).toBeCloseTo(0, 9);
       if (crossing) continue;
       const across = Math.abs(from.x - to.x) < 1e-9 ? from.x : from.z;
-      expect(fromStreet(across)).toBeCloseTo(STREET / 2 - PAVEMENT / 2, 9);
+      expect(fromStreet(across)).toBeCloseTo(STREET / 2 - WALK_LINE, 9);
     }
   });
 

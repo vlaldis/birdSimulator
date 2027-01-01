@@ -146,12 +146,15 @@ export function resolveWalls(
   return contact;
 }
 
-/** Height of what a bird with its feet at this height stands on or falls to: the highest roof below, else the street. */
-export function supportHeight(x: number, z: number, feet: number, buildings: readonly Building[]): number {
+/**
+ * Height of what a bird with its feet at this height stands on or falls to: the highest roof below, else the street.
+ * Without `posts` it leaves out the tops of trunks and lamps.
+ */
+export function supportHeight(x: number, z: number, feet: number, buildings: readonly Building[], posts = true): number {
   let support = 0;
   for (const building of buildings) {
     if (Math.abs(x - building.x) > building.width / 2 || Math.abs(z - building.z) > building.depth / 2) continue;
-    if (!isObstacle(building, feet)) support = Math.max(support, building.height);
+    if (!isObstacle(building, feet) && (posts || !building.post)) support = Math.max(support, building.height);
   }
   return support;
 }

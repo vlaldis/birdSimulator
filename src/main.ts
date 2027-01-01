@@ -7,8 +7,9 @@ import { createHud } from './render/hud';
 import { createNotes, showMessage } from './render/notice';
 import { createView, type Picture } from './render/scene';
 import type { Building } from './sim/city';
-import { CITY_DESIGN, SOLIDS } from './sim/city-design';
+import { CITY_DESIGN } from './sim/city-design';
 import { blendBird, isAirborne, surfaceBelow, type BirdState, type FlightIntent } from './sim/flight';
+import { BROAD_SOLIDS, SOLIDS, solidsNear } from './sim/solids';
 import type { Attack, Landing, Score, StreetLife } from './sim/street-life';
 import { createWorld, predictDrop, stepWorld } from './sim/world';
 
@@ -48,7 +49,7 @@ if (graphics === 'none') {
 }
 
 const input = createPlayerInput(window, document.body);
-const draw = createView(document.body, CITY_DESIGN, SOLIDS);
+const draw = createView(document.body, CITY_DESIGN, BROAD_SOLIDS);
 const hintBox = document.createElement('div');
 document.body.append(hintBox);
 const showHint = createHint(hintBox);
@@ -169,7 +170,8 @@ function frame(now: number) {
     const intent = input.read(STEP);
     stepWorld(world, [intent], STEP);
     if (previous.mode === 'landing' && player.bird.mode === 'walking') hasLanded = true;
-    const isLow = player.bird.y - surfaceBelow(player.bird, SOLIDS) < LAND_HINT_HEIGHT;
+    const { bird } = player;
+    const isLow = bird.y - surfaceBelow(bird, solidsNear(bird.x, bird.z)) < LAND_HINT_HEIGHT;
     landHintLeft = isLow ? LAND_HINT_TIME : landHintLeft - STEP;
     updateFlightHint(intent);
   }

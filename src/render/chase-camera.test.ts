@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { stepBird } from '../sim/bird';
 import type { Building } from '../sim/city';
-import { SOLIDS } from '../sim/city-design';
 import { BIRD_RADIUS, blendBird, STAND_HEIGHT, START, type BirdMode, type BirdState } from '../sim/flight';
+import { BROAD_SOLIDS, solidsNear } from '../sim/solids';
 import { CAMERA_MARGIN, createChaseCamera, MAX_SHIFT_SPEED, type ChasePose } from './chase-camera';
 
 const FRAME = 1 / 60;
@@ -175,7 +175,7 @@ describe('createChaseCamera', () => {
     for (let seed = 1; seed <= 15; seed++) {
       let state = seed;
       const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
-      const follow = createChaseCamera(SOLIDS);
+      const follow = createChaseCamera(BROAD_SOLIDS);
       const drawn = { ...START };
       let bird: BirdState = START;
       let intent = { turn: 0, climb: 0, takeOff: false };
@@ -187,7 +187,7 @@ describe('createChaseCamera', () => {
           const home = Math.atan2(-bird.x, bird.z) - bird.yaw;
           if (Math.hypot(bird.x, bird.z) > 120) intent.turn = Math.sign(Math.sin(home));
         }
-        const next = stepBird(bird, intent, FRAME, SOLIDS);
+        const next = stepBird(bird, intent, FRAME, solidsNear(bird.x, bird.z));
         modes.add(next.mode);
         const pose = follow(blendBird(bird, next, random(), drawn), FRAME);
         bird = next;
@@ -208,7 +208,7 @@ describe('createChaseCamera', () => {
         before = { bird: { ...drawn }, position: { ...position } };
 
         lowest = Math.min(lowest, position.y);
-        for (const building of SOLIDS) {
+        for (const building of BROAD_SOLIDS) {
           if (Math.abs(building.x - drawn.x) > 14 || Math.abs(building.z - drawn.z) > 14) continue;
           closest = Math.min(closest, gapTo(building, position));
           if (blocked(pose, drawn, building)) expect.fail(`seed ${seed}, step ${step}: the view is blocked`);

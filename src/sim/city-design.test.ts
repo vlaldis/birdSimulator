@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { stepBird } from './bird';
 import { CITY, type Building } from './city';
-import { CITY_DESIGN, designCity, NEIGHBOUR_STYLES, SOLIDS } from './city-design';
+import { CITY_DESIGN, designCity, NEIGHBOUR_STYLES } from './city-design';
 import { BIRD_RADIUS, STAND_HEIGHT, START, type BirdState, type BirdIntent } from './flight';
+import { SOLIDS } from './solids';
 
 const EPSILON = 1e-9;
 const units = CITY_DESIGN.flatMap(({ building, roof }) => roof.map((unit) => ({ building, ...unit })));
@@ -90,12 +91,7 @@ describe('designCity', () => {
   });
 });
 
-describe('SOLIDS', () => {
-  it('lists the city first, then every roof unit', () => {
-    expect(SOLIDS.slice(0, CITY.length)).toEqual(CITY);
-    expect(SOLIDS.slice(CITY.length)).toEqual(units.map((unit) => unit.box));
-  });
-
+describe('roof units', () => {
   const STEP = 1 / 60;
   const NOTHING: BirdIntent = { turn: 0, climb: 0, takeOff: false };
   const HEADINGS = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4);

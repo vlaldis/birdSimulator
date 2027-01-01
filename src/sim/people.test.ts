@@ -5,15 +5,20 @@ import { CITY } from './city';
 import { START, STAND_HEIGHT, type BirdState } from './flight';
 import { createPeople, OUTRAGE_DURATION, STARTLE_DURATION, stepPeople } from './people';
 import { createScore } from './score';
+import { FURNITURE } from './solids';
 import type { Person, Player, StreetLife } from './street-life';
 import { createWalkGraph, PAVEMENT, STREET, ZEBRA_LENGTH, ZEBRA_START } from './streets';
 
 const DT = 1 / 60;
 const CLEARANCE = 0.45;
+/** From the middle of a person to the furniture. */
+const FURNITURE_CLEARANCE = 0.25;
 const graph = createWalkGraph(CITY);
 /** Four by four blocks, for a dense crowd. */
 const quarter = CITY.filter(({ x, z }) => Math.abs(x) < 60 && Math.abs(z) < 60);
 const quarterGraph = createWalkGraph(quarter);
+/** Everything around these blocks, and nothing of it elsewhere. */
+const quarterFurniture = FURNITURE.filter(({ box }) => Math.abs(box.x) < 60 && Math.abs(box.z) < 60).map(({ box }) => box);
 
 function createLife(count: number, seed = 1, nodes = graph): StreetLife {
   const random = { seed };
@@ -84,6 +89,13 @@ function misplaced({ x, z }: Person): string | null {
   return (crossX + crossZ) % 2 === 0 && (isInZebra(streetX, streetZ) || isInZebra(streetZ, streetX)) ? null : 'road';
 }
 
+const touchesFurniture = ({ x, z }: Person) =>
+  quarterFurniture.some((box) => {
+    const gapX = Math.max(Math.abs(x - box.x) - box.width / 2, 0);
+    const gapZ = Math.max(Math.abs(z - box.z) - box.depth / 2, 0);
+    return Math.hypot(gapX, gapZ) < FURNITURE_CLEARANCE;
+  });
+
 describe('createPeople', () => {
   const { people } = createLife(1200);
 
@@ -96,7 +108,7 @@ describe('createPeople', () => {
       expect(person.walkSpeed).toBeGreaterThanOrEqual(1.1);
       expect(person.walkSpeed).toBeLessThanOrEqual(1.7);
       expect(person.side).toBeGreaterThanOrEqual(0.3);
-      expect(person.side).toBeLessThanOrEqual(1.2);
+      expect(person.side).toBeLessThanOrEqual(1);
       expect(Number.isInteger(person.look) && person.look >= 0).toBe(true);
       expect(misplaced(person)).toBeNull();
     });
@@ -130,7 +142,7 @@ describe('stepPeople', () => {
     // The work itself is long: twenty minutes of a busy quarter.
   }, 30_000);
 
-  it('keeps a dense crowd out of walls and off the road, moving smoothly and apart', () => {
+  it('keeps a dense crowd out of walls, away from furniture and off the road, moving smoothly and apart', () => {
     // About twice as many as in the game.
     const life = createLife(200, 2, quarterGraph);
     const problems = new Set<string>();
@@ -148,6 +160,7 @@ describe('stepPeople', () => {
         if (Math.abs(person.yaw - person.previousYaw) > 4 * DT + 1e-9) problems.add('spin');
       }
       if (steps % 30) return;
+      if (life.people.some(touchesFurniture)) problems.add('furniture');
       life.people.forEach((a, i) => {
         for (let j = i + 1; j < life.people.length; j++) if (distance(a, life.people[j]!) < 0.35) overlaps++;
       });

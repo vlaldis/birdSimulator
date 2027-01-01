@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { stepBird } from './bird';
 import type { Building } from './city';
-import { SOLIDS } from './city-design';
 import { BIRD_RADIUS, LAND_HEIGHT, STAND_HEIGHT, START, type BirdMode, type BirdState, type BirdIntent } from './flight';
+import { SOLIDS } from './solids';
 
 const STEP = 1 / 60;
 const NOTHING: BirdIntent = { turn: 0, climb: 0, takeOff: false };

@@ -2,6 +2,7 @@ import { stepBird } from './bird';
 import type { Building } from './city';
 import { isPathFree } from './collision';
 import { clamp, isAirborne, MAX_PITCH, MAX_TURN_RATE, type BirdIntent, type BirdState } from './flight';
+import { mapSolids, NEAR_REACH, type SolidsNear } from './solid-map';
 import type { Attack, Person, Player, StreetLife } from './street-life';
 
 /** Least time between the starts of two attacks. */
@@ -29,8 +30,6 @@ const TRIAL_STEP = 1 / 60;
 /** A trial keeps this much room to walls, in metres, and time at the end, because people do not always walk straight on. */
 const TRIAL_ROOM = 0.2;
 const TRIAL_TIME = 0.1;
-/** Solids further away than this do not matter to a trial, in metres. */
-const TRIAL_REACH = 50;
 /** After the peck the bird must fly clear of walls for this long, in seconds, even if the player does nothing. */
 const EXIT_TIME = 1;
 /** In a trial the way back begins this late, in seconds, which leaves room for a short turn by the player. */
@@ -39,6 +38,8 @@ const EXIT_DELAY = 0.06;
 /** On the way back after a swoop the bird looks this far ahead, in seconds, with this much room, in metres. */
 const CLEAR_TIME = 2.5;
 const CLEAR_ROOM = 0.3;
+/** It looks in parts of this length, in metres, each among the solids near its start. */
+const CLEAR_PART = NEAR_REACH - 1;
 /** If its old heading leads into a wall, it tries others in these steps, and so many to each side. */
 const HEADING_STEP = 0.1;
 const HEADINGS = 8;
@@ -49,6 +50,15 @@ export const HELP_TIME = 2;
 /** Help against the player's turn fades with the size of that turn, and is gone at this much of the full turn. */
 const FREE_TURN = 0.5;
 
+/**
+ * As long as it may help, the bird also turns past trunks and lamps that it would hit within this time, in seconds,
+ * with the player's own turn changed by as little as possible, in these steps.
+ */
+const DODGE_TIME = 0.5;
+const DODGE_STEP = 0.25;
+/** It keeps this much room to them, in metres. */
+const DODGE_ROOM = 0.1;
+
 /** The bird aims this far above the top of the head, so that it skims the hair instead of flying through the face. */
 const ABOVE_HEAD = 0.1;
 /** The beak reaches the head from this far, measured from the middle of the bird. */
@@ -57,14 +67,32 @@ const PECK_REACH = 0.7;
 /** A walking bird pecks anybody whose middle is this close ahead. */
 export const WALK_REACH = 0.9;
 const WALK_ANGLE = 0.9;
-/** A bird higher than this stands on a roof, far above everybody. */
-const STREET_HEIGHT = 0.5;
+/** A bird higher than this stands on a roof or a lamp, far above everybody. Lower ones may stand on a bench or a bin. */
+const STREET_HEIGHT = 1;
 
 /** Turning speed per radian off the course, and how far the nose leads the wanted pitch, which it follows slowly. */
 const TURN_GAIN = 4;
 const PITCH_LEAD = 1;
 /** Somebody straight ahead is preferred to somebody this much closer per radian to the side, in metres. */
 const METRES_PER_RADIAN = 10;
+
+/** What is solid around a bird that attacks. */
+export interface AttackSolids {
+  readonly near: SolidsNear;
+  /** A little larger than they are, for the trials. */
+  readonly roomy: SolidsNear;
+  /** Only trunks and lamps, also a little larger, for turning past them. */
+  readonly posts: SolidsNear;
+}
+
+const widen = (solids: readonly Building[], room: number): Building[] =>
+  solids.map((solid) => ({ ...solid, width: solid.width + 2 * room, depth: solid.depth + 2 * room }));
+
+export const mapForAttack = (solids: readonly Building[]): AttackSolids => ({
+  near: mapSolids(solids),
+  roomy: mapSolids(widen(solids, TRIAL_ROOM)),
+  posts: mapSolids(widen(solids.filter(({ post }) => post), DODGE_ROOM)),
+});
 
 export const createAttack = (): Attack => ({ phase: 'idle', age: 0, cooldown: 0, target: -1, returnYaw: null, helpFor: 0 });
 
@@ -130,13 +158,27 @@ function swoopAt(bird: BirdState, person: Person, seconds: number): BirdIntent {
   };
 }
 
+/** Whether the bird can fly straight on at this heading and height without touching anything. */
+function isWayClear({ x, y, z }: BirdState, yaw: number, distance: number, solids: SolidsNear): boolean {
+  const sine = Math.sin(yaw);
+  const cosine = Math.cos(yaw);
+  for (let from = 0; from < distance; from += CLEAR_PART) {
+    const to = Math.min(distance, from + CLEAR_PART);
+    const startX = x + sine * from;
+    const startZ = z - cosine * from;
+    const near = solids(startX, startZ);
+    if (!isPathFree(startX, y, startZ, x + sine * to, y, z - cosine * to, CLEAR_ROOM, near)) return false;
+  }
+  return true;
+}
+
 /** The heading closest to the one from before the swoop that leads along the street and not into a wall. */
-function findWayBack({ x, y, z, speed }: BirdState, returnYaw: number, solids: readonly Building[]): number {
-  const distance = speed * CLEAR_TIME;
+function findWayBack(bird: BirdState, returnYaw: number, solids: SolidsNear): number {
+  const distance = bird.speed * CLEAR_TIME;
   for (let i = 0; i <= 2 * HEADINGS; i++) {
     // The old heading itself, then ever further to both sides.
     const yaw = returnYaw + Math.ceil(i / 2) * HEADING_STEP * (i % 2 ? 1 : -1);
-    if (isPathFree(x, y, z, x + Math.sin(yaw) * distance, y, z - Math.cos(yaw) * distance, CLEAR_ROOM, solids)) return yaw;
+    if (isWayClear(bird, yaw, distance, solids)) return yaw;
   }
   return returnYaw;
 }
@@ -150,12 +192,12 @@ function wouldReach(
   oldYaw: number | null,
   person: Person,
   delay: number,
-  solids: readonly Building[],
+  solids: SolidsNear,
 ): boolean {
   let now = bird;
   let time = 0;
   const coast: BirdIntent = { turn: bird.turnRate / MAX_TURN_RATE, climb: bird.pitch / MAX_PITCH, takeOff: false };
-  for (; time < delay; time += TRIAL_STEP) now = stepBird(now, coast, TRIAL_STEP, solids);
+  for (; time < delay; time += TRIAL_STEP) now = stepBird(now, coast, TRIAL_STEP, solids(now.x, now.z));
   const returnYaw = oldYaw ?? now.yaw;
   const timeout = time + SWOOP_TIME - TRIAL_TIME;
   for (; ; time += TRIAL_STEP) {
@@ -163,14 +205,14 @@ function wouldReach(
     look(now, person, time);
     if (Math.hypot(view.ahead, view.aside, view.above) <= PECK_REACH) break;
     if (view.ahead <= 0) return false;
-    now = stepBird(now, swoopAt(now, person, time), TRIAL_STEP, solids);
+    now = stepBird(now, swoopAt(now, person, time), TRIAL_STEP, solids(now.x, now.z));
   }
   now = { ...now, holdsDown: true };
   const pecked = time;
   for (; time < pecked + EXIT_TIME; time += TRIAL_STEP) {
     const isLate = time < pecked + EXIT_DELAY;
     const turn = isLate ? 0 : turnBy(findWayBack(now, returnYaw, solids) - now.yaw);
-    now = stepBird(now, { turn, climb: 0, takeOff: false }, TRIAL_STEP, solids);
+    now = stepBird(now, { turn, climb: 0, takeOff: false }, TRIAL_STEP, solids(now.x, now.z));
     if (now.mode === 'falling') return false;
   }
   return true;
@@ -189,33 +231,12 @@ function rate(mode: BirdState['mode']): number {
   return distance + angle * METRES_PER_RADIAN;
 }
 
-/** Scratch memory: the solids around one bird, a little larger than they are. */
-const nearby: Building[] = [];
-const pool: { -readonly [Key in keyof Building]: Building[Key] }[] = [];
-
-function findNearby({ x, z }: BirdState, solids: readonly Building[]): void {
-  nearby.length = 0;
-  for (let i = 0; i < solids.length; i++) {
-    const solid = solids[i]!;
-    const reach = TRIAL_REACH + Math.max(solid.width, solid.depth) / 2;
-    if (Math.abs(solid.x - x) < reach && Math.abs(solid.z - z) < reach) {
-      const copy = (pool[nearby.length] ??= { ...solid });
-      copy.x = solid.x;
-      copy.z = solid.z;
-      copy.width = solid.width + 2 * TRIAL_ROOM;
-      copy.depth = solid.depth + 2 * TRIAL_ROOM;
-      copy.height = solid.height;
-      nearby.push(copy);
-    }
-  }
-}
-
 /** Id of the person that an attack would reach now, or -1. */
 function chooseTarget(
   { people }: StreetLife,
   bird: BirdState,
   { target: current, returnYaw }: Attack,
-  solids: readonly Building[],
+  { near, roomy }: AttackSolids,
 ): number {
   const isWalking = bird.mode === 'walking';
   if (!canAttack(bird) || (isWalking && bird.y > STREET_HEIGHT)) return -1;
@@ -224,18 +245,15 @@ function chooseTarget(
     look(bird, person);
     return rate(bird.mode);
   };
-  let hasNearby = false;
-  const canReach = (person: Person, delay: number) => {
-    if (isWalking) return isPathFree(bird.x, bird.y, bird.z, person.x, bird.y, person.z, 0, solids);
-    // Most of the time nobody is close enough to ask.
-    if (!hasNearby) findNearby(bird, solids);
-    hasNearby = true;
-    return wouldReach(bird, returnYaw, person, delay, nearby);
+  const canReach = (person: Person, delay: number, solids = roomy) => {
+    if (isWalking) return isPathFree(bird.x, bird.y, bird.z, person.x, bird.y, person.z, 0, near(bird.x, bird.z));
+    return wouldReach(bird, returnYaw, person, delay, solids);
   };
 
   const marked = people[current];
-  // The marker does not jump between people, so that a press reaches the one whom the player saw.
-  if (marked && isPeckable(marked) && ratingOf(marked) < Infinity && canReach(marked, 0)) return current;
+  // The marker does not jump between people, so that a press reaches the one whom the player saw. Less room to solids
+  // is enough than before the mark, or it would blink when a post passes close to the way.
+  if (marked && isPeckable(marked) && ratingOf(marked) < Infinity && canReach(marked, 0, near)) return current;
   // The best first, and then the next best if the bird cannot reach them.
   let tried = -Infinity;
   for (let trial = 0; trial < MAX_TRIALS; trial++) {
@@ -275,6 +293,30 @@ export function startAttack(life: StreetLife, players: readonly Player[], owner:
   }
 }
 
+/** Whether the bird gets past the posts if the player goes on like this. */
+function passesPosts(bird: BirdState, intent: BirdIntent, posts: readonly Building[]): boolean {
+  let now = bird;
+  for (let time = 0; time < DODGE_TIME; time += TRIAL_STEP) {
+    now = stepBird(now, intent, TRIAL_STEP, posts);
+    if (now.mode === 'falling') return false;
+  }
+  return true;
+}
+
+/** The same intent, or one with the nearest turn that gets past the posts, if there is any. */
+function dodgePosts(bird: BirdState, intent: BirdIntent, posts: readonly Building[]): BirdIntent {
+  if (posts.length === 0 || passesPosts(bird, intent, posts)) return intent;
+  for (let change = DODGE_STEP; change <= 2; change += DODGE_STEP) {
+    for (let side = -1; side <= 1; side += 2) {
+      const turn = intent.turn + side * change;
+      if (Math.abs(turn) > 1) continue;
+      const dodging = { ...intent, turn };
+      if (passesPosts(bird, dodging, posts)) return dodging;
+    }
+  }
+  return intent;
+}
+
 /**
  * After a swoop the bird turns back along the street by itself, until it flies clear. Against
  * the player's turn the help fades, in the same direction the stronger of the two counts. It comes back when they let go.
@@ -283,7 +325,7 @@ function steerBack(
   { attack, bird }: Player,
   returnYaw: number,
   intent: BirdIntent,
-  solids: readonly Building[],
+  solids: SolidsNear,
   dt: number,
 ): BirdIntent {
   if (attack.helpFor === 0 || !isAirborne(bird.mode)) {
@@ -308,7 +350,7 @@ export function steerAttack(
   life: StreetLife,
   player: Player,
   intent: BirdIntent,
-  solids: readonly Building[],
+  { near, posts }: AttackSolids,
   dt: number,
 ): BirdIntent {
   const { attack, bird } = player;
@@ -316,7 +358,8 @@ export function steerAttack(
     const person = findTarget(life, attack);
     return person ? swoopAt(bird, person, 0) : intent;
   }
-  return attack.returnYaw === null ? intent : steerBack(player, attack.returnYaw, intent, solids, dt);
+  const steered = attack.returnYaw === null ? intent : steerBack(player, attack.returnYaw, intent, near, dt);
+  return attack.helpFor > 0 && isAirborne(bird.mode) ? dodgePosts(bird, steered, posts(bird.x, bird.z)) : steered;
 }
 
 /** Pecks when the bird is there. A swoop that cannot succeed any more ends with a snap of the beak. */
@@ -344,7 +387,7 @@ export function stepAttack(
   life: StreetLife,
   players: readonly Player[],
   owner: number,
-  solids: readonly Building[],
+  solids: AttackSolids,
   dt: number,
 ): void {
   const player = players[owner]!;

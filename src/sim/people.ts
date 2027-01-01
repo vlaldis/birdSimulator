@@ -7,9 +7,9 @@ const WALK_SPEED = { min: 1.1, max: 1.7 };
 const HEIGHT = { min: 1.5, max: 1.95 };
 /** Nobody is taller. */
 export const MAX_PERSON_HEIGHT = HEIGHT.max;
-/** Everyone keeps this far to the right of the middle of the pavement, so that people who meet pass each other. */
-const SIDE = { min: 0.3, max: 1.2 };
-/** Nobody gets further from the walking graph. Leaves 0.45 m to the kerb even at its rounded corners. */
+/** Everyone keeps this far to the right of the line they walk along, so that people who meet pass each other. */
+const SIDE = { min: 0.3, max: 1 };
+/** Nobody gets further from the walking graph. Leaves 0.55 m to walls and 0.3 m to the furniture. */
 export const MAX_SIDE = SIDE.max;
 const LOOKS = 2 ** 31;
 const START_GAP = 1;

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { SOLIDS } from './city-design';
 import { STAND_HEIGHT, START, type BirdState, type PlayerIntent } from './flight';
 import { COOLDOWN } from './poop';
 import { nextRandom } from './random';
+import { SOLIDS } from './solids';
 import type { Landing, Person, Player } from './street-life';
 import { createPlayer, createWorld, predictDrop, stepWorld, type World } from './world';
 

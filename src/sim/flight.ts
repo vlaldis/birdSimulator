@@ -139,9 +139,9 @@ export const ease = (value: number, target: number, rate: number, dt: number) =>
 /** Steepest pitch allowed at this distance from the lowest flight or the ceiling. */
 const pitchLimit = (distance: number) => MAX_PITCH * clamp(distance / FLARE_DISTANCE, 0, 1);
 
-/** Height of the street or the roof right below the bird. */
+/** Height of the street, the roof or the bench right below the bird, which it may fly along or land on. */
 export const surfaceBelow = ({ x, y, z }: BirdState, buildings: readonly Building[]) =>
-  supportHeight(x, z, y - STAND_HEIGHT, buildings);
+  supportHeight(x, z, y - STAND_HEIGHT, buildings, false);
 
 /** The wanted pitch, or the lowest one allowed above the surfaces below and just ahead. */
 function flarePitch(bird: BirdState, wanted: number, swoops: boolean, buildings: readonly Building[]): number {

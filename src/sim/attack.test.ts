@@ -3,6 +3,7 @@ import {
   ATTACK_COOLDOWN,
   createAttack,
   HELP_TIME,
+  mapForAttack,
   PECK_DURATION,
   PECK_SAFE_TIME,
   startAttack,
@@ -69,12 +70,13 @@ function game(people: Person[], birds: Partial<BirdState>[] = [{}], solids: Buil
 }
 
 function mark({ life, players, solids }: Game): void {
-  for (let i = 0; i < players.length; i++) stepAttack(life, players, i, solids, 0);
+  for (let i = 0; i < players.length; i++) stepAttack(life, players, i, mapForAttack(solids), 0);
 }
 
 function step({ life, players, solids }: Game, intent = NOTHING): void {
-  for (const player of players) player.bird = stepBird(player.bird, steerAttack(life, player, intent, solids, STEP), STEP, solids);
-  for (let i = 0; i < players.length; i++) stepAttack(life, players, i, solids, STEP);
+  const map = mapForAttack(solids);
+  for (const player of players) player.bird = stepBird(player.bird, steerAttack(life, player, intent, map, STEP), STEP, solids);
+  for (let i = 0; i < players.length; i++) stepAttack(life, players, i, map, STEP);
 }
 
 /** Steps until no bird swoops, and returns the seconds that took. */
@@ -216,7 +218,7 @@ describe('a swoop', () => {
     expect(player.bird.yaw).toBeCloseTo(0, 1);
     expect(player.attack.returnYaw).toBeNull();
     const intent = { ...NOTHING, turn: 0.05 };
-    expect(steerAttack(current.life, player, intent, [], STEP)).toBe(intent);
+    expect(steerAttack(current.life, player, intent, mapForAttack([]), STEP)).toBe(intent);
   });
 
   /** A bird that has just pecked somebody to the right of its old heading, which is 0. */
@@ -287,7 +289,7 @@ describe('a swoop', () => {
     const [player] = current.players as [Player];
     press(current);
     finishSwoops(current);
-    const { turn, climb } = steerAttack(current.life, player, { ...NOTHING, climb: 0.7 }, [], STEP);
+    const { turn, climb } = steerAttack(current.life, player, { ...NOTHING, climb: 0.7 }, mapForAttack([]), STEP);
     expect(turn).toBeLessThan(0);
     expect(climb).toBe(0.7);
   });
@@ -302,6 +304,25 @@ describe('a swoop', () => {
     expect(player.attack.returnYaw).toBeNull();
     for (let i = 0; i < 60; i++) step(current);
     expect(player.bird.mode).toBe('flying');
+  });
+
+  it('turns past a lamp on the way back also against the player, but not past a wall, and not for ever', () => {
+    const fliesInto = (width: number, turn: number, lateBy = 0) => {
+      const [current, player] = justPecked();
+      const intent = { ...NOTHING, turn };
+      player.attack.helpFor -= lateBy;
+      // Right where the player would fly.
+      let there = player.bird;
+      for (let i = 0; i < 45; i++) there = stepBird(there, intent, STEP, []);
+      current.solids.push({ x: there.x, z: there.z, width, depth: width, height: 3.6, ...(width < 0.3 && { post: true }) });
+      for (let i = 0; i < 90 && player.bird.mode === 'flying'; i++) step(current, intent);
+      return player.bird.mode === 'falling';
+    };
+    for (const turn of [-1, -0.6, 0.6, 1]) {
+      expect(fliesInto(0.24, turn), `a lamp, turning ${turn}`).toBe(false);
+      expect(fliesInto(0.6, turn), `a chimney, turning ${turn}`).toBe(true);
+      expect(fliesInto(0.24, turn, HELP_TIME), `a lamp later, turning ${turn}`).toBe(true);
+    }
   });
 
   it('gives up in time when the person gets away', () => {
@@ -393,6 +414,24 @@ describe('a peck while walking', () => {
     press(current);
     expect(current.players[0]!.attack).toMatchObject({ phase: 'peck', target: -1 });
     expect(current.life.people[0]!.reaction).toBe('none');
+  });
+});
+
+describe('furniture', () => {
+  const bench: Building = { x: 0, z: 0, width: 1.6, depth: 0.4, height: 0.45 };
+
+  it('does not keep a bird that stands on a bench or a bin from pecking, nor one that stands behind a trunk', () => {
+    const on = (height: number): Partial<BirdState> => ({ ...WALKING, y: height + STAND_HEIGHT });
+    const people = [personAt(0, 0, -0.7)];
+    expect(targetOf(people, on(0.45), [bench])).toBe(0);
+    expect(targetOf(people, on(0.75), [{ ...bench, width: 0.45, depth: 0.45, height: 0.75 }])).toBe(0);
+    expect(targetOf(people, { ...WALKING, z: 0.1 }, [{ ...bench, z: -0.3, width: 0.3, depth: 0.3, height: 3.4 }])).toBe(-1);
+  });
+
+  it('keeps the mark off somebody whom the bird could reach only through a trunk', () => {
+    const trunk: Building = { x: 0, z: -9, width: 0.3, depth: 0.3, height: 3.4 };
+    expect(targetOf([personAt(0, 0, -13)], { y: 3 }, [trunk])).toBe(-1);
+    expect(targetOf([personAt(0, 0, -13)], { y: 3 }, [{ ...trunk, x: 1.5 }])).toBe(0);
   });
 });
 

@@ -1,11 +1,11 @@
 import { createAttack, startAttack, steerAttack, stepAttack } from './attack';
 import { stepBird } from './bird';
 import { CITY } from './city';
-import { SOLIDS } from './city-design';
 import { START, type BirdState, type PlayerIntent } from './flight';
 import { createPeople, stepPeople } from './people';
 import { predictLanding, releaseDrop, stepPoop } from './poop';
 import { createScore } from './score';
+import { ATTACK_SOLIDS, BROAD_SOLIDS, solidsNear } from './solids';
 import type { Landing, Player, StreetLife } from './street-life';
 import { createWalkGraph } from './streets';
 
@@ -49,20 +49,21 @@ export const createWorld = (seed: number): World => ({ players: [createPlayer()]
 export function stepWorld({ players, life }: World, intents: readonly PlayerIntent[], dt: number): void {
   // Before the birds move, so that a drop goes exactly where the player last saw the prediction.
   for (let i = 0; i < players.length; i++) {
-    if (intents[i]!.drop) releaseDrop(life, players, i, SOLIDS);
+    if (intents[i]!.drop) releaseDrop(life, players, i, BROAD_SOLIDS);
   }
   for (let i = 0; i < players.length; i++) {
     if (intents[i]!.attack) startAttack(life, players, i);
   }
   for (let i = 0; i < players.length; i++) {
     const player = players[i]!;
-    player.bird = stepBird(player.bird, steerAttack(life, player, intents[i]!, SOLIDS, dt), dt, SOLIDS);
+    const { x, z } = player.bird;
+    player.bird = stepBird(player.bird, steerAttack(life, player, intents[i]!, ATTACK_SOLIDS, dt), dt, solidsNear(x, z));
   }
   stepPeople(life, WALK_GRAPH, players, dt);
-  for (let i = 0; i < players.length; i++) stepAttack(life, players, i, SOLIDS, dt);
-  stepPoop(life, players, SOLIDS, dt);
+  for (let i = 0; i < players.length; i++) stepAttack(life, players, i, ATTACK_SOLIDS, dt);
+  stepPoop(life, players, BROAD_SOLIDS, dt);
 }
 
 /** `predictLanding` for a drop that this bird releases in the next step. */
 export const predictDrop = (bird: BirdState, { people }: StreetLife, out: Landing): boolean =>
-  predictLanding(bird, people, SOLIDS, out);
+  predictLanding(bird, people, BROAD_SOLIDS, out);

@@ -12,12 +12,13 @@ import { createPeopleView } from '../../src/render/people/people';
 import { createPoopView } from '../../src/render/poop/poop';
 import { createSplatCam } from '../../src/render/poop/splat-cam';
 import { CITY } from '../../src/sim/city';
-import { CITY_DESIGN, SOLIDS } from '../../src/sim/city-design';
+import { CITY_DESIGN } from '../../src/sim/city-design';
 import { START, type BirdState } from '../../src/sim/flight';
 import type { Landing, StreetLife } from '../../src/sim/street-life';
 import { createAttack } from '../../src/sim/attack';
 import { MAX_DROPS, MAX_SPLATS } from '../../src/sim/poop';
 import { createScore } from '../../src/sim/score';
+import { SOLIDS } from '../../src/sim/solids';
 import { createStreetLife } from '../../src/sim/world';
 import type { Preview } from './preview';
 
