@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Building } from '../../sim/city';
 import type { BuildingDesign, RoofUnitKind } from '../../sim/city-design';
-import { CURTAIN, FOLIAGE_STEPS, MeshBuilder, shade, SIDES, TINT, type Paint, type Rect } from './mesh-builder';
+import { CURTAIN, FOLIAGE_STEPS, MeshBuilder, shade, SIDES, TINT, type DetailRanges, type Paint, type Rect } from './mesh-builder';
 import {
   BAY_WIDTH,
   CORNER_WIDTH,
@@ -54,6 +54,7 @@ export interface CityBuildings {
 
 /** Two blocks and the streets around them. */
 const CHUNK_SIZE = 60;
+/** Facades further away are drawn in a plainer version, even in a chunk that is near as a whole. */
 export const NEAR_DISTANCE = 45;
 /** Detail stays until the camera is this much further, so that it does not switch back and forth. */
 const HYSTERESIS = 6;
@@ -63,6 +64,8 @@ const GROWN_DISTANCE = 26;
 const CLEAR_AROUND_BIRD = [0.16, 0.34] as const;
 /** Edges of a few centimetres, thinner than a pixel from further away, are drawn within this distance. */
 export const FINE_DISTANCE = 28;
+/** The bars of windows, thinner than half a pixel from further away, are drawn within this distance. */
+const BAR_DISTANCE = 150;
 /** Shadows are cast by boxes hidden behind the deepest recess of the facades. */
 export const CASTER_INSET = 0.36;
 const WHITE = new THREE.Color(0xffffff);
@@ -263,6 +266,8 @@ function createFactory() {
     }
 
     const single = rest.buildSided();
+    single.geometry.computeBoundingBox();
+    const extent = single.geometry.boundingBox!;
     const mesh = new THREE.Mesh(single.geometry, material);
     mesh.receiveShadow = true;
     object.add(mesh);
@@ -283,12 +288,14 @@ function createFactory() {
     return {
       object,
       update(camera) {
-        single.update(camera);
+        single.update(camera, extent.distanceToPoint(camera) < FINE_DISTANCE);
         for (const wall of walls) {
           wall.object.visible = camera[wall.axis] * wall.direction > wall.distance - LEDGE;
         }
-        for (const { object: part, bounds, coarseCount } of instances) {
-          part.geometry.setDrawRange(0, bounds.distanceToPoint(camera) < FINE_DISTANCE ? Infinity : coarseCount);
+        for (const { object: part, bounds, ranges } of instances) {
+          const distance = bounds.distanceToPoint(camera);
+          const range = distance < FINE_DISTANCE ? ranges.full : distance < NEAR_DISTANCE ? ranges.coarse : ranges.plain;
+          part.geometry.setDrawRange(range[0], range[1]);
         }
       },
     };
@@ -299,9 +306,11 @@ function createFactory() {
     const mesh = new MeshBuilder();
     const lifts: number[] = [];
     const paint: Paint = { wall: WHITE, accent: WHITE, curtain: 0 };
-    const addFlat = (rect: Rect, color: THREE.Color, matrix: THREE.Matrix4, lift: number, top = color) => {
+    const addFlat = (rect: Rect, color: THREE.Color, matrix: THREE.Matrix4, lift: number, top = color, isFine = false) => {
       const flat = new MeshBuilder();
-      flat.panel(rect, 0, color, TINT.none, top);
+      const draw = () => flat.panel(rect, 0, color, TINT.none, top);
+      if (isFine) flat.asFine(draw);
+      else draw();
       mesh.add(flat, matrix, paint);
       lifts.push(lift, lift, lift, lift);
     };
@@ -355,7 +364,7 @@ function createFactory() {
           const paneWidth = (opening[2] - opening[0]) / panes;
           for (let pane = 1; pane < panes; pane++) {
             const middle = opening[0] + pane * paneWidth;
-            addFlat([middle - 0.04, opening[1] + 0.08, middle + 0.04, opening[3] - 0.08], TRIM, storey, 3);
+            addFlat([middle - 0.04, opening[1] + 0.08, middle + 0.04, opening[3] - 0.08], TRIM, storey, 3, TRIM, true);
           }
           if (!style.corners) continue;
           if (index === 0) addFlat([0, 0, CORNER_WIDTH, STOREY_HEIGHT], TRIM, storey, 2);
@@ -373,14 +382,16 @@ function createFactory() {
       for (const { kind, box } of design.roof) {
         const { body, cap, capFrom, capTo } = PLAIN_ROOF_UNITS[kind];
         const rise = box.height - building.height;
-        const addBox = (color: THREE.Color, from: number, to: number) =>
+        const addBox = (color: THREE.Color, from: number, to: number, isOpen: boolean) =>
           mesh.box(
             [box.x - box.width / 2, building.height + from * rise, box.z - box.depth / 2],
             [box.x + box.width / 2, building.height + to * rise, box.z + box.depth / 2],
             color,
+            TINT.none,
+            isOpen,
           );
-        addBox(body, 0, capFrom);
-        addBox(cap, capFrom, capTo);
+        addBox(body, 0, capFrom, true);
+        addBox(cap, capFrom, capTo, false);
       }
       while (lifts.length < mesh.vertices) lifts.push(1);
     }
@@ -388,7 +399,9 @@ function createFactory() {
     sided.geometry.setAttribute('lift', new THREE.BufferAttribute(new Uint8Array(lifts), 1));
     const object = new THREE.Mesh(sided.geometry, farMaterial);
     object.receiveShadow = true;
-    return { object, update: sided.update };
+    sided.geometry.computeBoundingBox();
+    const extent = sided.geometry.boundingBox!;
+    return { object, update: (camera) => sided.update(camera, extent.distanceToPoint(camera) < BAR_DISTANCE) };
   }
 
   return { createNear, createFar, birdPosition };
@@ -432,8 +445,7 @@ function addTop(mesh: MeshBuilder, design: BuildingDesign, style: BuildingStyle)
 interface Instances {
   readonly object: THREE.InstancedMesh;
   readonly bounds: THREE.Box3;
-  /** Length of the index without the fine detail. */
-  readonly coarseCount: number;
+  readonly ranges: DetailRanges;
 }
 
 function createInstances(
@@ -462,7 +474,7 @@ function createInstances(
   geometry.setAttribute('accentColor', new THREE.InstancedBufferAttribute(accents, 4));
   mesh.boundingSphere = bounds.getBoundingSphere(new THREE.Sphere());
   mesh.receiveShadow = true;
-  return { object: mesh, bounds, coarseCount: shape.userData['coarseCount'] as number };
+  return { object: mesh, bounds, ranges: shape.userData['ranges'] as DetailRanges };
 }
 
 /** Colours the vertices of instanced parts by their tint, like `MeshBuilder.add` does for single parts. */
@@ -567,7 +579,9 @@ function createShadowCasters(designs: readonly BuildingDesign[]): THREE.Object3D
   ]);
   // Back faces, the default, would leave a line of light along the shaded walls.
   const material = new THREE.MeshLambertMaterial({ color: 0x8a7664, shadowSide: THREE.FrontSide });
-  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, boxes.length);
+  const box = new MeshBuilder();
+  box.box([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5], WHITE);
+  const mesh = new THREE.InstancedMesh(box.build(), material, boxes.length);
   const matrix = new THREE.Matrix4();
   boxes.forEach(({ x, z, width, depth, height, bottom }, i) => {
     matrix.makeScale(width, height - bottom, depth);
