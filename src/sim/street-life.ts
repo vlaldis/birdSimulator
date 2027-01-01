@@ -90,8 +90,13 @@ export interface Attack {
    * the one who was pecked. -1 is nobody.
    */
   target: number;
-  /** Heading from before a swoop, which the bird turns back to after it. Null once it is there or the player steers. */
+  /**
+   * Heading from before a swoop, which the bird turns back to after it. The player's own turns move it. Null once the
+   * bird flies clear.
+   */
   returnYaw: number | null;
+  /** Time until the bird stops turning back by itself. */
+  helpFor: number;
 }
 
 /** Everything that belongs to one player. Players are told apart by their index in the world. */

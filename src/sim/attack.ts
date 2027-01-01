@@ -21,7 +21,7 @@ const SWOOP_ANGLE = 0.9;
  * Somebody is marked when a swoop would reach them now, and also if the player pressed only this much later, in seconds.
  * They stay marked as long as a swoop would still reach them.
  */
-const REACTION_TIME = 0.3;
+const REACTION_TIME = 0.4;
 /** Most people who are tried out in one step to mark a new one, the best first. */
 const MAX_TRIALS = 3;
 /** Length of the steps of a trial, in seconds. The same as in the game, so that the trial comes out the same. */
@@ -33,6 +33,8 @@ const TRIAL_TIME = 0.1;
 const TRIAL_REACH = 50;
 /** After the peck the bird must fly clear of walls for this long, in seconds, even if the player does nothing. */
 const EXIT_TIME = 1;
+/** In a trial the way back begins this late, in seconds, which leaves room for a short turn by the player. */
+const EXIT_DELAY = 0.06;
 
 /** On the way back after a swoop the bird looks this far ahead, in seconds, with this much room, in metres. */
 const CLEAR_TIME = 2.5;
@@ -42,9 +44,10 @@ const HEADING_STEP = 0.1;
 const HEADINGS = 8;
 /** The help ends this close to the heading, in radians and radians per second. */
 const ON_COURSE = 0.05;
-/** It also ends this long after the peck, in seconds, and at once when the player turns this much. */
+/** It also ends this long after the peck, in seconds. */
 export const HELP_TIME = 2;
-const STEERS = 0.1;
+/** The help fades out with the turn that the player asks for, and is gone at this much of the full turn. */
+const FREE_TURN = 0.5;
 
 /** The bird aims this far above the top of the head, so that it skims the hair instead of flying through the face. */
 const ABOVE_HEAD = 0.1;
@@ -62,10 +65,8 @@ const TURN_GAIN = 4;
 const PITCH_LEAD = 1;
 /** Somebody straight ahead is preferred to somebody this much closer per radian to the side, in metres. */
 const METRES_PER_RADIAN = 10;
-/** The marked person stays marked until somebody else is better by this much, in metres. */
-const KEEP_TARGET = 2;
 
-export const createAttack = (): Attack => ({ phase: 'idle', age: 0, cooldown: 0, target: -1, returnYaw: null });
+export const createAttack = (): Attack => ({ phase: 'idle', age: 0, cooldown: 0, target: -1, returnYaw: null, helpFor: 0 });
 
 const isPeckable = ({ reaction, peckSafeFor }: Person) => reaction === 'none' && peckSafeFor === 0;
 
@@ -165,8 +166,10 @@ function wouldReach(
     now = stepBird(now, swoopAt(now, person, time), TRIAL_STEP, solids);
   }
   now = { ...now, holdsDown: true };
-  for (const end = time + EXIT_TIME; time < end; time += TRIAL_STEP) {
-    const turn = turnBy(findWayBack(now, returnYaw, solids) - now.yaw);
+  const pecked = time;
+  for (; time < pecked + EXIT_TIME; time += TRIAL_STEP) {
+    const isLate = time < pecked + EXIT_DELAY;
+    const turn = isLate ? 0 : turnBy(findWayBack(now, returnYaw, solids) - now.yaw);
     now = stepBird(now, { turn, climb: 0, takeOff: false }, TRIAL_STEP, solids);
     if (now.mode === 'falling') return false;
   }
@@ -230,23 +233,18 @@ function chooseTarget(
     return wouldReach(bird, returnYaw, person, delay, nearby);
   };
 
-  let limit = Infinity;
-  let kept = -1;
   const marked = people[current];
-  const rating = marked && isPeckable(marked) ? ratingOf(marked) : Infinity;
-  if (marked && rating < Infinity && canReach(marked, 0)) {
-    kept = current;
-    limit = rating - KEEP_TARGET;
-  }
+  // The marker does not jump between people, so that a press reaches the one whom the player saw.
+  if (marked && isPeckable(marked) && ratingOf(marked) < Infinity && canReach(marked, 0)) return current;
   // The best first, and then the next best if the bird cannot reach them.
   let tried = -Infinity;
   for (let trial = 0; trial < MAX_TRIALS; trial++) {
     let chosen: Person | null = null;
-    let best = limit;
+    let best = Infinity;
     for (let i = 0; i < people.length; i++) {
       const person = people[i]!;
       if (Math.abs(person.x - bird.x) > reach || Math.abs(person.z - bird.z) > reach) continue;
-      if (i === current || !isPeckable(person)) continue;
+      if (!isPeckable(person)) continue;
       const rating = ratingOf(person);
       if (rating >= best || rating <= tried) continue;
       chosen = person;
@@ -256,7 +254,7 @@ function chooseTarget(
     if (canReach(chosen, 0) && (isWalking || canReach(chosen, REACTION_TIME))) return chosen.id;
     tried = best;
   }
-  return kept;
+  return -1;
 }
 
 /**
@@ -277,21 +275,32 @@ export function startAttack(life: StreetLife, players: readonly Player[], owner:
   }
 }
 
-/** After a swoop the bird turns back along the street by itself, until it flies clear or the player steers. */
+/**
+ * After a swoop the bird turns back along the street by itself, until it flies clear. It never fights the player: the
+ * help fades while they turn, and comes back when they let go.
+ */
 function steerBack(
   { attack, bird }: Player,
   returnYaw: number,
   intent: BirdIntent,
   solids: readonly Building[],
+  dt: number,
 ): BirdIntent {
-  const isOver = attack.phase === 'idle' && attack.age > HELP_TIME - PECK_DURATION;
-  if (isOver || !isAirborne(bird.mode) || Math.abs(intent.turn) >= STEERS) {
+  if (attack.helpFor === 0 || !isAirborne(bird.mode)) {
     attack.returnYaw = null;
     return intent;
   }
-  const turn = findWayBack(bird, returnYaw, solids) - bird.yaw;
-  if (Math.abs(turn) < ON_COURSE && Math.abs(bird.turnRate) < ON_COURSE) attack.returnYaw = null;
-  return { ...intent, turn: turnBy(turn) };
+  const share = Math.max(0, 1 - Math.abs(intent.turn) / FREE_TURN);
+  // A turn away from the old heading, or past it, takes it along.
+  const isAway = intent.turn * (returnYaw - bird.yaw) < 0;
+  const wanted = isAway ? returnYaw + intent.turn * (1 - share) * MAX_TURN_RATE * dt : returnYaw;
+  const course = findWayBack(bird, wanted, solids) - bird.yaw;
+  const isBack = share === 1 && Math.abs(course) < ON_COURSE && Math.abs(bird.turnRate) < ON_COURSE;
+  attack.returnYaw = isBack ? null : wanted;
+  const help = turnBy(course);
+  // Help in the direction of the player's turn can only make it stronger.
+  if (help * intent.turn > 0) return Math.abs(help) > Math.abs(intent.turn) ? { ...intent, turn: help } : intent;
+  return { ...intent, turn: intent.turn + help * share };
 }
 
 /** The player's own intent, or during a swoop the one that steers to the target and after it the one that helps back. */
@@ -300,13 +309,14 @@ export function steerAttack(
   player: Player,
   intent: BirdIntent,
   solids: readonly Building[],
+  dt: number,
 ): BirdIntent {
   const { attack, bird } = player;
   if (attack.phase === 'swoop') {
     const person = findTarget(life, attack);
     return person ? swoopAt(bird, person, 0) : intent;
   }
-  return attack.returnYaw === null ? intent : steerBack(player, attack.returnYaw, intent, solids);
+  return attack.returnYaw === null ? intent : steerBack(player, attack.returnYaw, intent, solids, dt);
 }
 
 /** Pecks when the bird is there. A swoop that cannot succeed any more ends with a snap of the beak. */
@@ -324,6 +334,7 @@ function stepSwoop(life: StreetLife, player: Player, owner: number): void {
     else if (view.ahead > 0 && attack.age < SWOOP_TIME) return;
   }
   if (attack.phase === 'swoop') enter(attack, 'peck', -1);
+  attack.helpFor = HELP_TIME;
   // Down that was held all the time is not a wish to land here.
   player.bird = { ...bird, holdsDown: true };
 }
@@ -339,6 +350,7 @@ export function stepAttack(
   const player = players[owner]!;
   const { attack } = player;
   attack.cooldown = Math.max(0, attack.cooldown - dt);
+  attack.helpFor = Math.max(0, attack.helpFor - dt);
   attack.age += dt;
   if (attack.phase === 'swoop') stepSwoop(life, player, owner);
   else if (attack.phase === 'peck' && attack.age >= PECK_DURATION) enter(attack, 'idle', -1);

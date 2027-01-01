@@ -56,7 +56,7 @@ export function stepWorld({ players, life }: World, intents: readonly PlayerInte
   }
   for (let i = 0; i < players.length; i++) {
     const player = players[i]!;
-    player.bird = stepBird(player.bird, steerAttack(life, player, intents[i]!, SOLIDS), dt, SOLIDS);
+    player.bird = stepBird(player.bird, steerAttack(life, player, intents[i]!, SOLIDS, dt), dt, SOLIDS);
   }
   stepPeople(life, WALK_GRAPH, players, dt);
   for (let i = 0; i < players.length; i++) stepAttack(life, players, i, SOLIDS, dt);

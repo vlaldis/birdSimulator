@@ -73,7 +73,7 @@ function mark({ life, players, solids }: Game): void {
 }
 
 function step({ life, players, solids }: Game, intent = NOTHING): void {
-  for (const player of players) player.bird = stepBird(player.bird, steerAttack(life, player, intent, solids), STEP, solids);
+  for (const player of players) player.bird = stepBird(player.bird, steerAttack(life, player, intent, solids, STEP), STEP, solids);
   for (let i = 0; i < players.length; i++) stepAttack(life, players, i, solids, STEP);
 }
 
@@ -132,23 +132,23 @@ describe('the target in flight', () => {
 
   it('is not behind a wall, nor right in front of one', () => {
     const wall = (z: number, height = 10): Building => ({ x: 0, z, width: 6, depth: 1, height });
-    const people = [personAt(0, 0, -11)];
+    const people = [personAt(0, 0, -13)];
     expect(targetOf(people, {}, [wall(-6)])).toBe(-1);
     expect(targetOf(people, {}, [wall(-6, 1)])).toBe(0);
-    expect(targetOf(people, {}, [wall(-14)])).toBe(-1);
-    expect(targetOf(people, {}, [wall(-22)])).toBe(0);
+    expect(targetOf(people, {}, [wall(-16)])).toBe(-1);
+    expect(targetOf(people, {}, [wall(-24)])).toBe(0);
   });
 
   it('is the one straight ahead rather than one a little closer to the side', () => {
     expect(targetOf([personAt(0, 4, -10), personAt(1, 0, -12)])).toBe(1);
   });
 
-  it('stays the same while another is only a little better', () => {
-    const current = game([personAt(0, 0, -12)]);
-    current.life.people.push(personAt(1, 0, -11.5));
+  it('stays the same while the bird can reach them, even if somebody else is better', () => {
+    const current = game([personAt(0, 0, -14)]);
+    current.life.people.push(personAt(1, 0, -12));
     mark(current);
     expect(current.players[0]!.attack.target).toBe(0);
-    current.life.people[1]!.z = -8;
+    current.life.people[0]!.z = 5;
     mark(current);
     expect(current.players[0]!.attack.target).toBe(1);
   });
@@ -166,10 +166,10 @@ describe('the target in flight', () => {
 describe('a swoop', () => {
   it.each([
     [1.2, -10],
-    [3, -8],
+    [3, -10],
     [5, -12],
     [9, -15],
-    [12, -16.5],
+    [11, -17],
   ])('from %f m reaches the head and startles the person once', (y, z) => {
     const current = game([personAt(0, 1, z)], [{ y }]);
     const [player] = current.players as [Player];
@@ -216,18 +216,70 @@ describe('a swoop', () => {
     expect(player.bird.yaw).toBeCloseTo(0, 1);
     expect(player.attack.returnYaw).toBeNull();
     const intent = { ...NOTHING, turn: 0.05 };
-    expect(steerAttack(current.life, player, intent, [])).toBe(intent);
+    expect(steerAttack(current.life, player, intent, [], STEP)).toBe(intent);
   });
 
-  it.each([1, -1, 0.1])('obeys a turn of %f at once after the peck, and for good', (turn) => {
+  /** A bird that has just pecked somebody to the right of its old heading, which is 0. */
+  function justPecked(): [Game, Player] {
     const current = game([personAt(0, 4, -14)]);
-    const [player] = current.players as [Player];
     press(current);
     finishSwoops(current);
-    expect(player.attack).toMatchObject({ phase: 'peck', returnYaw: 0 });
+    const [player] = current.players as [Player];
+    expect(player.attack).toMatchObject({ phase: 'peck', target: 0, returnYaw: 0 });
+    return [current, player];
+  }
+
+  it.each([1, -1, 0.5, -0.5])('responds to a turn of %f after the peck as in ordinary flight', (turn) => {
+    const [current, player] = justPecked();
+    let free = player.bird;
     const intent = { ...NOTHING, turn };
-    expect(steerAttack(current.life, player, intent, [])).toBe(intent);
-    expect(steerAttack(current.life, player, NOTHING, [])).toBe(NOTHING);
+    let least = Infinity;
+    for (let i = 0; i < 60; i++) {
+      free = stepBird(free, intent, STEP, []);
+      step(current, intent);
+      least = Math.min(least, (player.bird.yaw - free.yaw) * Math.sign(turn));
+    }
+    // Help towards the old heading may make the turn stronger, never weaker.
+    expect(least).toBeGreaterThan(-1e-9);
+    if (Math.abs(turn) === 1) expect(player.bird).toEqual(free);
+  });
+
+  it.each([
+    ['a nudge of the mouse to the right', 0.15, 0.3],
+    ['a nudge of the mouse to the left', -0.15, 0.3],
+    ['a tap of the right key', 1, 0.1],
+    ['a tap of the left key', -1, 0.1],
+  ])('turns back also after %s', (_, turn, seconds) => {
+    const [current, player] = justPecked();
+    const { yaw } = player.bird;
+    for (let time = 0; time < seconds; time += STEP) step(current, { ...NOTHING, turn });
+    expect(player.attack.returnYaw).not.toBeNull();
+    for (let i = 0; i < 90; i++) step(current);
+    expect(yaw).toBeGreaterThan(0.2);
+    expect(Math.abs(player.bird.yaw)).toBeLessThan(0.25);
+  });
+
+  it('goes on near the heading that the player has turned to, not back to the old one', () => {
+    const [current, player] = justPecked();
+    for (let i = 0; i < 45; i++) step(current, { ...NOTHING, turn: -1 });
+    const { yaw } = player.bird;
+    expect(yaw).toBeLessThan(-0.5);
+    for (let i = 0; i < 90; i++) step(current);
+    expect(Math.abs(player.bird.yaw - yaw)).toBeLessThan(0.4);
+  });
+
+  it('stops in time also when the player snaps at nobody meanwhile', () => {
+    const [current, player] = justPecked();
+    // Steering a little all the time never lets the help end early.
+    const intent = { ...NOTHING, turn: 0.05 };
+    const steps = Math.round(HELP_TIME / STEP);
+    for (let i = 0; i < steps - 5; i++) {
+      step(current, intent);
+      press(current);
+    }
+    expect(player.attack.returnYaw).not.toBeNull();
+    for (let i = 0; i < 10; i++) step(current, intent);
+    expect(player.attack.returnYaw).toBeNull();
   });
 
   it('leaves climbing to the player while it helps back', () => {
@@ -235,7 +287,7 @@ describe('a swoop', () => {
     const [player] = current.players as [Player];
     press(current);
     finishSwoops(current);
-    const { turn, climb } = steerAttack(current.life, player, { ...NOTHING, climb: 0.7 }, []);
+    const { turn, climb } = steerAttack(current.life, player, { ...NOTHING, climb: 0.7 }, [], STEP);
     expect(turn).toBeLessThan(0);
     expect(climb).toBe(0.7);
   });
