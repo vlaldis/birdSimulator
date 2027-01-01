@@ -92,6 +92,8 @@ if (!isDesktop) {
 let session: Session | null = null;
 /** While the player screen is open, the game stands still. */
 let isPaused = true;
+/** The player screen is open, or about to be. */
+let isAsking = false;
 /** The still city has to be drawn again, such as in a window of another size. */
 let needsPicture = true;
 window.addEventListener('resize', () => {
@@ -206,7 +208,7 @@ function frame(now: number) {
   }
   // Not in the first frame: drawing it takes so long that the fade would be over before anybody sees it.
   if (camera) {
-    title?.classList.add('leaving');
+    title?.classList.add('leaving', ...(isAsking ? ['at-once'] : []));
     title = null;
   }
   if (isPaused) {
@@ -255,6 +257,7 @@ const store = openProfileStore(window);
 async function askWhoPlays(problem?: string): Promise<ProfileChoice> {
   input.setActive(false);
   isPaused = true;
+  isAsking = true;
   needsPicture = true;
   const entries = await store.list();
   const readPad = createMenuPad(window);
@@ -276,6 +279,7 @@ async function askWhoPlays(problem?: string): Promise<ProfileChoice> {
 }
 
 function play() {
+  isAsking = false;
   isPaused = false;
   input.setActive(true);
 }
