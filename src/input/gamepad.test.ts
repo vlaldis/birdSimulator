@@ -90,7 +90,7 @@ describe('readLookPads', () => {
 });
 
 describe('createGamepad', () => {
-  const RESTING = { ...CENTRED, takeOff: false, drop: false };
+  const RESTING = { ...CENTRED, takeOff: false, drop: false, attack: false };
   const released = pad(0, 0);
   const holdingA = pad(0, 0, true, true);
 

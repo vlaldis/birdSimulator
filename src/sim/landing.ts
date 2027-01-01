@@ -14,8 +14,8 @@ import {
   stepFlight,
   surfaceBelow,
   velocity,
+  type BirdIntent,
   type BirdState,
-  type FlightIntent,
 } from './flight';
 import { canStop, moveAtWalls } from './ground';
 
@@ -89,12 +89,13 @@ function move(bird: BirdState, dt: number, buildings: readonly Building[]): Bird
  */
 export function stepLanding(
   bird: BirdState,
-  intent: FlightIntent,
+  intent: BirdIntent,
   dt: number,
   buildings: readonly Building[],
 ): BirdState {
   const height = bird.y - surfaceBelow(bird, buildings);
-  const lands = !bird.holdsDown && intent.climb <= KEEP_INTENT && height <= LAND_HEIGHT + LAND_HEIGHT_MARGIN;
+  const holdsOn = !bird.holdsDown && !intent.swoops && intent.climb <= KEEP_INTENT;
+  const lands = holdsOn && height <= LAND_HEIGHT + LAND_HEIGHT_MARGIN;
   if (!lands && canFly(bird, height, buildings)) {
     return stepFlight({ ...bird, mode: 'flying' }, intent, dt, buildings);
   }

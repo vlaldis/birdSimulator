@@ -24,6 +24,7 @@ export function createKeyboard(target: Window): () => PlayerIntent {
       climb: axis('KeyW', 'KeyS'),
       takeOff: pressed.has(TAKE_OFF),
       drop: pressed.has(DROP),
+      attack: false,
     };
     pressed.clear();
     return intent;

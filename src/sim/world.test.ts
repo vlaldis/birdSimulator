@@ -3,12 +3,13 @@ import { SOLIDS } from './city-design';
 import { STAND_HEIGHT, START, type BirdState, type PlayerIntent } from './flight';
 import { COOLDOWN } from './poop';
 import { nextRandom } from './random';
-import type { Landing, Player } from './street-life';
+import type { Landing, Person, Player } from './street-life';
 import { createPlayer, createWorld, predictDrop, stepWorld, type World } from './world';
 
 const STEP = 1 / 60;
-const NOTHING: PlayerIntent = { turn: 0, climb: 0, takeOff: false, drop: false };
+const NOTHING: PlayerIntent = { turn: 0, climb: 0, takeOff: false, drop: false, attack: false };
 const DROP: PlayerIntent = { ...NOTHING, drop: true };
+const ATTACK: PlayerIntent = { ...NOTHING, attack: true };
 const COOLDOWN_STEPS = Math.round(COOLDOWN / STEP);
 
 function worldWith(bird: Partial<BirdState>, seed = 1): World {
@@ -36,6 +37,7 @@ function play(world: World, steps: number, seed: number): void {
       turn: player === 0 ? intent.turn : -intent.turn,
       drop: nextRandom(random) < 0.05,
       takeOff: nextRandom(random) < 0.02,
+      attack: nextRandom(random) < 0.05,
     }));
     stepWorld(world, intents, STEP);
   }
@@ -132,6 +134,33 @@ describe('stepWorld', () => {
     for (let i = 0; i < 30; i++) stepWorld(world, [NOTHING], STEP);
     expect(world.life.splats).toHaveLength(1);
     expect(world.players[0]!.score.streak).toBe(3);
+  });
+
+  it('pecks the marked person, which changes no score, and still counts a drop on them', () => {
+    const world = worldWith({});
+    const { life, players } = world;
+    const [player] = players as [Player];
+    life.people.length = 1;
+    const [victim] = life.people as [Person];
+    Object.assign(player.score, { hits: 2, streak: 2, bestStreak: 2, lastHitPerson: 7, lastHitAge: 1 });
+    const forward = { x: Math.sin(victim.yaw), z: -Math.cos(victim.yaw) };
+    player.bird = { ...START, x: victim.x - forward.x * 9, y: 3, z: victim.z - forward.z * 9, yaw: victim.yaw };
+    stepWorld(world, [NOTHING], STEP);
+    expect(player.attack).toMatchObject({ phase: 'idle', target: 0 });
+    stepWorld(world, [ATTACK], STEP);
+    expect(player.attack.phase).toBe('swoop');
+    for (let i = 0; i < 90 && player.attack.phase === 'swoop'; i++) stepWorld(world, [NOTHING], STEP);
+    expect(player.attack).toMatchObject({ phase: 'peck', target: 0 });
+    expect(victim.reaction).toBe('startled');
+    expect(player.score).toMatchObject({ hits: 2, streak: 2, bestStreak: 2, lastHitPerson: 7 });
+
+    // The person needs a moment to stop.
+    for (let i = 0; i < 30; i++) stepWorld(world, [NOTHING], STEP);
+    player.bird = { ...START, x: victim.x, y: 6, z: victim.z, speed: 0 };
+    stepWorld(world, [DROP], STEP);
+    while (life.drops.length > 0) stepWorld(world, [NOTHING], STEP);
+    expect(victim).toMatchObject({ reaction: 'outraged', provokedBy: 0 });
+    expect(player.score).toMatchObject({ hits: 3, streak: 3, lastHitPerson: 0 });
   });
 
   it('gives the same result for the same seed and input, also when saved and loaded in between', () => {

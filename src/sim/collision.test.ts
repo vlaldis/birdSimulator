@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Building } from './city';
-import { resolveCollision, resolveWalls, supportHeight } from './collision';
+import { isPathFree, resolveCollision, resolveWalls, supportHeight } from './collision';
 
 const RADIUS = 0.6;
 /** Walls at x = 5 and 15, z = -24 and -16; roof at y = 12. */
@@ -107,5 +107,35 @@ describe('resolveWalls', () => {
     const contact = resolveWalls(5.1, 5.1, 0, 0.2, [house])!;
     expect(contact.nx).toBeCloseTo(Math.SQRT1_2);
     expect(contact.nz).toBeCloseTo(Math.SQRT1_2);
+  });
+});
+
+describe('isPathFree', () => {
+  const box: Building = { x: 10, z: 0, width: 4, depth: 2, height: 5 };
+  const free = (from: [number, number, number], to: [number, number, number], radius = 0) =>
+    isPathFree(...from, ...to, radius, [box]);
+
+  it.each([
+    ['through it', [0, 1, 0], [20, 1, 0], false],
+    ['straight down into it', [10, 9, 0], [10, 1, 0], false],
+    ['from inside it', [10, 1, 0], [10, 1, 9], false],
+    ['diagonally through a corner', [7, 1, 0], [10, 1, 2], false],
+    ['up through the roof edge', [7, 4, 0], [9, 5.5, 0], false],
+    ['short of it', [0, 1, 0], [7.9, 1, 0], true],
+    ['beside it', [0, 1, 1.1], [20, 1, 1.1], true],
+    ['past a corner', [6, 1, 0], [9, 1, 3], true],
+    ['over it', [0, 5.1, 0], [20, 5.1, 0], true],
+    ['down behind it', [8, 7, 0], [13, 4.6, 0], true],
+    ['nowhere', [0, 1, 0], [0, 1, 0], true],
+  ] as const)('%s', (_, from, to, expected) => {
+    expect(free([...from], [...to])).toBe(expected);
+    expect(free([...to], [...from])).toBe(expected);
+  });
+
+  it('keeps the radius away from walls and the roof', () => {
+    expect(free([0, 1, 1.3], [20, 1, 1.3], 0.2)).toBe(true);
+    expect(free([0, 1, 1.3], [20, 1, 1.3], 0.4)).toBe(false);
+    expect(free([0, 5.3, 0], [20, 5.3, 0], 0.2)).toBe(true);
+    expect(free([0, 5.3, 0], [20, 5.3, 0], 0.4)).toBe(false);
   });
 });

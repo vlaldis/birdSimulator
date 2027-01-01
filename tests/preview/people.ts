@@ -73,6 +73,7 @@ const person = (changes: Partial<Person>, id: number): Person => {
     reaction: 'none' as const,
     reactionAge: 0,
     dirtyFor: 0,
+    peckSafeFor: 0,
     provokedBy: -1,
     ...changes,
   };

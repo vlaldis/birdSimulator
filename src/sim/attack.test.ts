@@ -1,0 +1,353 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ATTACK_COOLDOWN,
+  createAttack,
+  PECK_DURATION,
+  PECK_SAFE_TIME,
+  startAttack,
+  steerAttack,
+  stepAttack,
+  SWOOP_RANGE,
+  SWOOP_TIME,
+  WALK_REACH,
+} from './attack';
+import { stepBird } from './bird';
+import type { Building } from './city';
+import { STAND_HEIGHT, START, type BirdIntent, type BirdState } from './flight';
+import { createScore } from './score';
+import type { Person, Player, StreetLife } from './street-life';
+
+const STEP = 1 / 60;
+const NOTHING: BirdIntent = { turn: 0, climb: 0, takeOff: false };
+const DOWN: BirdIntent = { ...NOTHING, climb: -1 };
+const WALKING: Partial<BirdState> = { mode: 'walking', y: STAND_HEIGHT, speed: 0 };
+
+interface Game {
+  life: StreetLife;
+  players: Player[];
+  solids: Building[];
+}
+
+const personAt = (id: number, x: number, z: number, changes: Partial<Person> = {}): Person => ({
+  id,
+  x,
+  z,
+  yaw: 0,
+  previousX: x,
+  previousZ: z,
+  previousYaw: 0,
+  speed: 0,
+  walkSpeed: 1.4,
+  from: 0,
+  to: 1,
+  side: 0,
+  height: 1.7,
+  look: 0,
+  stride: 0,
+  reaction: 'none',
+  reactionAge: 0,
+  dirtyFor: 0,
+  peckSafeFor: 0,
+  provokedBy: -1,
+  ...changes,
+});
+
+const playerWith = (bird: Partial<BirdState>): Player => ({
+  bird: { ...START, x: 0, y: 4, z: 0, ...bird },
+  score: createScore(),
+  cooldown: 0,
+  attack: createAttack(),
+});
+
+/** Birds fly towards -Z from the origin. Everybody stands still, and the targets are already marked. */
+function game(people: Person[], birds: Partial<BirdState>[] = [{}], solids: Building[] = []): Game {
+  const life = { random: { seed: 1 }, people, drops: [], splats: [], nextId: 0 };
+  const result = { life, players: birds.map(playerWith), solids };
+  mark(result);
+  return result;
+}
+
+function mark({ life, players, solids }: Game): void {
+  for (let i = 0; i < players.length; i++) stepAttack(life, players, i, solids, 0);
+}
+
+function step({ life, players, solids }: Game, intent = NOTHING): void {
+  for (const player of players) player.bird = stepBird(player.bird, steerAttack(life, player, intent), STEP, solids);
+  for (let i = 0; i < players.length; i++) stepAttack(life, players, i, solids, STEP);
+}
+
+/** Steps until no bird swoops, and returns the seconds that took. */
+function finishSwoops(current: Game, intent = NOTHING): number {
+  let steps = 0;
+  for (; current.players.some(({ attack }) => attack.phase === 'swoop') && steps < 200; steps++) step(current, intent);
+  return steps * STEP;
+}
+
+const press = ({ life, players }: Game, owner = 0) => startAttack(life, players, owner);
+const targetOf = (people: Person[], bird: Partial<BirdState> = {}, solids: Building[] = []) =>
+  game(people, [bird], solids).players[0]!.attack.target;
+
+describe('the target in flight', () => {
+  it('is nobody in an empty street', () => expect(targetOf([])).toBe(-1));
+
+  it('is somebody ahead within the range', () => {
+    const level = { y: 1.8 };
+    expect(targetOf([personAt(0, 0, -SWOOP_RANGE + 0.1)], level)).toBe(0);
+    expect(targetOf([personAt(0, 0, -SWOOP_RANGE - 0.1)], level)).toBe(-1);
+    expect(targetOf([personAt(0, 0, 5)], level)).toBe(-1);
+  });
+
+  it('is not somebody too far to the side, or too steeply below', () => {
+    expect(targetOf([personAt(0, 4, -11)])).toBe(0);
+    expect(targetOf([personAt(0, 8, -11)])).toBe(-1);
+    expect(targetOf([personAt(0, 0, -11)], { y: 9 })).toBe(0);
+    expect(targetOf([personAt(0, 0, -4)], { y: 9 })).toBe(-1);
+  });
+
+  it('is closer to a bird that has braked to land', () => {
+    const people = [personAt(0, 0, -13)];
+    expect(targetOf(people, { mode: 'landing', y: 2, speed: 13 })).toBe(0);
+    expect(targetOf(people, { mode: 'landing', y: 2, speed: 4 })).toBe(-1);
+  });
+
+  it('is not behind a wall, nor right in front of one', () => {
+    const wall = (z: number, height = 10): Building => ({ x: 0, z, width: 6, depth: 1, height });
+    const people = [personAt(0, 0, -11)];
+    expect(targetOf(people, {}, [wall(-6)])).toBe(-1);
+    expect(targetOf(people, {}, [wall(-6, 1)])).toBe(0);
+    expect(targetOf(people, {}, [wall(-14)])).toBe(-1);
+    expect(targetOf(people, {}, [wall(-22)])).toBe(0);
+  });
+
+  it('is the one straight ahead rather than one a little closer to the side', () => {
+    expect(targetOf([personAt(0, 4, -10), personAt(1, 0, -12)])).toBe(1);
+  });
+
+  it('stays the same while another is only a little better', () => {
+    const current = game([personAt(0, 0, -12)]);
+    current.life.people.push(personAt(1, 0, -11.5));
+    mark(current);
+    expect(current.players[0]!.attack.target).toBe(0);
+    current.life.people[1]!.z = -8;
+    mark(current);
+    expect(current.players[0]!.attack.target).toBe(1);
+  });
+
+  it.each([{ reaction: 'startled' }, { reaction: 'outraged' }, { peckSafeFor: 0.1 }] as const)(
+    'is not somebody with %o',
+    (changes) => expect(targetOf([personAt(0, 0, -11, changes)])).toBe(-1),
+  );
+
+  it.each(['falling', 'takingOff'] as const)('is nobody while %s', (mode) =>
+    expect(targetOf([personAt(0, 0, -11)], { mode })).toBe(-1),
+  );
+});
+
+describe('a swoop', () => {
+  it.each([
+    [1.2, -6],
+    [3, -8],
+    [5, -12],
+    [9, -11.5],
+  ])('from %f m reaches the head and startles the person once', (y, z) => {
+    const current = game([personAt(0, 1, z)], [{ y }]);
+    const [player] = current.players as [Player];
+    press(current);
+    expect(player.attack).toMatchObject({ phase: 'swoop', target: 0 });
+    expect(finishSwoops(current)).toBeLessThan(SWOOP_TIME);
+    expect(player.attack).toMatchObject({ phase: 'peck', target: 0, age: 0 });
+    expect(current.life.people[0]).toMatchObject({
+      reaction: 'startled',
+      reactionAge: 0,
+      peckSafeFor: PECK_SAFE_TIME,
+      provokedBy: 0,
+    });
+    expect(player.score).toEqual(createScore());
+  });
+
+  it('reaches everybody who is marked, however fast and steep the bird flies', () => {
+    const missed: string[] = [];
+    let marked = 0;
+    for (const speed of [10, 14, 20])
+      for (const pitch of [-0.4, 0, 0.4])
+        for (const y of [1, 2, 4, 7, 11])
+          for (const x of [0, 1, 3, 5])
+            for (const z of [-2, -5, -9, -13]) {
+              const current = game([personAt(0, x, z)], [{ y, speed, pitch }]);
+              if (current.players[0]!.attack.target < 0) continue;
+              marked++;
+              press(current);
+              finishSwoops(current);
+              if (current.players[0]!.attack.target !== 0) missed.push(JSON.stringify({ speed, pitch, y, x, z }));
+            }
+    expect(missed).toEqual([]);
+    expect(marked).toBeGreaterThan(200);
+  });
+
+  it('ignores the player until the peck, then obeys and turns back to the old heading', () => {
+    const current = game([personAt(0, 3, -12)]);
+    const [player] = current.players as [Player];
+    press(current);
+    finishSwoops(current, { ...NOTHING, turn: -1, climb: 1 });
+    expect(player.attack.target).toBe(0);
+    const { yaw } = player.bird;
+    expect(yaw).toBeGreaterThan(0.1);
+    for (let i = 0; i < 30; i++) step(current);
+    expect(player.bird.yaw).toBeLessThan(yaw / 2);
+    expect(player.attack.returnYaw).toBeNull();
+    const intent = { ...NOTHING, turn: 0.4 };
+    expect(steerAttack(current.life, player, intent)).toBe(intent);
+  });
+
+  it('gives up in time when the person gets away', () => {
+    const current = game([personAt(0, 0, -12)]);
+    const [player] = current.players as [Player];
+    press(current);
+    let seconds = 0;
+    for (; player.attack.phase === 'swoop' && seconds < 3; seconds += STEP) {
+      current.life.people[0]!.z = player.bird.z - 12;
+      step(current);
+    }
+    expect(seconds).toBeCloseTo(SWOOP_TIME, 1);
+    expect(player.attack).toMatchObject({ phase: 'peck', target: -1 });
+    expect(current.life.people[0]!.reaction).toBe('none');
+  });
+
+  it('gives up at once behind the person', () => {
+    const current = game([personAt(0, 0, -12)]);
+    press(current);
+    step(current);
+    current.life.people[0]!.z = 5;
+    step(current);
+    expect(current.players[0]!.attack).toMatchObject({ phase: 'peck', target: -1 });
+  });
+
+  it('ends with a crash into a building', () => {
+    const current = game([personAt(0, 0, -12)]);
+    press(current);
+    current.solids.push({ x: 0, z: -6, width: 6, depth: 1, height: 10 });
+    finishSwoops(current);
+    expect(current.players[0]!.bird.mode).toBe('falling');
+    expect(current.players[0]!.attack).toMatchObject({ phase: 'idle', target: -1, returnYaw: null });
+    expect(current.life.people[0]!.reaction).toBe('none');
+  });
+
+  it.each([
+    ['flying', 4, 14],
+    ['landing', 2.5, 10],
+    ['landing', 0.5, 4],
+  ] as const)('out of %s at %f m goes back to flight while down is still held', (mode, y, speed) => {
+    const current = game([personAt(0, 0, -9)], [{ mode, y, speed, pitch: -0.3 }]);
+    const [player] = current.players as [Player];
+    press(current);
+    finishSwoops(current, DOWN);
+    expect(player.attack.target).toBe(0);
+    let lowest = Infinity;
+    const modes = new Set<string>();
+    for (let i = 0; i < 120; i++) {
+      step(current, DOWN);
+      lowest = Math.min(lowest, player.bird.y);
+      modes.add(player.bird.mode);
+    }
+    expect([...modes]).toEqual(['flying']);
+    expect(lowest).toBeGreaterThan(0.8);
+    // Only a new press of down lands.
+    step(current);
+    step(current, DOWN);
+    expect(player.bird.mode).toBe('landing');
+  });
+});
+
+describe('a snap without a target', () => {
+  it.each(['flying', 'landing'] as const)('leaves the path as it is while %s', (mode) => {
+    const pressed = game([], [{ mode, y: 2.5 }]);
+    const not = game([], [{ mode, y: 2.5 }]);
+    press(pressed);
+    expect(pressed.players[0]!.attack).toMatchObject({ phase: 'peck', target: -1 });
+    for (let i = 0; i < 60; i++) for (const current of [pressed, not]) step(current, { ...DOWN, turn: 0.5 });
+    expect(pressed.players[0]!.bird).toEqual(not.players[0]!.bird);
+    expect(pressed.players[0]!.attack.phase).toBe('idle');
+  });
+});
+
+describe('a peck while walking', () => {
+  it('reaches somebody close ahead at once', () => {
+    const current = game([personAt(0, 0, -WALK_REACH + 0.01)], [WALKING]);
+    press(current);
+    expect(current.players[0]!.attack).toMatchObject({ phase: 'peck', target: 0 });
+    expect(current.life.people[0]!.reaction).toBe('startled');
+  });
+
+  it.each([
+    ['too far', 0, -WALK_REACH - 0.01, {}],
+    ['beside the bird', 0.6, -0.1, {}],
+    ['behind it', 0, 0.5, {}],
+    ['below the roof it stands on', 0, -0.5, { y: 5 }],
+  ])('misses somebody %s', (_, x, z, bird) => {
+    const current = game([personAt(0, x, z)], [{ ...WALKING, ...bird }]);
+    press(current);
+    expect(current.players[0]!.attack).toMatchObject({ phase: 'peck', target: -1 });
+    expect(current.life.people[0]!.reaction).toBe('none');
+  });
+});
+
+describe('startAttack', () => {
+  it.each(['falling', 'takingOff'] as const)('loses a press while %s', (mode) => {
+    const current = game([personAt(0, 0, -11)], [{ mode }]);
+    press(current);
+    expect(current.players[0]!.attack).toEqual(createAttack());
+  });
+
+  it('attacks again only after the cooldown, and marks nobody before', () => {
+    const people = [personAt(0, 0, -0.5), personAt(1, 0.1, -0.5)];
+    const current = game(people, [WALKING]);
+    const { attack } = current.players[0]!;
+    press(current);
+    const first = attack.target;
+    const steps = Math.round(ATTACK_COOLDOWN / STEP);
+    for (let i = 1; i < steps; i++) {
+      step(current);
+      press(current);
+    }
+    expect(attack.target).toBe(-1);
+    expect(people.filter(({ reaction }) => reaction === 'startled')).toHaveLength(1);
+    step(current);
+    step(current);
+    expect(attack).toMatchObject({ phase: 'idle', target: 1 - first });
+    press(current);
+    expect(people.filter(({ reaction }) => reaction === 'startled')).toHaveLength(2);
+  });
+
+  it('snaps for a moment', () => {
+    const current = game([]);
+    press(current);
+    for (let time = STEP; time < PECK_DURATION - STEP; time += STEP) step(current);
+    expect(current.players[0]!.attack.phase).toBe('peck');
+    for (let i = 0; i < 3; i++) step(current);
+    expect(current.players[0]!.attack.phase).toBe('idle');
+  });
+});
+
+describe('two players with the same target', () => {
+  it('lets only the first to arrive peck; the other snaps and flies on', () => {
+    const current = game([personAt(0, 0, -11)], [{ z: 2 }, { x: 0.5 }]);
+    const [late, early] = current.players as [Player, Player];
+    press(current, 0);
+    press(current, 1);
+    expect([late.attack.phase, early.attack.phase]).toEqual(['swoop', 'swoop']);
+    finishSwoops(current);
+    expect(early.attack).toMatchObject({ phase: 'peck', target: 0 });
+    expect(late.attack).toMatchObject({ phase: 'peck', target: -1 });
+    expect(late.bird.mode).toBe('flying');
+    expect(current.life.people[0]!.provokedBy).toBe(1);
+  });
+
+  it('gives a tie on the ground to the first player', () => {
+    const current = game([personAt(0, 0, -0.6)], [WALKING, { ...WALKING, z: -1.2, yaw: Math.PI }]);
+    expect(current.players.map(({ attack }) => attack.target)).toEqual([0, 0]);
+    press(current, 0);
+    press(current, 1);
+    expect(current.players.map(({ attack }) => attack.target)).toEqual([0, -1]);
+    expect(current.life.people[0]!.provokedBy).toBe(0);
+  });
+});

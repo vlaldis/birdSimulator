@@ -90,6 +90,7 @@ export function createGamepad(target: Window): () => PlayerIntent {
       ...readPads(pads),
       takeOff: pressTakeOff(isHeld(pads, TAKE_OFF_BUTTON)),
       drop: dropPressed || triggerPulled,
+      attack: false,
     };
   };
 }

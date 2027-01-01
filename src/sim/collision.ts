@@ -62,6 +62,47 @@ export function resolveCollision(
   return contact;
 }
 
+/** Whether a sphere can move straight from one point to the other without touching a building. */
+export function isPathFree(
+  x: number,
+  y: number,
+  z: number,
+  toX: number,
+  toY: number,
+  toZ: number,
+  radius: number,
+  buildings: readonly Building[],
+): boolean {
+  for (let i = 0; i < buildings.length; i++) {
+    const building = buildings[i]!;
+    const halfWidth = building.width / 2 + radius;
+    const halfDepth = building.depth / 2 + radius;
+    const top = building.height + radius;
+    // Most buildings are nowhere near.
+    if (Math.min(x, toX) >= building.x + halfWidth || Math.max(x, toX) <= building.x - halfWidth) continue;
+    if (Math.min(z, toZ) >= building.z + halfDepth || Math.max(z, toZ) <= building.z - halfDepth) continue;
+    if (Math.min(y, toY) >= top) continue;
+
+    // The share of the path that lies inside the box, cut down axis by axis.
+    let enter = 0;
+    let leave = 1;
+    const cut = (from: number, move: number, half: number) => {
+      if (move === 0) return;
+      const a = (-half - from) / move;
+      const b = (half - from) / move;
+      enter = Math.max(enter, Math.min(a, b));
+      leave = Math.min(leave, Math.max(a, b));
+    };
+    cut(x - building.x, toX - x, halfWidth);
+    cut(z - building.z, toZ - z, halfDepth);
+    // Buildings go down forever, so that only the top can be passed.
+    if (toY < y) enter = Math.max(enter, (top - y) / (toY - y));
+    else if (toY > y) leave = Math.min(leave, (top - y) / (toY - y));
+    if (enter < leave) return false;
+  }
+  return true;
+}
+
 /** Whether the building is in the way of a bird with its feet at this height, rather than something it can stand on. */
 const isObstacle = (building: Building, feet: number) => building.height > feet + FEET_TOLERANCE;
 

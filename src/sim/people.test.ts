@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { createAttack } from './attack';
 import { stepBird } from './bird';
 import { CITY } from './city';
 import { START, STAND_HEIGHT, type BirdState } from './flight';
-import { createPeople, OUTRAGE_DURATION, stepPeople } from './people';
+import { createPeople, OUTRAGE_DURATION, STARTLE_DURATION, stepPeople } from './people';
 import { createScore } from './score';
 import type { Person, Player, StreetLife } from './street-life';
 import { createWalkGraph, PAVEMENT, STREET, ZEBRA_LENGTH, ZEBRA_START } from './streets';
@@ -25,7 +26,7 @@ function createLife(count: number, seed = 1, nodes = graph): StreetLife {
   };
 }
 
-const playerWith = (bird: BirdState): Player => ({ bird, score: createScore(), cooldown: 0 });
+const playerWith = (bird: BirdState): Player => ({ bird, score: createScore(), cooldown: 0, attack: createAttack() });
 
 /** `birds` is the bird of every player. */
 function walk(
@@ -261,6 +262,22 @@ describe('stepPeople', () => {
     walk(life, 45, straight, bird);
     expect(person.dirtyFor).toBe(0);
     expect(person.speed).toBeCloseTo(1.4, 1);
+  });
+
+  it('stops a startled person without turning them, and then lets them walk on', () => {
+    const life = createLife(1, 1, straight);
+    const [person] = life.people as [Person];
+    place(person, 10, 1, 0.5);
+    Object.assign(person, { reaction: 'startled', reactionAge: 0, peckSafeFor: 10, provokedBy: 0 });
+    const bird = { ...START, x: 30, z: -10.2 };
+    walk(life, STARTLE_DURATION - 0.1, straight, bird);
+    expect(person).toMatchObject({ reaction: 'startled', speed: 0, yaw: 0 });
+    walk(life, 1.1, straight, bird);
+    expect(person).toMatchObject({ reaction: 'none', reactionAge: 0 });
+    expect(person.speed).toBeCloseTo(1.4, 1);
+    expect(person.peckSafeFor).toBeCloseTo(10 - STARTLE_DURATION - 1, 1);
+    walk(life, 6.1, straight, bird);
+    expect(person.peckSafeFor).toBe(0);
   });
 
   it('walks around every bird on the ground', () => {

@@ -26,12 +26,15 @@ export interface Person {
   look: number;
   /** Phase of the walk, which advances with the distance covered. One full turn is two paces. */
   stride: number;
-  reaction: 'none' | 'outraged';
+  /** Outraged by a drop, startled by a peck. */
+  reaction: 'none' | 'outraged' | 'startled';
   /** Time since the reaction began. */
   reactionAge: number;
   /** Time until clean again; 0 is clean. */
   dirtyFor: number;
-  /** Index of the player who hit them last, or -1. */
+  /** Time until the person can be pecked again. */
+  peckSafeFor: number;
+  /** Index of the player who caused the last reaction, by a drop or a peck, or -1. */
   provokedBy: number;
 }
 
@@ -74,6 +77,23 @@ export interface Score {
   lastHitAge: number;
 }
 
+/** What one player's beak is doing. */
+export interface Attack {
+  /** `peck` is the snap of the beak, also when it reaches nobody. */
+  phase: 'idle' | 'swoop' | 'peck';
+  /** Time since the phase began. */
+  age: number;
+  /** Time until the next attack may start. */
+  cooldown: number;
+  /**
+   * Id of the person: while idle the one that a press would attack now, in a swoop the one the bird flies at, in a peck
+   * the one who was pecked. -1 is nobody.
+   */
+  target: number;
+  /** Heading from before a swoop, which the bird helps the player back to after it. Null at any other time. */
+  returnYaw: number | null;
+}
+
 /** Everything that belongs to one player. Players are told apart by their index in the world. */
 export interface Player {
   /** Replaced, never changed in place, so the one from before a step can be kept for blending. */
@@ -81,6 +101,8 @@ export interface Player {
   score: Score;
   /** Time until the next drop may be released. */
   cooldown: number;
+  /** Changed in place. */
+  attack: Attack;
 }
 
 /** What all players share. */
