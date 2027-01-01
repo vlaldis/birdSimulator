@@ -116,7 +116,7 @@ export function createBird(species: BirdSpecies): BirdModel {
       const up = side > 0 ? pose.rightFootUp : pose.leftFootUp;
       const { x, y, z } = toBodyFrame(foot.position.copy(tucked));
       upright.set(side * FOOT_SPREAD, up - STAND_HEIGHT, STANDING_FOOT_Z - forward);
-      extended.copy(upright).applyQuaternion(body.quaternion).lerp(upright, pose.planted);
+      extended.copy(upright).applyQuaternion(body.quaternion).add(body.position).lerp(upright, pose.planted);
       foot.position.set(x, y, z).lerp(extended, pose.legExtend);
       sole.copy(body.quaternion).slerp(LEVEL, pose.planted);
       foot.quaternion.copy(body.quaternion).multiply(TUCKED_TOES).slerp(sole, pose.legExtend);
@@ -184,17 +184,20 @@ export function createBird(species: BirdSpecies): BirdModel {
         start.spin -= TAU * Math.round(start.spin / TAU);
         // The ground stops the feet at once, only the rest of the body follows softly.
         if (mode === 'walking') {
-          start.rightFootUp = start.leftFootUp = 0;
+          // Unless the body is still bouncing in the air.
+          start.rightFootUp = start.leftFootUp = Math.max(0, start.bodyLift);
           start.planted = start.legExtend = 1;
         }
       }
       blending += dt;
       advanceClock(clock, motion, dt);
-      poseBird(clock, motion, goal);
+      poseBird(clock, motion, goal, species.bounciness);
       blendPose(start, goal, THREE.MathUtils.smoothstep(blending, 0, BLEND_TIME), pose);
       // Starts at 0 anyway, and the first somersault should be seen at once.
       if (mode === 'falling') {
         pose.spin = goal.spin;
+        // A bounce is over when the bird lands, also in the shortest fall.
+        if (clock.fall > 0) pose.bodyLift = Math.min(pose.bodyLift, Math.max(0, start.bodyLift) * (motion.landsIn / clock.fall));
         // Also in the shortest fall the legs are out in time for the landing.
         pose.legExtend = Math.max(pose.legExtend, 1 - motion.landsIn / LEGS_OUT_TIME);
       }

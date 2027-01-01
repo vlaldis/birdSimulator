@@ -1,4 +1,5 @@
 import type { BirdMode } from '../../sim/flight';
+import { BOUNCE_HZ, createBeat, readBounce } from './bounce';
 
 /** The part of the bird's state that shapes its pose. */
 export interface BirdMotion {
@@ -17,6 +18,8 @@ export interface BirdMotion {
 export interface BirdClock {
   /** Radians: 0 = wings up, half a turn = wings down. */
   flap: number;
+  /** Bounces in flight; see `readBounce`. */
+  bounces: number;
   /** Walking cycles; the right foot leads, the left follows half a cycle later. */
   stride: number;
   /** Seconds since the mode changed. */
@@ -76,14 +79,16 @@ export const FOOT_SPREAD = 0.026;
 
 const TAU = Math.PI * 2;
 const LEVEL_FLAP_HZ = 5;
-const CLIMB_FLAP_HZ = 8;
+const CLIMB_FLAP_HZ = 10;
 const TAKE_OFF_FLAP_HZ = 9;
 const STEEP_CLIMB = 0.75;
 /** Flapping fades out between these two pitches. */
 const GLIDE_STARTS = -0.1;
-const GLIDE_FULL = -0.35;
+const GLIDE_FULL = -0.42;
 const CRUISE_SPEED = 14;
 const TOP_SPEED = 22;
+/** Usual height of a bounce in level flight, in metres. Together with the dip, this stays well inside the collision sphere below. */
+export const FLIGHT_BOUNCE = 0.14;
 
 /** Shortest falls with a somersault, in seconds: about 1.5 m after a hit, and 3 m after a step off an edge. */
 const HIT_FALL = 0.33;
@@ -114,7 +119,9 @@ function ease(value: number, from: number, to: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export const createClock = (): BirdClock => ({ flap: 0, stride: 0, time: 0, fall: 0, turns: 0 });
+const mix = (from: number, to: number, amount: number) => from + (to - from) * amount;
+
+export const createClock = (): BirdClock => ({ flap: 0, bounces: 0, stride: 0, time: 0, fall: 0, turns: 0 });
 
 export function createPose(): BirdPose {
   return {
@@ -162,6 +169,8 @@ export function restartClock(clock: BirdClock, motion: BirdMotion, from: BirdMod
   }
   // A take-off begins with a full downstroke.
   if (motion.mode === 'takingOff') clock.flap = 0;
+  // Flight begins with the strokes that throw the bird up.
+  if (motion.mode === 'flying') clock.bounces = Math.floor(clock.bounces) + 1.1;
 }
 
 export function advanceClock(clock: BirdClock, motion: BirdMotion, dt: number): void {
@@ -171,14 +180,15 @@ export function advanceClock(clock: BirdClock, motion: BirdMotion, dt: number): 
   else {
     const climb = ease(motion.pitch, 0, STEEP_CLIMB);
     clock.flap += TAU * (LEVEL_FLAP_HZ + (CLIMB_FLAP_HZ - LEVEL_FLAP_HZ) * climb) * dt;
+    if (motion.mode === 'flying') clock.bounces += BOUNCE_HZ * dt;
   }
 }
 
-/** Depends only on its arguments. Writes into `out`, so that nothing is allocated. */
-export function poseBird(clock: BirdClock, motion: BirdMotion, out: BirdPose): BirdPose {
+/** Depends only on its arguments; `bounciness` is that of the species. Writes into `out`, so that nothing is allocated. */
+export function poseBird(clock: BirdClock, motion: BirdMotion, out: BirdPose, bounciness = 1): BirdPose {
   switch (motion.mode) {
     case 'flying':
-      return poseFlight(clock.flap, motion, out);
+      return poseFlight(clock, motion, bounciness, out);
     case 'falling':
       return poseFall(clock, motion, out);
     case 'walking':
@@ -212,7 +222,7 @@ function resetGround(out: BirdPose): void {
   out.leftFootUp = 0;
 }
 
-function poseFlight(phase: number, motion: BirdMotion, out: BirdPose): BirdPose {
+function poseFlight({ flap: phase, bounces }: BirdClock, motion: BirdMotion, bounciness: number, out: BirdPose): BirdPose {
   const climb = ease(motion.pitch, 0, STEEP_CLIMB);
   const flap = (1 - ease(motion.pitch, GLIDE_STARTS, GLIDE_FULL)) * (1 + 0.35 * climb);
   const fast = ease(motion.speed, CRUISE_SPEED, TOP_SPEED);
@@ -229,7 +239,59 @@ function poseFlight(phase: number, motion: BirdMotion, out: BirdPose): BirdPose 
 
   out.headRoll = -0.65 * out.bank;
   out.headYaw = 0.39 * out.bank;
+
+  // Climbing is hard work without a pause, and a diving bird holds still.
+  const level = 1 - ease(motion.pitch, GLIDE_STARTS, GLIDE_FULL);
+  addBounce(bounces, bounciness * level, 1 - climb, out);
   return out;
+}
+
+/** Reused, so that nothing is allocated. */
+const beat = createBeat();
+
+/**
+ * Adds the bounce to a pose in the air. `weight` fades all of it; `rest` is how much the bird can afford to rest
+ * between its bursts of flapping, from 0 to 1.
+ */
+function addBounce(bounces: number, weight: number, rest: number, out: BirdPose): void {
+  readBounce(bounces, beat);
+  const { height, rise, stroke, tuck, whim, paddle, fright } = beat;
+  const calm = Math.min(weight, 1) * rest;
+  // A leaning bird has less time for nonsense.
+  const play = weight * (1 - 0.75 * Math.min(Math.abs(out.bank) / MAX_BANK, 1));
+
+  // Bursts of strokes instead of an even beat.
+  const { innerWing, outerWing, wingSweep } = out;
+  poseWings(stroke, 1.25, out);
+  const tucked = 0.85 * tuck * calm;
+  out.innerWing = mix(mix(innerWing, out.innerWing, calm), -0.8, tucked);
+  out.outerWing = mix(mix(outerWing, out.outerWing, calm), 0, tucked);
+  out.wingSweep = mix(wingSweep, out.wingSweep + Math.max(0, wingSweep - 0.5), calm);
+  out.wingFold = tucked;
+  out.wingSkew = 0.16 * play * (1 - tuck) * Math.sin(stroke / 2) * Math.sign(whim || 1);
+
+  // Nose up while it is thrown up, nose down in the drop.
+  const thrown = rise * (0.55 + 0.45 * rest);
+  out.bodyLift = FLIGHT_BOUNCE * weight * height * (0.45 + 0.55 * rest);
+  out.pitch += 0.38 * play * thrown;
+  out.bank += play * rest * (0.3 * whim + 0.14 * paddle);
+  // The head tries to stay level, looks around while the bird hangs, and stretches out in the drop.
+  out.headPitch -= 0.5 * play * thrown;
+  out.headRoll -= play * rest * (0.3 * whim + 0.14 * paddle);
+  out.headYaw += 0.8 * play * rest * whim;
+  out.headForward = 0.02 * play * (Math.max(0, -rise) - 0.5 * Math.max(0, rise));
+  // The tail follows late and brakes the fall.
+  out.tailPitch -= 0.45 * play * thrown;
+  out.tailYaw += play * rest * (0.3 * whim - 0.3 * paddle);
+  out.tailSpread += 0.8 * play * fright;
+  // The feet kick with the strokes, and run on in the air while the bird hangs there.
+  const run = play * ((1 - tuck) * Math.sin(stroke) + rest * paddle);
+  out.legExtend = Math.min(1, play * (0.8 + 0.2 * fright));
+  out.planted = 0;
+  out.rightFootForward = 0.045 * run;
+  out.leftFootForward = -0.045 * run;
+  out.rightFootUp = play * (0.005 - 0.02 * rise);
+  out.leftFootUp = play * (0.005 - 0.02 * rise);
 }
 
 /** Full turns in a fall of this length after this mode. A short one is only a stumble, such as a step off a chimney. */

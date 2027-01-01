@@ -98,7 +98,7 @@ function drawSheet(): Preview {
   environment.update(0, 0, 0);
   const bird = createBird(NANDAY);
   const pose = createPose();
-  const clock = (phase = MID_STROKE, stride = 0, time = 0): BirdClock => ({ flap: phase, stride, time, fall: 1.3, turns: 2 });
+  const clock = (phase = MID_STROKE, stride = 0, time = 0): BirdClock => ({ flap: phase, bounces: 0, stride, time, fall: 1.3, turns: 2 });
   addSmallShadows(bird.object);
   scene.add(bird.object);
 

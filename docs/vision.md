@@ -28,7 +28,7 @@ Approved by the owner.
 - **City life** comes from small animations: windows lighting up, flags, laundry on lines, smoke, cars.
 - **Birds** share one jointed model: body, head, two-part wings, tail and legs. Species differ in proportions and colours, so a new species is mostly new data.
 - **Birds are at real scale.** The nanday is 30 cm long with a 40 cm wingspan.
-- **Bird animation** follows the flight: faster flapping when climbing, gliding when descending, banking in turns, steering with the tail. Eating, impact and pooping have their own animations.
+- **Bird animation** follows the flight: clumsy bounces in level flight (only drawn, they do not change the steering), frantic flapping when climbing, gliding when descending, banking in turns, steering with the tail. Eating, impact and pooping have their own animations.
 - **Atmosphere** comes from shadows, warm light, distance haze and simple effects such as feathers.
 - If birds made in code do not look good enough, model them in Blender through scripts. Use ready-made CC0 models only for small props.
 
