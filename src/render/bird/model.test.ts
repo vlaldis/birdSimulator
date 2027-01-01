@@ -108,7 +108,7 @@ describe('createBird', () => {
   }, 20_000);
 
   it('leaves flight without a jump at any moment of a bounce', () => {
-    for (const mode of ['falling', 'walking', 'takingOff'] as const) {
+    for (const mode of ['landing', 'falling', 'walking', 'takingOff'] as const) {
       for (let frames = 120; frames < 180; frames += 4) {
         const bird = createBird(NANDAY);
         for (let i = 0; i < frames; i++) bird.update(LEVEL, 1 / 60);

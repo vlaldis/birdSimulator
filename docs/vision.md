@@ -43,7 +43,7 @@ Chosen by agents, not by the owner. Change them when the owner says otherwise.
 - A hit is forgiving: within 0.7 m of a person, after a fall of at least 1 m. One drop hits one person.
 - A gentle aim assist bends a drop that would land up to 2.5 m from a clean person so that it hits them, by at most 2 m/s and never through a wall. Without it the moment to press would be shorter than a player's reaction.
 - The score is the number of people hit. A person counts again once clean, after 45 s; hitting a dirty one changes nothing. A miss ends the series of hits in a row, unless the drop fell less than 1 m, such as onto the roof that the bird walks on.
-- A ring shows in flight where a drop would land. After a hit, a small picture shows the victim, whom the bird has already passed.
+- A ring shows in flight where a drop would land. It fades out below 1.5 m, where it would fill the picture around a landing bird. After a hit, a small picture shows the victim, whom the bird has already passed.
 - People are adults of varied looks, which never affect the rules. They walk on pavements, cross on zebras and walk around the bird; they neither block nor hurt it. A victim jumps, shakes a fist and hurries on.
 - Take-off is `Space` or the bottom face button (A) on a gamepad. Only a new press on the ground counts, so it cannot rescue a fall.
 - Flying into a building from the side causes a fall, also a light one and also during a landing, except that a bird that is landing may brush along a wall. So does hitting a roof hard from above. Close to the ground, also late in a landing, it is only a stumble without a somersault. Falling costs no progress.
