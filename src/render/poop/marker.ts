@@ -43,6 +43,8 @@ export function createMarker(): Marker {
     depthWrite: false,
     fog: false,
     side: THREE.DoubleSide,
+    // Otherwise Three.js draws both sides of transparent things one after the other.
+    forceSinglePass: true,
     polygonOffset: true,
     polygonOffsetFactor: -8,
     polygonOffsetUnits: -40,
