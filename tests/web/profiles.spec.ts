@@ -119,3 +119,25 @@ test('a player who is playing goes on after the graphics were lost', async ({ pa
   await page.waitForFunction(() => !('old' in window) && window.birdSimulator?.getCamera());
   await expect(page.getByTestId('player-name')).toHaveText('Anna');
 });
+
+test('a second click or a key still held after the choice does nothing in the game', async ({ page }) => {
+  await openPlayers(page);
+  await playAs(page, 'Anna');
+  await page.getByTestId('player-name').click();
+  const box = (await profileScreen(page).getByRole('button', { name: 'Back to the game' }).boundingBox())!;
+  const middle = [box.x + box.width / 2, box.y + box.height / 2] as const;
+  await page.keyboard.down('KeyD');
+  const { yaw } = await birdState(page);
+  await page.mouse.click(...middle);
+  await expect(profileScreen(page)).toHaveCount(0);
+  // The second half of a double click, and the repeats of the held key.
+  await page.mouse.click(...middle);
+  for (let repeat = 0; repeat < 5; repeat++) await page.keyboard.down('KeyD');
+  // Half a second in the game for either to show.
+  const age = () => page.evaluate(() => window.birdSimulator.getAttack().age);
+  const from = await age();
+  await expect.poll(age).toBeGreaterThan(from + 0.5);
+  expect.soft(await page.evaluate(() => document.pointerLockElement === document.body)).toBe(false);
+  expect.soft((await birdState(page)).yaw).toBe(yaw);
+  await page.keyboard.up('KeyD');
+});
