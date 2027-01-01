@@ -136,10 +136,11 @@ export function chooseAngle(victim: Person, toBird: number, people: readonly Per
   return best;
 }
 
-/** From 0, hidden, to 1, in place. */
-export function slideAt(age: number): number {
+/** From 0, hidden, to 1, in place. A panel that was still open at the hit goes on from where it was, `from`. */
+export function slideAt(age: number, from = 0): number {
   const share = THREE.MathUtils.clamp(Math.min(age, SHOW_TIME - age) / SLIDE_TIME, 0, 1);
-  return share * (2 - share);
+  const slide = share * (2 - share);
+  return age < SHOW_TIME / 2 ? Math.max(from, slide) : slide;
 }
 
 /** A small picture in the top right corner of the person who was just hit, whom the bird has already passed. */
@@ -163,14 +164,16 @@ export function createSplatCam({ container, solids, hidden, prepare }: SplatCamO
   let angle = 0;
   /** Share of the panel that is on the screen. */
   let shown = 0;
+  /** The same at the moment of the last hit. */
+  let shownAtHit = 0;
 
   return {
     update({ people, score }, bird, alpha) {
       const open = score.lastHitPerson >= 0 && score.lastHitAge < SHOW_TIME;
       // Ids are positions in the list unless somebody reorders it.
       const person = open ? findPerson(people, score.lastHitPerson) : undefined;
-      shown = person ? slideAt(score.lastHitAge) : 0;
       if (!person) {
+        shown = 0;
         frame.style.display = 'none';
         return;
       }
@@ -179,11 +182,13 @@ export function createSplatCam({ container, solids, hidden, prepare }: SplatCamO
       if (victim !== person.id || hits !== score.hits) {
         victim = person.id;
         hits = score.hits;
+        shownAtHit = shown;
         const ahead = bird.mode === 'flying' ? bird.speed * LOOK_AHEAD : 0;
         const birdX = bird.x + Math.sin(bird.yaw) * ahead;
         const birdZ = bird.z - Math.cos(bird.yaw) * ahead;
         angle = chooseAngle(person, Math.atan2(birdX - x, z - birdZ), people, solids);
       }
+      shown = slideAt(score.lastHitAge, shownAtHit);
       place(x, z, angle, camera.position);
       head.set(x, TARGET_HEIGHT, z);
       camera.position.lerp(head, ZOOM * (score.lastHitAge / SHOW_TIME));

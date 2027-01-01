@@ -105,6 +105,72 @@ describe('splat cam', () => {
     expect(slideAt(SHOW_TIME / 2)).toBe(1);
     expect(slideAt(SHOW_TIME)).toBe(0);
   });
+
+  it('stays where it is when somebody else is hit while it is open', () => {
+    expect(slideAt(0, 1)).toBe(1);
+    expect(slideAt(0, 0.4)).toBe(0.4);
+    expect(slideAt(SHOW_TIME, 1)).toBe(0);
+  });
+});
+
+describe('glide', () => {
+  const flat = new THREE.Quaternion();
+  const dt = 1 / 60;
+
+  it('follows a steady landing exactly and slides over a jump', () => {
+    const glide = createGlide();
+    const landing = new THREE.Vector3();
+    let largest = 0;
+    const before = new THREE.Vector3();
+    for (let i = 0; i < 60; i++) {
+      landing.z -= 14 * dt;
+      // From then on with a person.
+      if (i === 30) landing.x += 1.5;
+      if (i > 30) landing.z += 13 * dt;
+      glide.update(landing, flat, dt);
+      if (i > 0) largest = Math.max(largest, before.distanceTo(glide.place));
+      before.copy(glide.place);
+      if (i < 30) expect(glide.place.distanceTo(landing)).toBe(0);
+    }
+    expect(largest).toBeLessThan(0.5);
+    expect(glide.place.distanceTo(landing)).toBeLessThan(0.05);
+  });
+
+  it('starts at the landing after a reset', () => {
+    const glide = createGlide();
+    for (const z of [0, 1, 2]) glide.update(new THREE.Vector3(0, 0, z), flat, dt);
+    glide.reset();
+    glide.update(new THREE.Vector3(50, 0, 0), flat, dt);
+    expect(glide.place.x).toBe(50);
+  });
+});
+
+describe('placeBadge', () => {
+  const place = (x: number, y: number, z: number, covered = 0): BadgePlace =>
+    placeBadge(new THREE.Vector3(x, y, z), { x: 1, y: 0.5 }, 1000, 500, covered, { x: 0, y: 0, angle: 0, outside: 0 });
+
+  it('is not needed while the ring is in the free part of the window', () => {
+    expect(place(1, -1, -10)).toMatchObject({ x: 50, y: 50, outside: 0 });
+    expect(place(0, -3.9, -10).outside).toBe(0);
+    expect(place(0, -3.9, -10, 100).outside).toBeGreaterThan(0);
+  });
+
+  it('stays above the hint and points to a landing below', () => {
+    const { x, y, angle } = place(0, -9, -10, 100);
+    expect(x).toBe(0);
+    expect(y).toBeLessThan(250 - 100);
+    expect(angle).toBeCloseTo(Math.PI / 2);
+  });
+
+  it('moves without a jump from the ring to the edge and on behind the camera', () => {
+    let last = place(1, -3, -10);
+    for (let z = -10; z < 5; z += 0.001) {
+      const next = place(1, -3, z);
+      expect(Math.hypot(next.x - last.x, next.y - last.y)).toBeLessThan(1);
+      last = next;
+    }
+    expect(last.outside).toBe(Infinity);
+  });
 });
 
 describe('streakText', () => {
