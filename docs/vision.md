@@ -43,7 +43,7 @@ Approved by the owner.
 
 Chosen by agents, not by the owner. Change them when the owner says otherwise.
 
-- Single player, third-person camera, 3D, comic and non-gory tone.
+- One player, later also two on a split screen; third-person camera, 3D, comic and non-gory tone.
 - Eating restores energy and refills the ammunition for pooping, which ties food to the main goal.
 - Until there is food, pooping needs no ammunition. At most one drop every 0.4 s.
 - Pooping is `E`, or `X` or the right trigger on a gamepad. It works in flight, while landing and while walking, not during a fall or a take-off.
