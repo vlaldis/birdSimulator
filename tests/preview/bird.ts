@@ -15,10 +15,10 @@ const CELL = { width: 640, height: 480 };
 /** Two cells in the size of a 720p game window. */
 const GAME_CELL = { width: 1280, height: 720 };
 
-const LEVEL: BirdMotion = { mode: 'flying', pitch: 0, speed: 14, turnRate: 0 };
-const STANDING: BirdMotion = { mode: 'walking', pitch: 0, speed: 0, turnRate: 0 };
+const LEVEL: BirdMotion = { mode: 'flying', pitch: 0, speed: 14, turnRate: 0, landsIn: 0 };
+const STANDING: BirdMotion = { mode: 'walking', pitch: 0, speed: 0, turnRate: 0, landsIn: 0 };
 const WALKING: BirdMotion = { ...STANDING, speed: 1 };
-const FALLING: BirdMotion = { ...STANDING, mode: 'falling' };
+const FALLING: BirdMotion = { ...STANDING, mode: 'falling', landsIn: 0.5 };
 const TAKING_OFF: BirdMotion = { ...STANDING, mode: 'takingOff', pitch: 0.3 };
 /** Long after landing, when the bird has come to its senses. */
 const CALM = 10;
@@ -64,7 +64,14 @@ const shots: Shot[] = [
   { label: 'Just landed', from: [-0.6, 0.2, -1], motion: STANDING, time: 0.65, size: 0.75 },
   { label: 'Walking, right foot forward', from: [-1, 0.05, 0], motion: WALKING, time: CALM, target: [0, 0, 0.1], size: 0.85 },
   { label: 'Walking, left foot forward', from: [-0.5, 0.2, -1], motion: WALKING, time: CALM, stride: 0.55, size: 0.75 },
-  { label: 'Falling', from: [-0.7, 0.2, -1], motion: FALLING, time: 0.9, size: 1.1 },
+  { label: 'Somersault', from: [-0.7, 0.2, -1], motion: FALLING, time: 0.8, size: 1.1 },
+  ...[1.2, 1.1, 1, 0.9].map((landsIn): Shot => ({
+    label: `Somersault, ${landsIn} s left`,
+    from: REAR,
+    motion: { ...FALLING, landsIn },
+    time: 1.3 - landsIn,
+    size: 1.1,
+  })),
   { label: 'Taking off', from: [-0.8, 0.1, -1], motion: TAKING_OFF, phase: 0.9, time: 0.2, size: 1.2 },
 ];
 /** In the city, as the game camera sees the bird. */
@@ -90,7 +97,7 @@ function drawSheet(): Preview {
   environment.update(0, 0, 0);
   const bird = createBird(NANDAY);
   const pose = createPose();
-  const clock = (phase = MID_STROKE, stride = 0, time = 0): BirdClock => ({ flap: phase, stride, time });
+  const clock = (phase = MID_STROKE, stride = 0, time = 0): BirdClock => ({ flap: phase, stride, time, fall: 1.3, turns: 2 });
   addSmallShadows(bird.object);
   scene.add(bird.object);
 

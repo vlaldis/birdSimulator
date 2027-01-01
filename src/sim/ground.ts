@@ -2,8 +2,9 @@ import type { Building } from './city';
 import { resolveCollision, resolveWalls, supportHeight } from './collision';
 import { BIRD_RADIUS, clamp, ease, STAND_HEIGHT, type BirdState, type PlayerIntent } from './flight';
 
-const GRAVITY = 9.81;
-const MAX_FALL_SPEED = 12;
+/** Much stronger than real gravity, so that a fall is a quick joke and not a wait. */
+const GRAVITY = 25;
+const MAX_FALL_SPEED = 22;
 /** Slows the horizontal part of a fall, per second. */
 const FALL_DRAG = 1.5;
 
@@ -104,9 +105,16 @@ export function stepFall(bird: BirdState, dt: number, buildings: readonly Buildi
 
   // Seen from before the move, so that a fast fall cannot pass through a roof.
   const standing = supportHeight(x, z, bird.y - STAND_HEIGHT, buildings) + STAND_HEIGHT;
-  if (y > standing) return { ...bird, x, y, z, pitch, vx, vy, vz };
+  if (y > standing) return { ...bird, x, y, z, pitch, vx, vy, vz, landsIn: Math.max(0, bird.landsIn - dt) };
   const speed = vx * Math.sin(bird.yaw) - vz * Math.cos(bird.yaw);
-  return { ...bird, mode: 'walking', x, y: standing, z, pitch, speed, vx: 0, vy: 0, vz: 0 };
+  return { ...bird, mode: 'walking', x, y: standing, z, pitch, speed, vx: 0, vy: 0, vz: 0, landsIn: 0 };
+}
+
+/** Seconds until a falling bird lands. Exact, because nothing can change a fall, not even the player. */
+export function fallDuration(bird: BirdState, dt: number, buildings: readonly Building[]): number {
+  let steps = 0;
+  for (let next = bird; next.mode === 'falling'; next = stepFall(next, dt, buildings)) steps++;
+  return steps * dt;
 }
 
 /** Speed along the heading that the player asks for. */

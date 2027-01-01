@@ -35,6 +35,8 @@ export interface BirdState {
   vx: number;
   vy: number;
   vz: number;
+  /** Seconds left until the landing, used only while falling and otherwise 0. */
+  landsIn: number;
   /** The heading to fly off in, used only while taking off and otherwise 0. */
   launchYaw: number;
 }
@@ -80,6 +82,7 @@ export const START: Readonly<BirdState> = {
   vx: 0,
   vy: 0,
   vz: 0,
+  landsIn: 0,
   launchYaw: 0,
 };
 
@@ -178,6 +181,8 @@ export function blendBird(from: BirdState, to: BirdState, alpha: number, out: Bi
   out.vx = mix(from.vx, to.vx, alpha);
   out.vy = mix(from.vy, to.vy, alpha);
   out.vz = mix(from.vz, to.vz, alpha);
+  // It starts from its full value, not from 0.
+  out.landsIn = from.mode === to.mode ? mix(from.landsIn, to.landsIn, alpha) : to.landsIn;
   out.launchYaw = mix(from.launchYaw, to.launchYaw, alpha);
   return out;
 }

@@ -11,7 +11,7 @@ The source of truth for what the game should be. Agents decide open details in t
 - The city has several districts, discovered gradually by flying.
 - The player must collect food and eat.
 - The player avoids predators and traps set by people.
-- When the bird collides with a building, it falls to the ground.
+- When the bird collides with a building, it falls to the ground. The fall is quick and funny, with a somersault.
 - On the ground the bird walks until the player presses the take-off button.
 - Controls: keyboard and mouse, or a gamepad.
 - The game runs on a local computer, offline. There is no online version.

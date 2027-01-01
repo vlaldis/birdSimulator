@@ -229,15 +229,15 @@ describe('stepFlight near buildings', () => {
 describe('blendBird', () => {
   const from: BirdState = {
     mode: 'falling', x: 0, y: 10, z: -4, yaw: 6, pitch: -0.5, speed: 10, turnRate: -2,
-    vx: 1, vy: -6, vz: 3, launchYaw: 0,
+    vx: 1, vy: -6, vz: 3, landsIn: 0.4, launchYaw: 0,
   };
   const to: BirdState = {
     mode: 'walking', x: 2, y: 20, z: -8, yaw: 7, pitch: 0.5, speed: 20, turnRate: 2,
-    vx: 3, vy: -8, vz: 1, launchYaw: 4,
+    vx: 3, vy: -8, vz: 1, landsIn: 0, launchYaw: 4,
   };
 
   it('returns the ends exactly', () => {
-    expect(blendBird(from, to, 0, { ...START })).toEqual({ ...from, mode: 'walking' });
+    expect(blendBird(from, to, 0, { ...START })).toEqual({ ...from, mode: 'walking', landsIn: 0 });
     expect(blendBird(from, to, 1, { ...START })).toEqual(to);
   });
 
@@ -246,7 +246,13 @@ describe('blendBird', () => {
     expect(blendBird(from, to, 0.5, out)).toBe(out);
     expect(out).toEqual({
       mode: 'walking', x: 1, y: 15, z: -6, yaw: 6.5, pitch: 0, speed: 15, turnRate: 0,
-      vx: 2, vy: -7, vz: 2, launchYaw: 2,
+      vx: 2, vy: -7, vz: 2, landsIn: 0, launchYaw: 2,
     });
+  });
+
+  it('mixes the time to the landing only within a fall', () => {
+    const later: BirdState = { ...from, landsIn: 0.2 };
+    expect(blendBird(from, later, 0.5, { ...START }).landsIn).toBeCloseTo(0.3);
+    expect(blendBird({ ...from, mode: 'flying', landsIn: 0 }, later, 0.5, { ...START }).landsIn).toBe(0.2);
   });
 });
