@@ -47,7 +47,7 @@ export function createView(
   designs: readonly BuildingDesign[],
   solids: readonly Building[],
 ): (picture: Picture) => ChasePose {
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   container.append(renderer.domElement);
 
   const scene = new THREE.Scene();
