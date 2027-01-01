@@ -85,6 +85,9 @@ export function createView(
     },
   });
 
+  // All at once, which the graphics driver does in parallel; otherwise the first picture waits for one after another.
+  renderer.compile(scene, camera);
+
   return (picture) => {
     shown = picture;
     const { bird: state, life, landing, alpha, frameSeconds, look } = picture;
