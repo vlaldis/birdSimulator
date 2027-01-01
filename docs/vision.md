@@ -14,6 +14,7 @@ The source of truth for what the game should be. Agents decide open details in t
 - When the bird collides with a building, it falls to the ground. The fall is quick and funny, with a somersault.
 - On the ground the bird walks until the player presses the take-off button.
 - Controls: keyboard and mouse, or a gamepad.
+- The player can look at the bird from all sides: with the secondary stick on a gamepad, and with the usual mouse control on a PC.
 - The game runs on a local computer, offline. There is no online version.
 - The look is colourful, stylised low-poly. Models and animations are generated in code. See "Look and animation".
 - The first bird is the nanday conure.
