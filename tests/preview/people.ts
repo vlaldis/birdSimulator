@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { createEnvironment } from '../../src/render/city/environment';
 import { createPeopleView } from '../../src/render/people/people';
 import { DIRTY_TIME } from '../../src/sim/poop';
 import type { Person } from '../../src/sim/street-life';
+import type { Preview } from './preview';
 
 interface Shot {
   label: string;
@@ -76,25 +78,7 @@ const person = (changes: Partial<Person>, id: number): Person => {
   return { ...placed, previousX: placed.x, previousZ: placed.z, previousYaw: placed.yaw };
 };
 
-/** The light of the city. */
-function addLight(scene: THREE.Scene): void {
-  scene.background = new THREE.Color(0xbfd9e6);
-  scene.add(new THREE.HemisphereLight(0xdde6ff, 0xd8b48c, 1.9));
-  const sun = new THREE.DirectionalLight(0xffdca6, 3.2);
-  sun.position.set(6, 10, -6);
-  sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(1024);
-  const area = sun.shadow.camera;
-  area.left = area.bottom = -6;
-  area.right = area.top = 6;
-  scene.add(sun);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshLambertMaterial({ color: 0xe2d3bc }));
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  scene.add(ground);
-}
-
-function drawSheet() {
+function drawSheet(): Preview {
   const sheet = document.createElement('canvas');
   sheet.width = COLUMNS * CELL.width;
   sheet.height = Math.ceil(shots.length / COLUMNS) * CELL.height;
@@ -104,9 +88,13 @@ function drawSheet() {
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setSize(CELL.width, CELL.height);
-  renderer.shadowMap.enabled = true;
   const scene = new THREE.Scene();
-  addLight(scene);
+  const environment = createEnvironment(scene, renderer);
+  environment.update(0, 0, 0);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: 0xe2d3bc }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
   const view = createPeopleView();
   scene.add(view.object);
 
@@ -125,12 +113,7 @@ function drawSheet() {
     context.drawImage(renderer.domElement, x, y);
     context.fillText(label, x + 10, y + 24);
   });
-  return {
-    picture: sheet.toDataURL('image/png'),
-    report: [`${renderer.info.render.calls} draw calls with shadows, one of them the ground`],
-    problems: [] as string[],
-  };
+  return { picture: sheet.toDataURL('image/png'), report: [], problems: [] };
 }
 
-// The same shape as in the other previews: tools/preview.mjs reads it.
-(window as unknown as { preview: ReturnType<typeof drawSheet> }).preview = drawSheet();
+window.preview = drawSheet();

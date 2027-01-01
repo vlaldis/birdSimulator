@@ -10,7 +10,7 @@ TypeScript, Three.js, Vite. Electron runs the built game as a desktop window.
 | `src/main.ts` | Fixed-step loop that connects the parts | everything |
 | `electron/` | Desktop window; serves `dist/` through `app://` | Node, Electron |
 | `tests/e2e/` | Playwright tests of the real Electron app | the built game |
-| `tests/preview/` | Contact sheets for judging the look of the birds and the city. `npx electron tools/preview.mjs <bird\|city>` writes one to `test-results/preview/`; `city` also fails when the worst view is over budget | `src/` |
+| `tests/preview/` | Contact sheets for judging the look of the birds, the city and its people. `npx electron tools/preview.mjs <bird\|city\|people>` writes one to `test-results/preview/`; `city` also fails when the worst view is over budget | `src/` |
 | `tools/` | Development scripts | Node |
 
 ## Rules
