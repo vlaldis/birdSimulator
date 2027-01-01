@@ -160,6 +160,34 @@ describe('createGamepad', () => {
     expect(setUp()(holding('', 2)).drop).toBe(true);
   });
 
+  it.each([
+    ['B', 1],
+    ['the right bumper', 5],
+  ])('attacks once per press of %s, without anything else', (_, button) => {
+    const readWith = setUp();
+    const [free, held] = [holding('standard'), holding('standard', button)];
+    const presses = [free, held, held, free, held].map((now) => readWith(now));
+    expect(presses.map(({ attack }) => attack)).toEqual([false, true, false, false, true]);
+    expect(presses.some(({ takeOff, drop }) => takeOff || drop)).toBe(false);
+  });
+
+  it('counts B and the bumper apart, also while the other is held', () => {
+    const readWith = setUp();
+    const held = [[1], [1, 5], [1, 5], [5], [1, 5]];
+    expect(held.map((buttons) => readWith(holding('standard', ...buttons)).attack)).toEqual([true, true, false, false, true]);
+  });
+
+  it('takes the bumper only from a pad with the standard mapping, B from any that is connected', () => {
+    expect(setUp()(holding('', 5)).attack).toBe(false);
+    expect(setUp()(holding('', 1)).attack).toBe(true);
+    expect(setUp()({ ...holding('standard', 1, 5), connected: false }).attack).toBe(false);
+  });
+
+  it('does not attack with any other button', () => {
+    const others = [0, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+    expect(setUp()(holding('standard', ...others)).attack).toBe(false);
+  });
+
   it('does not drop with A or another button, nor from a disconnected pad', () => {
     const readWith = setUp();
     expect(readWith(holding('standard', 0, 1, 3, 4, 5, 6))).toMatchObject({ takeOff: true, drop: false });

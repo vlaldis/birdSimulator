@@ -1,6 +1,6 @@
 import type { Building } from './city';
 import { isAirborne, velocity, type BirdState } from './flight';
-import { MAX_PERSON_HEIGHT } from './people';
+import { averageSpeed, MAX_PERSON_HEIGHT } from './people';
 import { countHit, countMiss } from './score';
 import type { Drop, Landing, Person, Player, Score, StreetLife } from './street-life';
 
@@ -155,7 +155,7 @@ function assist(drop: Drop, people: readonly Person[], solids: readonly Building
   for (let i = 0; i < people.length; i++) {
     const person = people[i]!;
     if (person.dirtyFor > 0) continue;
-    const walk = person.speed * seconds;
+    const walk = averageSpeed(person, seconds) * seconds;
     if (Math.abs(person.x - x) > nearest + walk || Math.abs(person.z - z) > nearest + walk) continue;
     const thereX = person.x + Math.sin(person.yaw) * walk;
     const thereZ = person.z - Math.cos(person.yaw) * walk;
@@ -309,10 +309,11 @@ export function predictLanding(
   const flat = Math.sqrt(predicted.vx * predicted.vx + predicted.vz * predicted.vz);
   for (let i = 0; i < people.length && !out.willHit; i++) {
     const person = people[i]!;
-    const reach = HIT_RADIUS + lowTime * flat + person.speed * seconds;
+    const speed = averageSpeed(person, seconds);
+    const reach = HIT_RADIUS + lowTime * flat + speed * seconds;
     if (Math.abs(person.x - out.x) > reach || Math.abs(person.z - out.z) > reach) continue;
-    const vx = Math.sin(person.yaw) * person.speed;
-    const vz = -Math.cos(person.yaw) * person.speed;
+    const vx = Math.sin(person.yaw) * speed;
+    const vz = -Math.cos(person.yaw) * speed;
     out.willHit = timeToPerson(predicted, person, vx, vz) <= seconds;
   }
   return true;

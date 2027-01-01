@@ -122,6 +122,30 @@ describe('createPlayerInput', () => {
     expect(input.read(STEP)).toMatchObject({ drop: false, takeOff: false });
   });
 
+  it('attacks once per press of F, B or the left button of the captured mouse, without dropping', () => {
+    const { input, pad, send, pressMouse } = setUp();
+    const devices = [
+      () => send('keydown', { code: 'KeyF' }),
+      () => (pad.buttons = [{ pressed: false }, { pressed: true }]),
+      () => pressMouse(0),
+    ];
+    for (const press of devices) {
+      expect(input.read(STEP).attack).toBe(false);
+      press();
+      expect(input.read(STEP)).toMatchObject({ attack: true, drop: false, takeOff: false });
+    }
+    send('keydown', { code: 'KeyF', repeat: true });
+    expect(input.read(STEP).attack).toBe(false);
+  });
+
+  it('attacks only once when several devices press at the same time', () => {
+    const { input, send, pressMouse } = setUp();
+    send('keydown', { code: 'KeyF' });
+    pressMouse(0);
+    expect(input.read(STEP).attack).toBe(true);
+    expect(input.read(STEP).attack).toBe(false);
+  });
+
   it('takes off with the gamepad too', () => {
     const { input, pad } = setUp();
     pad.buttons = [{ pressed: true }];

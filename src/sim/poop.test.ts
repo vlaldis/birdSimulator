@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CITY, type Building } from './city';
 import { STAND_HEIGHT, START, type BirdState } from './flight';
-import { createPeople } from './people';
+import { averageSpeed, createPeople, stepPeople } from './people';
 import {
   COOLDOWN,
   DIRTY_TIME,
@@ -503,6 +503,42 @@ describe('predictLanding', () => {
       else hits += life.player.score.hits;
     }
     expect(hits).toBeGreaterThan(100);
+  });
+
+  it('hits a person who was just startled, also when they stop or walk on during the fall, and says so', () => {
+    const graph = [
+      { x: 0, z: 0, links: [{ to: 1, crossing: false }] },
+      { x: 0, z: -80, links: [{ to: 0, crossing: false }] },
+    ];
+    const wrong: string[] = [];
+    for (const y of [4, 8, 20, 40])
+      for (const reactionAge of [0, 0.1, 0.3, 1, 2, 2.5, 2.9])
+        for (const before of [0, 0.7, 1.4]) {
+          const bird = flying({ y });
+          const landing = emptyLanding();
+          predictLanding(bird, [], [], landing);
+          const person = personAt(0.5, landing.z + before, {
+            reaction: 'startled',
+            reactionAge,
+            speed: Math.max(0, 1.4 - 4 * reactionAge),
+            walkSpeed: 1.4,
+            from: 0,
+            to: 1,
+            side: 0.5,
+          });
+          // So that they arrive just before the landing at the same time.
+          person.z += averageSpeed(person, landing.seconds) * landing.seconds;
+          const life = createLife([person]);
+          predictLanding(bird, life.people, [], landing);
+          releaseFrom(life, bird, []);
+          while (life.drops.length > 0) {
+            stepPeople(life, graph, life.players, DT);
+            stepPoop(life, life.players, [], DT);
+          }
+          const hit = life.player.score.hits === 1;
+          if (!hit || !landing.willHit) wrong.push(JSON.stringify({ y, reactionAge, before, hit, said: landing.willHit }));
+        }
+    expect(wrong).toEqual([]);
   });
 
   it('expects no hit on someone under a roof edge or next to a walking bird', () => {

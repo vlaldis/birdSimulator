@@ -392,6 +392,22 @@ function stepWalker(
   advance(person, Math.min(wantedSpeed * pace, surroundings.maxSpeed), graph, dt);
 }
 
+/**
+ * Speed at which the person gets as far along their heading in this time as they will if nobody is in the way: that of
+ * now, unless they are startled. Then they stop, and walk on once they have recovered.
+ */
+export function averageSpeed(person: Person, seconds: number): number {
+  const { speed, walkSpeed, dirtyFor, reaction, reactionAge } = person;
+  if (reaction !== 'startled' || seconds <= 0) return speed;
+  const braking = Math.min(seconds, speed / ACCELERATION);
+  const walking = Math.max(0, seconds - Math.max(0, STARTLE_DURATION - reactionAge));
+  const wantedSpeed = walkSpeed * (dirtyFor > 0 ? HURRY : 1);
+  const speedingUp = Math.min(walking, wantedSpeed / ACCELERATION);
+  const before = braking * (speed - (ACCELERATION * braking) / 2);
+  const after = speedingUp * ((ACCELERATION * speedingUp) / 2) + (walking - speedingUp) * wantedSpeed;
+  return (before + after) / seconds;
+}
+
 /** Stands still until the reaction is over. */
 function stepReaction(person: Person, duration: number, graph: readonly WalkNode[], dt: number): void {
   face(person.yaw);

@@ -2,6 +2,7 @@ import type { PlayerIntent } from '../sim/flight';
 
 const TAKE_OFF = 'Space';
 const DROP = 'KeyE';
+const ATTACK = 'KeyF';
 
 export function createKeyboard(target: Window): () => PlayerIntent {
   const held = new Set<string>();
@@ -24,7 +25,7 @@ export function createKeyboard(target: Window): () => PlayerIntent {
       climb: axis('KeyW', 'KeyS'),
       takeOff: pressed.has(TAKE_OFF),
       drop: pressed.has(DROP),
-      attack: false,
+      attack: pressed.has(ATTACK),
     };
     pressed.clear();
     return intent;

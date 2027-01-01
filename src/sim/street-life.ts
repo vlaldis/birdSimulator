@@ -125,6 +125,6 @@ export interface Landing {
   ny: number;
   nz: number;
   seconds: number;
-  /** Whether it would hit a person who keeps walking straight on. */
+  /** Whether it would hit a person who keeps walking straight on, or who has just been startled. */
   willHit: boolean;
 }
