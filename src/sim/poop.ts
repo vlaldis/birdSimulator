@@ -1,5 +1,5 @@
 import type { Building } from './city';
-import type { BirdState } from './flight';
+import { velocity, type BirdState } from './flight';
 import { MAX_PERSON_HEIGHT } from './people';
 import { countHit, countMiss } from './score';
 import type { Drop, Landing, Person, StreetLife } from './street-life';
@@ -16,7 +16,10 @@ export const MAX_DROPS = 24;
 
 /** Forgiving: about three times the width of a person. */
 export const HIT_RADIUS = 0.7;
-/** A drop hits people only after falling this far, so that a walking bird cannot just stand beside them. */
+/**
+ * A drop hits people only after falling this far, so that a walking bird cannot just stand beside them. One that lands
+ * sooner, such as on the roof under a walking bird, had no chance to hit anybody and is no miss either.
+ */
 const MIN_FALL = 1;
 /** How long a person stays dirty, and does not count again. */
 export const DIRTY_TIME = 45;
@@ -32,14 +35,14 @@ const canDrop = ({ mode }: BirdState) => mode === 'flying' || mode === 'walking'
 function launch(bird: BirdState, drop: Drop): void {
   const sine = Math.sin(bird.yaw);
   const cosine = Math.cos(bird.yaw);
-  const isWalking = bird.mode === 'walking';
-  const forward = isWalking ? bird.speed - WALKING_PUSH : Math.cos(bird.pitch) * bird.speed;
+  const { vx, vy, vz } = velocity(bird);
+  const push = bird.mode === 'walking' ? WALKING_PUSH : 0;
   drop.x = bird.x - sine * TAIL;
   drop.y = bird.y;
   drop.z = bird.z + cosine * TAIL;
-  drop.vx = sine * forward;
-  drop.vy = isWalking ? 0 : Math.sin(bird.pitch) * bird.speed;
-  drop.vz = -cosine * forward;
+  drop.vx = vx - sine * push;
+  drop.vy = vy;
+  drop.vz = vz + cosine * push;
   drop.fallen = 0;
 }
 
@@ -188,7 +191,7 @@ function stepDrop(life: StreetLife, drop: Drop, solids: readonly Building[], dt:
   }
   if (impact.seconds <= dt) {
     addSplat(life, drop);
-    countMiss(life.score);
+    if (drop.fallen + fallAfter(drop, impact.seconds) >= MIN_FALL) countMiss(life.score);
     return false;
   }
   drop.x += drop.vx * dt;

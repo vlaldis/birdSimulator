@@ -274,6 +274,19 @@ describe('hitting people', () => {
     drop(life, flying({ x: 50 }));
     expect(life.score).toMatchObject({ hits: 1, streak: 0, bestStreak: 1 });
   });
+
+  it.each([
+    ['the roof under a walking bird', standing(10, { z: -30 }), 1],
+    ['a roof just below a flying bird', flying({ y: 10.9, z: -28, speed: 10 }), 1],
+    ['a roof far below', flying({ y: 11.1, z: -28, speed: 10 }), 0],
+    ['the street, from the edge of the roof', standing(10, { z: -22.05 }), 0],
+  ])('ends the streak only after a fall that could have hit somebody: %s', (_, bird, streak) => {
+    const life = createLife([personAt(0, 0)]);
+    drop(life, above(10));
+    drop(life, bird, [house]);
+    expect(life.splats).toHaveLength(1);
+    expect(life.score.streak).toBe(streak);
+  });
 });
 
 describe('predictLanding', () => {

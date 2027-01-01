@@ -3,13 +3,13 @@ import { stepBird } from './bird';
 import { CITY, type Building } from './city';
 import { SOLIDS } from './city-design';
 import { resolveWalls } from './collision';
-import { BIRD_RADIUS, STAND_HEIGHT, START, type BirdMode, type BirdState, type PlayerIntent } from './flight';
+import { BIRD_RADIUS, STAND_HEIGHT, START, type BirdMode, type BirdState, type BirdIntent } from './flight';
 
 const STEP = 1 / 60;
-const NOTHING: PlayerIntent = { turn: 0, climb: 0, takeOff: false };
-const TAKE_OFF: PlayerIntent = { ...NOTHING, takeOff: true };
-const FORWARD: PlayerIntent = { ...NOTHING, climb: 1 };
-const BACK: PlayerIntent = { ...NOTHING, climb: -1 };
+const NOTHING: BirdIntent = { turn: 0, climb: 0, takeOff: false };
+const TAKE_OFF: BirdIntent = { ...NOTHING, takeOff: true };
+const FORWARD: BirdIntent = { ...NOTHING, climb: 1 };
+const BACK: BirdIntent = { ...NOTHING, climb: -1 };
 
 /** On its feet, facing -Z. */
 const standing: BirdState = { ...START, mode: 'walking', x: 0, y: STAND_HEIGHT, z: 0, speed: 0 };
@@ -24,8 +24,8 @@ function play(
   from: BirdState,
   buildings: readonly Building[],
   seconds: number,
-  first: PlayerIntent = NOTHING,
-  rest: PlayerIntent = first,
+  first: BirdIntent = NOTHING,
+  rest: BirdIntent = first,
 ): BirdState[] {
   const states: BirdState[] = [];
   let bird = from;

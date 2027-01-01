@@ -9,9 +9,19 @@ export interface FlightIntent {
   climb: number;
 }
 
-export interface PlayerIntent extends FlightIntent {
+/** What moves the bird. */
+export interface BirdIntent extends FlightIntent {
   /** True for one step per press. */
   takeOff: boolean;
+}
+
+/** Everything the player wants in one step. The input devices turn a held button into a single press. */
+export interface PlayerIntent extends BirdIntent {
+  /**
+   * True for one step per press. A press that comes too early or in the wrong mode is lost, not saved for later.
+   * Optional only until the devices send it.
+   */
+  drop?: boolean;
 }
 
 export type BirdMode = 'flying' | 'falling' | 'walking' | 'takingOff';
@@ -102,7 +112,7 @@ function targetSpeed(pitch: number): number {
 }
 
 /** Velocity in m/s of a bird that flies along its heading. */
-function velocity({ yaw, pitch, speed }: BirdState) {
+export function velocity({ yaw, pitch, speed }: BirdState) {
   const forward = Math.cos(pitch) * speed;
   return { vx: Math.sin(yaw) * forward, vy: Math.sin(pitch) * speed, vz: -Math.cos(yaw) * forward };
 }

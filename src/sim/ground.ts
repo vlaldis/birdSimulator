@@ -1,6 +1,6 @@
 import type { Building } from './city';
 import { resolveCollision, resolveWalls, supportHeight } from './collision';
-import { BIRD_RADIUS, clamp, ease, STAND_HEIGHT, type BirdState, type PlayerIntent } from './flight';
+import { BIRD_RADIUS, clamp, ease, STAND_HEIGHT, type BirdIntent, type BirdState } from './flight';
 
 /** Much stronger than real gravity, so that a fall is a quick joke and not a wait. */
 const GRAVITY = 25;
@@ -125,7 +125,7 @@ function walkingSpeed(climb: number): number {
 
 export function stepWalk(
   bird: BirdState,
-  intent: PlayerIntent,
+  intent: BirdIntent,
   dt: number,
   buildings: readonly Building[],
 ): BirdState {
