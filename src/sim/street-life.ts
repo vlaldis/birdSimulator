@@ -79,6 +79,8 @@ export interface Score {
   /** Hits in a row without a miss. */
   streak: number;
   bestStreak: number;
+  /** People pecked, apart from the hits. The same one counts again. */
+  pecks: number;
   /** Id of the person, or -1 before the first hit. */
   lastHitPerson: number;
   /** Time since that hit; 0 before the first hit. */

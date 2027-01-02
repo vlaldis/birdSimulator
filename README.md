@@ -24,9 +24,9 @@ The game asks who is playing. A name is enough; there is no password. It keeps t
 | Mouse | Right and left turn, up and down climb and descend, keep moving down near the ground to land, left button pecks | Right and left turn, up and down walk forward and back, left button pecks |
 | Gamepad | Left stick; up climbs, hold it down near the ground to land; `X` (the left face button) or the right trigger poops, `B` (the right face button) or the right bumper pecks | Left stick walks and turns, `X` or the right trigger poops, `B` or the right bumper pecks, `A` (the bottom face button) takes off |
 
-In flight, a ring on the ground shows where a poop released now would land. It turns bright yellow when it would hit somebody; a drop that would land close to a person is drawn to them. The number in the top left corner counts the people you have hit, and how many in a row. Somebody who is still dirty does not count again until they are clean.
+In flight, a ring on the ground shows where a poop released now would land. It turns bright yellow when it would hit somebody; a drop that would land close to a person is drawn to them. The first number in the top left corner counts the people you have hit, and how many in a row. Somebody who is still dirty does not count again until they are clean.
 
-A marker over somebody means that the beak can reach them. In flight the bird then swoops at their head by itself, pecks and gives the control back; on the ground it pecks at once. A pecked person is startled and stands still for 3 s, which makes them easy to poop on. The peck itself does not count.
+A marker over somebody means that the beak can reach them. In flight the bird then swoops at their head by itself, pecks and gives the control back; on the ground it pecks at once. A pecked person is startled and stands still for 3 s, which makes them easy to poop on. The second number in the top left corner counts your pecks, apart from the hits.
 
 To look at the bird from any side, hold the right mouse button and drag, or use the right stick of the gamepad. It does not change where the bird flies. The view returns behind the bird 1.5 s after you stop; while the bird stands on the ground, it stays.
 

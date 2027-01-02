@@ -187,7 +187,7 @@ describe('a swoop', () => {
       peckSafeFor: PECK_SAFE_TIME,
       provokedBy: 0,
     });
-    expect(player.score).toEqual(createScore());
+    expect(player.score).toEqual({ ...createScore(), pecks: 1 });
   });
 
   it('reaches everybody who is marked, however fast and steep the bird flies', () => {
@@ -404,6 +404,7 @@ describe('a peck while walking', () => {
     press(current);
     expect(current.players[0]!.attack).toMatchObject({ phase: 'peck', target: 0 });
     expect(current.life.people[0]!.reaction).toBe('startled');
+    expect(current.players[0]!.score.pecks).toBe(1);
   });
 
   it.each([
@@ -416,6 +417,33 @@ describe('a peck while walking', () => {
     press(current);
     expect(current.players[0]!.attack).toMatchObject({ phase: 'peck', target: -1 });
     expect(current.life.people[0]!.reaction).toBe('none');
+    expect(current.players[0]!.score.pecks).toBe(0);
+  });
+});
+
+describe('the count of pecks', () => {
+  it('leaves the hits and their series alone', () => {
+    const current = game([personAt(0, 0, -0.5)], [WALKING]);
+    const { score } = current.players[0]!;
+    Object.assign(score, { hits: 5, streak: 3, bestStreak: 4, lastHitPerson: 7, lastHitAge: 1 });
+    const before = { ...score };
+    press(current);
+    expect(score).toEqual({ ...before, pecks: 1 });
+  });
+
+  it('counts the same person again once they can be pecked again', () => {
+    const current = game([personAt(0, 0, -0.5)], [WALKING]);
+    const { attack, score } = current.players[0]!;
+    press(current);
+    current.life.people[0]!.reaction = 'none';
+    current.life.people[0]!.peckSafeFor = STEP;
+    Object.assign(attack, { phase: 'idle', cooldown: 0, target: 0 });
+    press(current);
+    expect(score.pecks).toBe(1);
+    current.life.people[0]!.peckSafeFor = 0;
+    Object.assign(attack, { phase: 'idle', cooldown: 0, target: 0 });
+    press(current);
+    expect(score.pecks).toBe(2);
   });
 });
 
@@ -524,6 +552,7 @@ describe('two players with the same target', () => {
     expect(early.attack).toMatchObject({ phase: 'peck', target: 0 });
     expect(late.attack).toMatchObject({ phase: 'peck', target: -1 });
     expect(late.bird.mode).toBe('flying');
+    expect([late.score.pecks, early.score.pecks]).toEqual([0, 1]);
     expect(current.life.people[0]!.provokedBy).toBe(1);
   });
 
@@ -533,6 +562,7 @@ describe('two players with the same target', () => {
     press(current, 0);
     press(current, 1);
     expect(current.players.map(({ attack }) => attack.target)).toEqual([0, -1]);
+    expect(current.players.map(({ score }) => score.pecks)).toEqual([1, 0]);
     expect(current.life.people[0]!.provokedBy).toBe(0);
   });
 });

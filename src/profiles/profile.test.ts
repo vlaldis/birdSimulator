@@ -46,12 +46,17 @@ it('knows which keys a player can have', () => {
 });
 
 describe('parseProfile', () => {
-  const anna: Profile = { version: 1, name: 'Anna', lastPlayed: '2027-01-02T10:00:00.000Z', best: { hits: 7, streak: 3 } };
+  const anna: Profile = { version: 1, name: 'Anna', lastPlayed: '2027-01-02T10:00:00.000Z', best: { hits: 7, streak: 3, pecks: 5 } };
   const read = (data: unknown) => parseProfile('anna', JSON.stringify(data));
 
   it('reads what was stored', () => {
     expect(read(anna)).toEqual({ key: 'anna', state: 'ok', profile: anna });
     expect(read(createProfile('Anna'))).toMatchObject({ state: 'ok', profile: { lastPlayed: null } });
+  });
+
+  it('reads a record from before pecks were counted as 0, and keeps the rest', () => {
+    const old = { ...anna, best: { hits: 7, streak: 3 } };
+    expect(read(old)).toEqual({ key: 'anna', state: 'ok', profile: { ...anna, best: { ...anna.best, pecks: 0 } } });
   });
 
   it('drops what it does not know', () => {
@@ -74,6 +79,8 @@ describe('parseProfile', () => {
     ['negative hits', { best: { hits: -1, streak: 0 } }],
     ['half a hit', { best: { hits: 1.5, streak: 0 } }],
     ['a text for the streak', { best: { hits: 1, streak: '1' } }],
+    ['no number of pecks', { best: { hits: 1, streak: 1, pecks: null } }],
+    ['negative pecks', { best: { hits: 1, streak: 1, pecks: -1 } }],
     ['an older version than the first', { version: 0 }],
     ['a text for the version', { version: '2' }],
   ])('reports %s as damaged', (_, change) => {
@@ -86,15 +93,16 @@ describe('parseProfile', () => {
 });
 
 describe('improveBest', () => {
-  const best = { hits: 5, streak: 3 };
+  const best = { hits: 5, streak: 3, pecks: 2 };
 
   it('takes the better of each value', () => {
-    expect(improveBest(best, { hits: 6, bestStreak: 1 })).toEqual({ hits: 6, streak: 3 });
-    expect(improveBest(best, { hits: 4, bestStreak: 4 })).toEqual({ hits: 5, streak: 4 });
+    expect(improveBest(best, { hits: 6, bestStreak: 1, pecks: 0 })).toEqual({ hits: 6, streak: 3, pecks: 2 });
+    expect(improveBest(best, { hits: 4, bestStreak: 4, pecks: 2 })).toEqual({ hits: 5, streak: 4, pecks: 2 });
+    expect(improveBest(best, { hits: 0, bestStreak: 0, pecks: 3 })).toEqual({ hits: 5, streak: 3, pecks: 3 });
   });
 
   it('returns the same object when nothing improved', () => {
-    expect(improveBest(best, { hits: 5, bestStreak: 3 })).toBe(best);
-    expect(improveBest(best, { hits: 0, bestStreak: 0 })).toBe(best);
+    expect(improveBest(best, { hits: 5, bestStreak: 3, pecks: 2 })).toBe(best);
+    expect(improveBest(best, { hits: 0, bestStreak: 0, pecks: 0 })).toBe(best);
   });
 });

@@ -9,6 +9,8 @@ export interface BestResult {
   hits: number;
   /** Most hits in a row. */
   streak: number;
+  /** Most people pecked in one game. Missing in records from before they were counted, which reads as 0. */
+  pecks: number;
 }
 
 export interface Profile {
@@ -57,7 +59,7 @@ export const createProfile = (name: string): Profile => ({
   version: VERSION,
   name,
   lastPlayed: null,
-  best: { hits: 0, streak: 0 },
+  best: { hits: 0, streak: 0, pecks: 0 },
 });
 
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
@@ -80,13 +82,24 @@ export function parseProfile(key: ProfileKey, text: string): ProfileEntry {
   const check = checkName(name);
   if (!check.ok || check.name !== name || check.key !== key) return damaged;
   if (lastPlayed !== null && (typeof lastPlayed !== 'string' || Number.isNaN(Date.parse(lastPlayed)))) return damaged;
-  const { hits, streak } = best;
-  if (!isCount(hits) || !isCount(streak)) return damaged;
-  return { key, state: 'ok', profile: { version, name, lastPlayed, best: { hits, streak } } };
+  const { hits, streak, pecks = 0 } = best;
+  if (!isCount(hits) || !isCount(streak) || !isCount(pecks)) return damaged;
+  return { key, state: 'ok', profile: { version, name, lastPlayed, best: { hits, streak, pecks } } };
+}
+
+/** What counts of one game. */
+export interface GameResult {
+  readonly hits: number;
+  readonly bestStreak: number;
+  readonly pecks: number;
 }
 
 /** Returns `best` itself when this game did not improve it. */
-export function improveBest(best: BestResult, score: { hits: number; bestStreak: number }): BestResult {
-  if (score.hits <= best.hits && score.bestStreak <= best.streak) return best;
-  return { hits: Math.max(best.hits, score.hits), streak: Math.max(best.streak, score.bestStreak) };
+export function improveBest(best: BestResult, { hits, bestStreak, pecks }: GameResult): BestResult {
+  if (hits <= best.hits && bestStreak <= best.streak && pecks <= best.pecks) return best;
+  return {
+    hits: Math.max(best.hits, hits),
+    streak: Math.max(best.streak, bestStreak),
+    pecks: Math.max(best.pecks, pecks),
+  };
 }

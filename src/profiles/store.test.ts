@@ -27,7 +27,7 @@ function createStorage(room = Infinity, texts: Record<string, string> = {}) {
 }
 
 const open = (localStorage: object) => openProfileStore({ localStorage } as unknown as Window);
-const ANNA = { ...createProfile('Anna'), lastPlayed: '2027-01-01T10:00:00.000Z', best: { hits: 3, streak: 2 } };
+const ANNA = { ...createProfile('Anna'), lastPlayed: '2027-01-01T10:00:00.000Z', best: { hits: 3, streak: 2, pecks: 1 } };
 const EVA = { ...createProfile('Eva'), lastPlayed: '2027-01-02T10:00:00.000Z' };
 const keysOf = async (store: ReturnType<typeof open>) => (await store.list()).map(({ key }) => key);
 

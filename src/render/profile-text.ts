@@ -27,9 +27,15 @@ export const deleteText = (name: string) => `Delete ${name} and all their result
 /** The name of a record that cannot be read is not known, only its key. */
 export const nameOf = (entry: ProfileEntry) => (entry.state === 'ok' ? entry.profile.name : entry.key);
 
-export function bestText({ hits, streak }: BestResult): string {
-  if (hits === 0) return 'No hits yet';
-  return `Best: ${hits} ${hits === 1 ? 'hit' : 'hits'}${streak > 1 ? `, ${streak} in a row` : ''}`;
+const count = (number: number, word: string) => `${number} ${word}${number === 1 ? '' : 's'}`;
+
+/** Leaves out what is not worth telling. */
+export function bestText({ hits, streak, pecks }: BestResult): string {
+  const parts: string[] = [];
+  if (hits > 0) parts.push(count(hits, 'hit'));
+  if (streak > 1) parts.push(`${streak} in a row`);
+  if (pecks > 0) parts.push(count(pecks, 'peck'));
+  return parts.length ? `Best: ${parts.join(', ')}` : 'No hits yet';
 }
 
 const DAY = 24 * 60 * 60 * 1000;
