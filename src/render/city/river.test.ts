@@ -6,8 +6,7 @@ import { createGround } from './ground';
 import { contains } from './outline';
 import { createRiver } from './river';
 
-const { bridges, cells, water } = RIVER;
-const houses = CITY.filter(({ x, z }) => !cells.some((cell) => cell.x === x && cell.z === z));
+const { bridges, water } = RIVER;
 const decks = bridges.map(({ deck }) => deck);
 const solids = RIVER_SOLIDS.filter((box) => !box.water);
 const piers = bridges.flatMap(({ solids: parts }) => parts.filter(({ base = 0 }) => base < WATER_LEVEL));
@@ -27,7 +26,7 @@ function* trianglesOf(mesh: THREE.Mesh): Generator<[THREE.Vector3, THREE.Vector3
   const corner = (i: number) => new THREE.Vector3().fromBufferAttribute(position, index ? index.getX(i) : i);
   for (let i = 0; i < (index?.count ?? position.count); i += 3) yield [corner(i), corner(i + 1), corner(i + 2)];
 }
-const triangles = meshesOf(createGround(houses, RIVER)).flatMap((mesh) => [...trianglesOf(mesh)]);
+const triangles = meshesOf(createGround(CITY, RIVER)).flatMap((mesh) => [...trianglesOf(mesh)]);
 
 describe('the ground around the river', () => {
   const flat = triangles.filter((corners) => corners.every(({ y }) => y === 0));

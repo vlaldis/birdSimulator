@@ -8,6 +8,7 @@ import { createBuildings, NEAR_DISTANCE } from '../../src/render/city/buildings'
 import { addSmallShadows, createEnvironment } from '../../src/render/city/environment';
 import { createFurniture } from '../../src/render/city/furniture';
 import { createGround } from '../../src/render/city/ground';
+import { castersOf, createRiver } from '../../src/render/city/river';
 import { styleOf } from '../../src/render/city/style';
 import { createPeopleView } from '../../src/render/people/people';
 import { createPoopView } from '../../src/render/poop/poop';
@@ -19,6 +20,7 @@ import type { Landing, StreetLife } from '../../src/sim/street-life';
 import { createAttack } from '../../src/sim/attack';
 import { MAX_DROPS, MAX_SPLATS } from '../../src/sim/poop';
 import { createScore } from '../../src/sim/score';
+import { RIVER } from '../../src/sim/river';
 import { FURNITURE, SOLIDS } from '../../src/sim/solids';
 import { createStreetLife } from '../../src/sim/world';
 import type { Preview } from './preview';
@@ -39,6 +41,8 @@ const COLUMNS = 2;
 const CELL = { width: 1280, height: 720 };
 const MAX_DRAW_CALLS = 200;
 const MAX_TRIANGLES = 500_000;
+
+const CASTERS = castersOf(RIVER);
 
 /** The roof garden nearest to the middle of the city. */
 const garden = CITY_DESIGN.filter((design) => styleOf(design).roof === 'garden').reduce((a, b) =>
@@ -69,8 +73,20 @@ const shots: Shot[] = [
   { label: 'Skyline from 60 m', camera: [40, 60, 190], target: [0, 40, 60] },
   { label: 'Towards the sun', camera: [-40, 45, -60], target: [0, 85, -33] },
   { label: 'Front door', camera: [5.2, 1.5, 24.5], target: [7, 1.7, 20.5] },
-  { label: 'Skimming a terrace', camera: [40, 25, -5], target: [15, 12, -15] },
+  { label: 'River from the start', camera: [0, 9, 42], target: [0, 2, 0] },
+  { label: 'River, flying low', camera: [34, -1.6, -15], target: [0, -1.9, -15] },
+  { label: 'Under the stone bridge', camera: [9, -2.2, -15], target: [-20, -1.6, -15] },
+  { label: 'Inner corner', camera: [-88, 7, -36], target: [-104, -2, -18] },
+  { label: 'River from above', camera: [-20, 45, 25], target: [-20, 0, -14] },
+  { label: 'Tunnel', camera: [-105, -0.5, -88], target: [-105, -2, -113] },
+  { label: 'Concrete bridge, x = 60', camera: [72, 1.5, -12], target: [60, -0.5, -17] },
+  { label: 'Steel bridge, z = 30', camera: [107, -0.8, 47], target: [104, -0.3, 30] },
+  { label: 'Harbour bridge, z = 90', camera: [102, 0.5, 74], target: [106, -0.6, 90] },
+  { label: 'Harbour mouth, x = 210', camera: [180, 4, 128], target: [210, -1, 118] },
+  { label: 'Bay', camera: [190, 24, 90], target: [290, 0, 160] },
+  { label: 'Harbour from above', camera: [100, 50, 190], target: [165, 0, 112] },
   { label: 'People around a crossing', camera: [-2, 5, 14], target: [0, 1, 4] },
+  { label: 'Splat cam open over water', camera: [34, 7, -26], target: [21, 0, -25], hit: true },
   { label: 'Splat cam open', camera: [0, 20, 60], target: [0, 14, 48], hit: true },
 ];
 
@@ -85,9 +101,11 @@ function drawSheet(): Preview {
   renderer.setSize(CELL.width, CELL.height);
   const scene = new THREE.Scene();
   const environment = createEnvironment(scene, renderer);
-  const buildings = createBuildings(CITY_DESIGN);
-  const detailed = { near: createBuildings(CITY_DESIGN, Infinity), far: createBuildings(CITY_DESIGN, 0) };
-  scene.add(createGround(CITY));
+  const buildings = createBuildings(CITY_DESIGN, NEAR_DISTANCE, CASTERS);
+  const detailed = { near: createBuildings(CITY_DESIGN, Infinity, CASTERS), far: createBuildings(CITY_DESIGN, 0, CASTERS) };
+  const river = createRiver(RIVER);
+  river.update([], 7);
+  scene.add(createGround(CITY, RIVER), river.object);
   /** Everything that moves, always with the bird in the picture. */
   const street = showStreetLife(scene, environment.backdrop);
 
@@ -138,33 +156,35 @@ function drawSheet(): Preview {
   const worst = { calls: { calls: 0, triangles: 0, line: '' }, triangles: { calls: 0, triangles: 0, line: '' } };
   const forward = new THREE.Vector3();
   let mostInPanel = 0;
+  const places: Point[] = [];
   for (let x = -180; x <= 180; x += 30) {
-    for (let z = -180; z <= 180; z += 30) {
-      for (const height of [2, 20, 45]) {
-        // Arriving from all sides leaves as much in full detail as possible.
-        for (const [dx, dz] of [[10, 0], [-10, 0], [0, 10], [0, -10], [0, 0]] as const) {
-          buildings.update(camera.position.set(x + dx, height, z + dz));
-        }
-        for (let turn = 0; turn < 8; turn++) {
-          const yaw = (turn * Math.PI) / 4;
-          forward.set(Math.sin(yaw), -0.25, -Math.cos(yaw)).add(camera.position);
-          camera.lookAt(forward);
-          environment.update(x, z, yaw);
-          street.update(camera);
-          renderer.render(scene, camera);
-          const main = measure('');
-          street.hit(x, z, yaw, renderer, buildings);
-          const panel = measure('');
-          buildings.update(camera.position);
-          mostInPanel = Math.max(mostInPanel, panel.calls);
-          const calls = main.calls + panel.calls;
-          const triangles = main.triangles + panel.triangles;
-          const line = `from (${x}, ${height}, ${z}) at ${turn * 45} degrees: ${calls} draw calls, ${triangles} triangles`;
-          const measured = { calls, triangles, line: `${line}, of which the splat cam ${panel.calls} and ${panel.triangles}` };
-          if (measured.calls > worst.calls.calls) worst.calls = measured;
-          if (measured.triangles > worst.triangles.triangles) worst.triangles = measured;
-        }
-      }
+    for (let z = -180; z <= 180; z += 30) for (const height of [2, 20, 45]) places.push([x, height, z]);
+  }
+  // Low over the water, also below the quays.
+  for (const { x, z } of RIVER.cells) for (const height of [-2, 2]) places.push([x, height, z]);
+  for (const [x, height, z] of places) {
+    // Arriving from all sides leaves as much in full detail as possible.
+    for (const [dx, dz] of [[10, 0], [-10, 0], [0, 10], [0, -10], [0, 0]] as const) {
+      buildings.update(camera.position.set(x + dx, height, z + dz));
+    }
+    for (let turn = 0; turn < 8; turn++) {
+      const yaw = (turn * Math.PI) / 4;
+      forward.set(Math.sin(yaw), -0.25, -Math.cos(yaw)).add(camera.position);
+      camera.lookAt(forward);
+      environment.update(x, z, yaw);
+      street.update(camera);
+      renderer.render(scene, camera);
+      const main = measure('');
+      street.hit(x, z, yaw, renderer, buildings);
+      const panel = measure('');
+      buildings.update(camera.position);
+      mostInPanel = Math.max(mostInPanel, panel.calls);
+      const calls = main.calls + panel.calls;
+      const triangles = main.triangles + panel.triangles;
+      const line = `from (${x}, ${height}, ${z}) at ${turn * 45} degrees: ${calls} draw calls, ${triangles} triangles`;
+      const measured = { calls, triangles, line: `${line}, of which the splat cam ${panel.calls} and ${panel.triangles}` };
+      if (measured.calls > worst.calls.calls) worst.calls = measured;
+      if (measured.triangles > worst.triangles.triangles) worst.triangles = measured;
     }
   }
   report.push(`Most draw calls in the splat cam: ${mostInPanel}`, `Most draw calls ${worst.calls.line}`, `Most triangles ${worst.triangles.line}`);

@@ -4,12 +4,14 @@ import { createBird } from '../../src/render/bird/model';
 import { createPose, poseBird, type BirdClock, type BirdMotion } from '../../src/render/bird/pose';
 import { NANDAY } from '../../src/render/bird/species';
 import { addPeck, addSwoop } from '../../src/render/bird/strike';
-import { createBuildings } from '../../src/render/city/buildings';
+import { createBuildings, NEAR_DISTANCE } from '../../src/render/city/buildings';
 import { addSmallShadows, createEnvironment } from '../../src/render/city/environment';
 import { createGround } from '../../src/render/city/ground';
+import { castersOf, createRiver } from '../../src/render/city/river';
 import { CITY } from '../../src/sim/city';
 import { CITY_DESIGN } from '../../src/sim/city-design';
 import { STAND_HEIGHT, START } from '../../src/sim/flight';
+import { RIVER } from '../../src/sim/river';
 import { SOLIDS } from '../../src/sim/solids';
 import type { Preview } from './preview';
 
@@ -154,9 +156,9 @@ function drawSheet(): Preview {
   });
 
   // In the game the bird is rarely seen against the sky.
-  const city = createBuildings(CITY_DESIGN);
+  const city = createBuildings(CITY_DESIGN, NEAR_DISTANCE, castersOf(RIVER));
   const spot = createContactSpot(NANDAY, SOLIDS);
-  scene.add(createGround(CITY), city.object, spot.object);
+  scene.add(createGround(CITY, RIVER), createRiver(RIVER).object, city.object, spot.object);
   const gameCamera = new THREE.PerspectiveCamera(65, 1, 0.03, 600);
   gameShots.forEach(({ label, motion, at: [x, y, z], behind, above }, i) => {
     bird.object.position.set(x, y, z);

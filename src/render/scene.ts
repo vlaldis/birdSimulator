@@ -5,6 +5,7 @@ import type { BirdState } from '../sim/flight';
 import type { Furniture } from '../sim/furniture';
 import type { LookIntent } from '../sim/look';
 import { TAIL } from '../sim/poop';
+import { RIVER } from '../sim/river';
 import type { Attack, Landing, Score, StreetLife } from '../sim/street-life';
 import { createAimVeil } from './attack/aim-veil';
 import { createTargetMarker } from './attack/target-marker';
@@ -14,10 +15,11 @@ import { createBird } from './bird/model';
 import { NANDAY } from './bird/species';
 import { createStrike, readStrike, turnOf } from './bird/strike';
 import { CAMERA_NEAR, createChaseCamera, type ChasePose } from './chase-camera';
-import { createBuildings } from './city/buildings';
+import { createBuildings, NEAR_DISTANCE } from './city/buildings';
 import { addSmallShadows, createEnvironment } from './city/environment';
 import { createFurniture } from './city/furniture';
 import { createGround } from './city/ground';
+import { castersOf, createRiver } from './city/river';
 import { createLookAround } from './look-around';
 import { createPeopleView } from './people/people';
 import { createAimBadge } from './poop/aim-badge';
@@ -66,9 +68,10 @@ export function createView(
 
   const scene = new THREE.Scene();
   const environment = createEnvironment(scene, renderer);
-  const city = createBuildings(designs);
+  const city = createBuildings(designs, NEAR_DISTANCE, castersOf(RIVER));
+  const river = createRiver(RIVER);
   const street = createFurniture(furniture);
-  scene.add(createGround(designs.map(({ building }) => building)), city.object, street.object);
+  scene.add(createGround(designs.map(({ building }) => building), RIVER), river.object, city.object, street.object);
 
   const bird = createBird(NANDAY);
   addSmallShadows(bird.object);
@@ -138,6 +141,7 @@ export function createView(
     marks[0] = landing && landingPlace.copy(landing);
     marks[1] = targetMarker.object.visible ? targetMarker.object.position : null;
     street.update(camera, bird.object.position, frameSeconds, marks);
+    river.update(life.ripples, frameSeconds);
     const veil = veilAim(attack, frameSeconds);
     const badge = aimBadge.update(poop.aim, camera, covered, frameSeconds, veil);
     // Close to the surface the ring would fill the picture around a landing bird.
