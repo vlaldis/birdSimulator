@@ -52,22 +52,31 @@ describe('openSession', () => {
   it('stores only better results', async () => {
     const { open, anna } = setUp(stored({ ...createProfile('Anna'), best: { hits: 4, streak: 2 } }));
     const session = await open();
-    session.saveBest({ hits: 1, bestStreak: 1 }, noNote);
+    session.saveBest({ hits: 1, bestStreak: 1, pecks: 0 }, noNote);
     await settle();
-    expect(anna().best).toEqual({ hits: 4, streak: 2 });
-    session.saveBest({ hits: 3, bestStreak: 3 }, noNote);
+    expect(anna().best).toEqual({ hits: 4, streak: 2, pecks: 0 });
+    session.saveBest({ hits: 3, bestStreak: 3, pecks: 0 }, noNote);
     await settle();
-    expect(anna().best).toEqual({ hits: 4, streak: 3 });
-    session.saveBest({ hits: 5, bestStreak: 3 }, noNote);
+    expect(anna().best).toEqual({ hits: 4, streak: 3, pecks: 0 });
+    session.saveBest({ hits: 5, bestStreak: 3, pecks: 0 }, noNote);
     await settle();
-    expect(anna().best).toEqual({ hits: 5, streak: 3 });
+    expect(anna().best).toEqual({ hits: 5, streak: 3, pecks: 0 });
+  });
+
+  it('stores more pecks without a hit, also into a record from before they were counted', async () => {
+    const { open, anna } = setUp(stored({ ...createProfile('Anna'), best: { hits: 4, streak: 2 } }));
+    const session = await open();
+    expect(anna().best).toEqual({ hits: 4, streak: 2, pecks: 0 });
+    session.saveBest({ hits: 0, bestStreak: 0, pecks: 3 }, noNote);
+    await settle();
+    expect(anna().best).toEqual({ hits: 4, streak: 2, pecks: 3 });
   });
 
   it('sets a damaged record aside and says so', async () => {
     const { map, open, anna } = setUp({ 'birdSimulator/profile/anna': '{oops' });
     expect((await open()).notes).toEqual([expect.stringContaining('damaged')]);
     expect(map.get('birdSimulator/damaged/anna')).toBe('{oops');
-    expect(anna().best).toEqual({ hits: 0, streak: 0 });
+    expect(anna().best).toEqual({ hits: 0, streak: 0, pecks: 0 });
   });
 
   it('leaves a newer record untouched and gives the player back', async () => {
@@ -91,7 +100,7 @@ describe('openSession', () => {
     const fromStart: Session = await full.open();
     expect(fromStart.notes).toEqual([expect.stringContaining('no room')]);
     const again = vi.fn();
-    fromStart.saveBest({ hits: 1, bestStreak: 1 }, again);
+    fromStart.saveBest({ hits: 1, bestStreak: 1, pecks: 0 }, again);
     await settle();
     expect(again).not.toHaveBeenCalled();
 
@@ -100,7 +109,7 @@ describe('openSession', () => {
     later.fill();
     const failed = vi.fn();
     for (const hits of [1, 2]) {
-      session.saveBest({ hits, bestStreak: hits }, failed);
+      session.saveBest({ hits, bestStreak: hits, pecks: 0 }, failed);
       await settle();
     }
     expect(failed).toHaveBeenCalledTimes(1);
@@ -111,11 +120,11 @@ describe('openSession without locks', () => {
   it('never lowers a result or a date that another tab has stored', async () => {
     const { map, open, anna } = setUp();
     const session = await open();
-    const other = { ...createProfile('Anna'), lastPlayed: '2027-01-03T10:00:00.000Z', best: { hits: 9, streak: 1 } };
+    const other = { ...createProfile('Anna'), lastPlayed: '2027-01-03T10:00:00.000Z', best: { hits: 9, streak: 1, pecks: 4 } };
     map.set('birdSimulator/profile/anna', JSON.stringify(other));
-    session.saveBest({ hits: 2, bestStreak: 2 }, noNote);
+    session.saveBest({ hits: 2, bestStreak: 2, pecks: 0 }, noNote);
     await settle();
-    expect(anna()).toMatchObject({ lastPlayed: other.lastPlayed, best: { hits: 9, streak: 2 } });
+    expect(anna()).toMatchObject({ lastPlayed: other.lastPlayed, best: { hits: 9, streak: 2, pecks: 4 } });
   });
 
   it('does not overwrite the record of a newer version', async () => {
@@ -123,7 +132,7 @@ describe('openSession without locks', () => {
     const session = await open();
     map.set('birdSimulator/profile/anna', '{"version":2}');
     const failed = vi.fn();
-    session.saveBest({ hits: 2, bestStreak: 2 }, failed);
+    session.saveBest({ hits: 2, bestStreak: 2, pecks: 0 }, failed);
     await settle();
     expect(map.get('birdSimulator/profile/anna')).toBe('{"version":2}');
     expect(failed).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('newer version'));
@@ -133,7 +142,7 @@ describe('openSession without locks', () => {
     const { map, open, anna } = setUp();
     const session = await open();
     map.clear();
-    session.saveBest({ hits: 2, bestStreak: 2 }, noNote);
+    session.saveBest({ hits: 2, bestStreak: 2, pecks: 0 }, noNote);
     await settle();
     expect(anna()).toMatchObject({ name: 'Anna', best: { hits: 2, streak: 2 } });
   });
