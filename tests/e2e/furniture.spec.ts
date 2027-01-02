@@ -3,8 +3,8 @@ import { birdState, controlTime, ignoreRealInput, playGame } from './game';
 
 /**
  * A faked gamepad flies along the street at the start, over the strip where its furniture stands: `x` metres from the
- * middle of the road and at this height. With `drops` it also presses X over one tree, when nobody is close, and over
- * everybody who sits on a bench.
+ * middle of the road and at this height. With `drops` it also presses X over one tree, when nobody is close, and then
+ * over everybody who sits on a bench.
  */
 const flyOverFurniture = (page: Page, route: { x: number; height: number; drops: boolean }) =>
   page.evaluate(({ x, height, drops }) => {
@@ -29,7 +29,7 @@ const flyOverFurniture = (page: Page, route: { x: number; height: number; drops:
         const isNear = (place: { x: number; z: number }, metres: number) =>
           Math.hypot(place.x - landing.x, place.z - landing.z) < metres;
         const isOverTree = splats.length === 0 && trees.some((tree) => isNear(tree, 0.8)) && !people.some((person) => isNear(person, 6));
-        const isOverBench = people.some((person) => person.seat >= 0 && person.dirtyFor === 0 && isNear(person, 1));
+        const isOverBench = splats.length > 0 && people.some((person) => person.seat >= 0 && person.dirtyFor === 0 && isNear(person, 1));
         pressed = falling.length === 0 && (isOverTree || isOverBench);
       }
       const buttons = [0, 1, 2].map((button) => ({ pressed: button === 2 && pressed }));
@@ -50,7 +50,7 @@ test('the bird falls when it hits a trunk or a lamp, and lands beside it', () =>
       const gapTo = (solid: (typeof buildings)[number]) =>
         Math.hypot(
           Math.max(Math.abs(x - solid.x) - solid.width / 2, 0),
-          Math.max(y - solid.height, 0),
+          Math.max(y - solid.height, (solid.base ?? -Infinity) - y, 0),
           Math.max(Math.abs(z - solid.z) - solid.depth / 2, 0),
         );
       const nearest = buildings.reduce((a, b) => (gapTo(a) < gapTo(b) ? a : b));
@@ -68,12 +68,12 @@ test('the bird falls when it hits a trunk or a lamp, and lands beside it', () =>
   }));
 
 test('a drop falls through foliage, and another one makes somebody on a bench jump up and sit down again', () => {
-  // The nearest bench with somebody is 18 s of flight away, and a slow computer needs longer for that.
+  // The first bench with somebody after that tree is 15 s of flight away, and a slow computer needs longer for that.
   test.setTimeout(120_000);
   return playGame(async (page) => {
     await ignoreRealInput(page);
     const sitters = await page.evaluate(() => window.birdSimulator.getStreetLife().people.filter(({ seat }) => seat >= 0));
-    await flyOverFurniture(page, { x: -3.8, height: 12, drops: true });
+    await flyOverFurniture(page, { x: 3.8, height: 12, drops: true });
 
     const splat = await page.waitForFunction(() => window.birdSimulator.getStreetLife().splats[0], undefined, { timeout: 40_000 });
     const { x, y, z } = (await splat.jsonValue())!;

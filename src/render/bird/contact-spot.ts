@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Building } from '../../sim/city';
 import { supportHeight } from '../../sim/collision';
 import { STAND_HEIGHT, type BirdState } from '../../sim/flight';
+import { waterHeight } from '../../sim/ground';
 import { SMALL_OBJECT } from '../city/environment';
 import type { BirdSpecies } from './species';
 
@@ -17,7 +18,7 @@ const FADE_HEIGHT = 0.5;
 
 /**
  * A soft dark spot under a bird on or near the ground. It shows only in the shade of something else, where the bird
- * has no shadow of its own and would seem to float.
+ * has no shadow of its own and would seem to float. On water it does float, and there is no spot.
  */
 export function createContactSpot(species: BirdSpecies, solids: readonly Building[]): ContactSpot {
   const geometry = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
@@ -46,6 +47,7 @@ export function createContactSpot(species: BirdSpecies, solids: readonly Buildin
   // Always drawn, if only invisibly: compiling its shader at the first landing would make the game stutter.
   object.frustumCulled = false;
 
+  const water = solids.filter((solid) => solid.water);
   return {
     object,
     update({ x, y, z, yaw }) {
@@ -53,7 +55,8 @@ export function createContactSpot(species: BirdSpecies, solids: readonly Buildin
       const ground = supportHeight(x, z, feet, solids);
       object.position.set(x, ground, z);
       object.rotation.y = -yaw;
-      material.opacity = DARKNESS * THREE.MathUtils.clamp(1 - (feet - ground) / FADE_HEIGHT, 0, 1);
+      const isDry = ground > waterHeight(x, z, water);
+      material.opacity = isDry ? DARKNESS * THREE.MathUtils.clamp(1 - (feet - ground) / FADE_HEIGHT, 0, 1) : 0;
     },
   };
 }

@@ -25,6 +25,8 @@ export interface Marker {
 
 const FAINT = new THREE.Color(0xffffff);
 const FAINT_OPACITY = 0.5;
+/** The same, and how many times as wide the line is, on water with its white foam. */
+const ON_WATER = { opacity: 0.9, line: 1.6 };
 const BRIGHT = new THREE.Color(0xffd60a);
 const SEGMENTS = 40;
 const LIFT = 0.03;
@@ -94,6 +96,7 @@ export function createMarker(): Marker {
   const turn = new THREE.Quaternion();
   const aim = { visible: false, place: glide.place, brightness: 0, color: material.color, pulse: 1 };
   let time = 0;
+  let isLow = false;
   return {
     object,
     aim,
@@ -105,6 +108,8 @@ export function createMarker(): Marker {
         return;
       }
       time = (time + dt) % 1;
+      // Only the river and its banks are below the street.
+      isLow = landing.y < 0;
       place.set(landing.x + landing.nx * LIFT, landing.y + landing.ny * LIFT, landing.z + landing.nz * LIFT);
       glide.update(place, layOnSurface(landing, 0, turn), dt);
       object.position.copy(glide.place);
@@ -113,13 +118,15 @@ export function createMarker(): Marker {
       aim.brightness = appears ? goal : goal + (aim.brightness - goal) * Math.exp(-COLOR_RESPONSE * dt);
       aim.pulse = 1 + 0.1 * aim.brightness * Math.sin(time * PULSES_PER_SECOND * 2 * Math.PI);
       object.scale.setScalar(HIT_RADIUS * aim.pulse);
-      lineWidth.value = 1 + (BRIGHT_LINE - 1) * aim.brightness;
+      const faintLine = isLow ? ON_WATER.line : 1;
+      lineWidth.value = faintLine + (BRIGHT_LINE - faintLine) * aim.brightness;
       material.color.lerpColors(FAINT, BRIGHT, aim.brightness);
       hiddenMaterial.color.copy(material.color);
       this.fade(0);
     },
     fade(share) {
-      material.opacity = (FAINT_OPACITY + (1 - FAINT_OPACITY) * aim.brightness) * (1 - share);
+      const faint = isLow ? ON_WATER.opacity : FAINT_OPACITY;
+      material.opacity = (faint + (1 - faint) * aim.brightness) * (1 - share);
       hiddenMaterial.opacity = material.opacity * HIDDEN_SHARE;
     },
   };

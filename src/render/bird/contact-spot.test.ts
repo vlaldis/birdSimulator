@@ -26,4 +26,17 @@ describe('createContactSpot', () => {
     expect(at(20, 0.5).opacity).toBe(0);
     expect(at(20, 15).opacity).toBe(0);
   });
+
+  it('is missing on water, but not on a bridge over it', () => {
+    const pond = { x: 0, z: 0, width: 10, depth: 10, height: -3, water: true as const };
+    const deck = { x: 0, z: 0, width: 4, depth: 10, height: 0, base: -0.5 };
+    const above = createContactSpot(NANDAY, [pond, deck]);
+    const opacityAt = (x: number, feet: number) => {
+      above.update({ ...START, x, y: feet + STAND_HEIGHT, z: 0 });
+      return above.object.material.opacity;
+    };
+    expect(opacityAt(4, -3)).toBe(0);
+    expect(opacityAt(0, -3)).toBe(0);
+    expect(opacityAt(0, 0)).toBeGreaterThan(0.2);
+  });
 });

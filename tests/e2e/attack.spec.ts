@@ -1,10 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 import { birdState, climbAboveRoofs, fakePointerLock, ignoreRealInput, playGame } from './game';
 
-/** A faked gamepad flies low along the middle of the street and presses B once, when somebody is marked. */
+/**
+ * A faked gamepad flies low along the middle of the street and presses B once, when somebody is marked beyond the river.
+ * Who is marked before it depends on how long the computer takes to start, and some of them stand at a corner where the
+ * bird has to be steered away from a house after the peck.
+ */
 const attackFirstTarget = (page: Page) =>
   page.evaluate(() => {
     const HEIGHT = 4;
+    const BEYOND_RIVER = -30;
     const clamp = (value: number, limit: number) => Math.min(limit, Math.max(-limit, value));
     // Through the dead zone and the curve of the stick.
     const push = (value: number) => Math.sign(value) * (0.15 + 0.85 * Math.sqrt(Math.abs(value)));
@@ -16,7 +21,7 @@ const attackFirstTarget = (page: Page) =>
       const climb = clamp((HEIGHT - bird.y) / 6, 0.45);
       // Held until the attack begins: the game also asks for the gamepads to turn the view, which ignores buttons.
       if (phase !== 'idle') attacked = true;
-      const pressed = !attacked && target >= 0;
+      const pressed = !attacked && target >= 0 && bird.z < BEYOND_RIVER;
       const buttons = [{ pressed: false }, { pressed }];
       return [{ connected: true, axes: [push(turn), -push(climb)], buttons, mapping: 'standard' } as unknown as Gamepad];
     };

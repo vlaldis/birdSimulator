@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Building } from '../../sim/city';
+import { groundHeight } from '../../sim/collision';
 import { isAirborne, type BirdState } from '../../sim/flight';
 import type { Attack, Person, Score, StreetLife } from '../../sim/street-life';
 import { CAMERA_NEAR } from '../chase-camera';
@@ -44,6 +45,9 @@ const ZOOM = 0.08;
 const FIELD_OF_VIEW = 46;
 /** As far as the street in the picture reaches. What lies behind would only cost draw calls. */
 const FAR = 15;
+/** Where to look for water in the picture: this far from the camera, and this far aside in radians. */
+const WATER_DISTANCES = [1, 3, 5, 7, 9, 11, 13, 15];
+const WATER_ASIDE = [-0.4, -0.2, 0, 0.2, 0.4];
 /** Kept free around the line of sight, in metres. Less than people keep from walls. */
 const MARGIN = 0.3;
 /** Where the bird will be when the person looks for it, in seconds. */
@@ -74,8 +78,8 @@ const LABELS: Record<NonNullable<CloseUp['kind']>, { text: string; background: s
   peck: { text: 'EEEK!', background: '#ff4f5e', color: '#fff' },
 };
 
-/** Whether the straight line between two points passes a box, grown by the margin. */
-function isBlocked(from: THREE.Vector3, to: THREE.Vector3, { x, z, width, depth, height }: Building): boolean {
+/** Whether the straight line between two points passes a box, grown by the margin. Water always lies lower. */
+function isBlocked(from: THREE.Vector3, to: THREE.Vector3, { x, z, width, depth, height, base = -Infinity }: Building): boolean {
   let enter = 0;
   let leave = 1;
   const clip = (start: number, end: number, min: number, max: number) => {
@@ -89,7 +93,7 @@ function isBlocked(from: THREE.Vector3, to: THREE.Vector3, { x, z, width, depth,
   };
   clip(from.x, to.x, x - width / 2 - MARGIN, x + width / 2 + MARGIN);
   clip(from.z, to.z, z - depth / 2 - MARGIN, z + depth / 2 + MARGIN);
-  clip(from.y, to.y, -1, height + MARGIN);
+  clip(from.y, to.y, base - MARGIN, height + MARGIN);
   return enter < leave;
 }
 
@@ -145,6 +149,23 @@ export function chooseAngle(victim: Person, toBird: number, people: readonly Per
   return best;
 }
 
+/**
+ * How far the camera has to see at this angle around a person. Water lies lower than the street, so more of it is in the
+ * picture.
+ */
+export function viewDistance(x: number, z: number, angle: number, water: readonly Building[]): number {
+  place(x, z, angle, eye);
+  let ground = 0;
+  for (const aside of WATER_ASIDE) {
+    for (const distance of WATER_DISTANCES) {
+      const pointX = eye.x - Math.sin(angle + aside) * distance;
+      const pointZ = eye.z + Math.cos(angle + aside) * distance;
+      ground = Math.min(ground, groundHeight(pointX, pointZ, water));
+    }
+  }
+  return (FAR * (HEIGHT - ground)) / HEIGHT;
+}
+
 /** From 0, hidden, to 1, in place. A panel that was still open at the hit goes on from where it was, `from`. */
 export function slideAt(age: number, from = 0): number {
   const share = THREE.MathUtils.clamp(Math.min(age, SHOW_TIME - age) / SLIDE_TIME, 0, 1);
@@ -167,6 +188,7 @@ export function createSplatCam({ container, solids, hidden, prepare }: SplatCamO
   const background = new THREE.Color(0xf1e2c8);
   const previousClear = new THREE.Color();
   const wasVisible: boolean[] = [];
+  const water = solids.filter((solid) => solid.water);
   const findCloseUp = createCloseUp();
   let shot = 0;
   let angle = 0;
@@ -200,6 +222,8 @@ export function createSplatCam({ container, solids, hidden, prepare }: SplatCamO
         // Neither somebody who is startled nor somebody from a bench turns to the bird.
         const facing = kind === 'splat' && person.seat < 0 ? Math.atan2(birdX - x, z - birdZ) : person.yaw;
         angle = chooseAngle(person, facing, people, solids);
+        camera.far = viewDistance(x, z, angle, water);
+        camera.updateProjectionMatrix();
       }
       shown = slideAt(age, shownBefore);
       place(x, z, angle, camera.position);

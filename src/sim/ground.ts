@@ -10,6 +10,8 @@ const FALL_DRAG = 1.5;
 
 const WALK_SPEED = 1;
 const BACK_SPEED = 0.4;
+/** Forward and back on water. */
+const PADDLE_SPEED = 0.4;
 /** Weaker forward or back input than this is taken for a slightly tilted stick. */
 const WALK_THRESHOLD = 0.15;
 const WALK_TURN_RATE = 2.5;
@@ -142,9 +144,23 @@ function roomToCoast(bird: BirdState, speed: number, buildings: readonly Buildin
 export const canStop = (bird: BirdState, speed: number, buildings: readonly Building[]) =>
   roomToCoast(bird, speed, buildings) >= Math.abs(speed) / EDGE_BRAKING;
 
+/** Height of the water at this place, also under a bridge, or -Infinity where there is none. */
+export function waterHeight(x: number, z: number, buildings: readonly Building[]): number {
+  let level = -Infinity;
+  for (const { water, x: atX, z: atZ, width, depth, height } of buildings) {
+    if (water && Math.abs(x - atX) <= width / 2 && Math.abs(z - atZ) <= depth / 2) level = Math.max(level, height);
+  }
+  return level;
+}
+
+/** Whether the bird floats, rather than stands on something dry or on a bridge over the water. */
+export const isOnWater = ({ mode, x, y, z }: BirdState, buildings: readonly Building[]): boolean =>
+  mode === 'walking' && y - STAND_HEIGHT <= waterHeight(x, z, buildings) + ROUNDING;
+
 /** Speed along the heading that the player asks for. */
-function walkingSpeed(climb: number): number {
+function walkingSpeed(climb: number, floats: boolean): number {
   if (Math.abs(climb) < WALK_THRESHOLD) return 0;
+  if (floats) return clamp(climb, -1, 1) * PADDLE_SPEED;
   return clamp(climb, -1, 1) * (climb > 0 ? WALK_SPEED : BACK_SPEED);
 }
 
@@ -168,7 +184,7 @@ export function stepWalk(
   // Ease towards the speed that the walls allow. Easing towards the wanted speed and losing a part of it to the wall
   // in every step would leave a bird that walks along a wall at a crawl.
   const holdsDown = bird.holdsDown && isDownHeld(intent);
-  const wanted = holdsDown ? 0 : walkingSpeed(intent.climb);
+  const wanted = holdsDown ? 0 : walkingSpeed(intent.climb, isOnWater(bird, buildings));
   const free = moveAtWalls(bird, forwardX * wanted, forwardZ * wanted, dt, buildings);
   const possible = free.vx * forwardX + free.vz * forwardZ;
   const eased = ease(bird.speed, possible, WALK_RESPONSE, dt);

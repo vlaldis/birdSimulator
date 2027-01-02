@@ -14,6 +14,7 @@ import {
   WALK_REACH,
 } from './attack';
 import { stepBird } from './bird';
+import { CHANNEL, EAST, FLOATING, SHORE } from './channel.fixture';
 import type { Building } from './city';
 import { STAND_HEIGHT, START, type BirdIntent, type BirdState } from './flight';
 import { SEAT_BEHIND } from './people';
@@ -65,7 +66,7 @@ const playerWith = (bird: Partial<BirdState>): Player => ({
 
 /** Birds fly towards -Z from the origin. Everybody stands still, and the targets are already marked. */
 function game(people: Person[], birds: Partial<BirdState>[] = [{}], solids: Building[] = []): Game {
-  const life = { random: { seed: 1 }, people, drops: [], splats: [], nextId: 0 };
+  const life = { random: { seed: 1 }, people, drops: [], splats: [], ripples: [], nextId: 0 };
   const result = { life, players: birds.map(playerWith), solids };
   mark(result);
   return result;
@@ -564,5 +565,81 @@ describe('two players with the same target', () => {
     expect(current.players.map(({ attack }) => attack.target)).toEqual([0, -1]);
     expect(current.players.map(({ score }) => score.pecks)).toEqual([1, 0]);
     expect(current.life.people[0]!.provokedBy).toBe(0);
+  });
+});
+
+describe('around a river', () => {
+  const overRiver = (more: Partial<BirdState>): Partial<BirdState> => ({ x: 30, y: 2, z: 0, yaw: Math.PI, ...more });
+  const river = [...CHANNEL];
+
+  it('reaches everybody who is marked on a quay or a bridge, from the water and from the street', () => {
+    const missed: string[] = [];
+    const marked = { quay: 0, bridge: 0 };
+    const attackFrom = (place: keyof typeof marked, person: Person, bird: Partial<BirdState>) => {
+      const current = game([person], [bird], river);
+      if (current.players[0]!.attack.target < 0) return;
+      marked[place]++;
+      press(current);
+      finishSwoops(current);
+      if (current.players[0]!.attack.target !== 0) missed.push(JSON.stringify({ person: [person.x, person.z], bird }));
+    };
+    for (const speed of [10, 14, 20])
+      for (const pitch of [-0.3, 0, 0.4])
+        for (const y of [-2, -0.5, 1, 2, 5])
+          for (const from of [-7, -2, 3]) {
+            attackFrom('quay', personAt(0, 32, SHORE + 0.6), overRiver({ y, z: from, speed, pitch }));
+            attackFrom('bridge', personAt(0, 4, 2), overRiver({ x: 15 + from, y, yaw: -EAST, speed, pitch }));
+          }
+    expect(missed).toEqual([]);
+    expect(Math.min(...Object.values(marked))).toBeGreaterThan(20);
+  });
+
+  it('marks nobody on the bridge above the bird', () => {
+    for (const from of [6, 4, 2])
+      for (const y of [-2.5, -1.5, -0.8])
+        for (const pitch of [0, 0.5])
+          expect(targetOf([personAt(0, 0, 4)], overRiver({ x: from, y, z: 4, yaw: -EAST, pitch, speed: 10 }), river)).toBe(-1);
+  });
+
+  it('marks nobody while the bird floats, however close, and does on the quay and the bridge', () => {
+    const close = [personAt(0, 30, SHORE + 0.2), personAt(1, 0, 4.5)];
+    const walking = { ...WALKING, yaw: Math.PI, x: 30 };
+    expect(targetOf(close, { ...FLOATING, yaw: Math.PI, z: SHORE - 0.2 }, river)).toBe(-1);
+    expect(targetOf(close, { ...FLOATING, yaw: Math.PI, x: 0, z: 4 }, river)).toBe(-1);
+    expect(targetOf([personAt(0, 30, SHORE + 0.9)], { ...walking, z: SHORE + 0.2 }, river)).toBe(0);
+    expect(targetOf(close, { ...walking, x: 0, z: 4 }, river)).toBe(1);
+  });
+
+  it('keeps the size of the water, and has it as the ground between posts', () => {
+    const post: Building = { x: 30, z: 9, width: 0.2, depth: 0.2, height: 4, post: true };
+    const map = mapForAttack([...river, post]);
+    for (const near of [map.near, map.roomy, map.posts]) {
+      expect(near(30, 0).filter(({ water }) => water)).toEqual(CHANNEL.filter(({ water }) => water));
+    }
+    expect(map.posts(30, 0)).toHaveLength(2);
+    expect(map.posts(30, 0).find((solid) => solid.post)!.width).toBeCloseTo(0.4);
+  });
+
+  it('turns past a post that stands in the channel, also below the street', () => {
+    for (const y of [-2, 1]) {
+      const crashes = (helpFor: number) => {
+        const post: Building = { x: 36, z: 0.05, width: 0.24, depth: 0.24, height: 3, post: true };
+        const current = game([], [overRiver({ y, yaw: EAST })], [...river, post]);
+        const [player] = current.players as [Player];
+        player.attack.helpFor = helpFor;
+        for (let i = 0; i < 40; i++) step(current);
+        return player.bird.mode === 'falling';
+      };
+      expect(crashes(0)).toBe(true);
+      expect(crashes(HELP_TIME)).toBe(false);
+    }
+  });
+
+  it('leaves the turn to the player where there is water but no post', () => {
+    const current = game([], [overRiver({ y: -2, yaw: EAST })], river);
+    const [player] = current.players as [Player];
+    player.attack.helpFor = HELP_TIME;
+    const intent = { ...NOTHING, turn: 1 };
+    expect(steerAttack(current.life, player, intent, mapForAttack(river), STEP)).toBe(intent);
   });
 });

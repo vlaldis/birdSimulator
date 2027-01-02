@@ -69,7 +69,10 @@ const PECK_REACH = 0.7;
 /** A walking bird pecks anybody whose middle is this close ahead. */
 export const WALK_REACH = 0.9;
 const WALK_ANGLE = 0.9;
-/** A bird higher than this stands on a roof or a lamp, far above everybody. Lower ones may stand on a bench or a bin. */
+/**
+ * A bird higher than this stands on a roof or a lamp, far above everybody. Lower ones may stand on a bench or a bin. One
+ * below the street floats on a river, far below everybody.
+ */
 const STREET_HEIGHT = 1;
 
 /** Turning speed per radian off the course, and how far the nose leads the wanted pitch, which it follows slowly. */
@@ -83,17 +86,18 @@ export interface AttackSolids {
   readonly near: SolidsNear;
   /** A little larger than they are, for the trials. */
   readonly roomy: SolidsNear;
-  /** Only trunks and lamps, also a little larger, for turning past them. */
+  /** Trunks and lamps, also a little larger, for turning past them, and the water as the ground. */
   readonly posts: SolidsNear;
 }
 
+/** Water stays as it is, because it is the ground and nothing to keep away from. */
 const widen = (solids: readonly Building[], room: number): Building[] =>
-  solids.map((solid) => ({ ...solid, width: solid.width + 2 * room, depth: solid.depth + 2 * room }));
+  solids.map((solid) => solid.water ? solid : ({ ...solid, width: solid.width + 2 * room, depth: solid.depth + 2 * room }));
 
 export const mapForAttack = (solids: readonly Building[]): AttackSolids => ({
   near: mapSolids(solids),
   roomy: mapSolids(widen(solids, TRIAL_ROOM)),
-  posts: mapSolids(widen(solids.filter(({ post }) => post), DODGE_ROOM)),
+  posts: mapSolids(widen(solids.filter(({ post, water }) => post || water), DODGE_ROOM)),
 });
 
 export const createAttack = (): Attack => ({ phase: 'idle', age: 0, cooldown: 0, target: -1, returnYaw: null, helpFor: 0 });
@@ -241,7 +245,7 @@ function chooseTarget(
   { near, roomy }: AttackSolids,
 ): number {
   const isWalking = bird.mode === 'walking';
-  if (!canAttack(bird) || (isWalking && bird.y > STREET_HEIGHT)) return -1;
+  if (!canAttack(bird) || (isWalking && (bird.y > STREET_HEIGHT || bird.y < 0))) return -1;
   // Measured to the feet; `ratingOf` measures exactly.
   const reach = (isWalking ? WALK_REACH : SWOOP_RANGE) + SEAT_BEHIND;
   const ratingOf = (person: Person) => {
@@ -308,9 +312,11 @@ function passesPosts(bird: BirdState, intent: BirdIntent, posts: readonly Buildi
   return true;
 }
 
+const isPost = ({ post }: Building) => post;
+
 /** The same intent, or one with the nearest turn that gets past the posts, if there is any. */
 function dodgePosts(bird: BirdState, intent: BirdIntent, posts: readonly Building[]): BirdIntent {
-  if (posts.length === 0 || passesPosts(bird, intent, posts)) return intent;
+  if (!posts.some(isPost) || passesPosts(bird, intent, posts)) return intent;
   for (let change = DODGE_STEP; change <= 2; change += DODGE_STEP) {
     for (let side = -1; side <= 1; side += 2) {
       const turn = intent.turn + side * change;

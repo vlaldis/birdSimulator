@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { stepBird } from '../sim/bird';
 import type { Building } from '../sim/city';
+import { groundHeight } from '../sim/collision';
 import { BIRD_RADIUS, STAND_HEIGHT, START, type BirdMode, type BirdState } from '../sim/flight';
 import { BROAD_SOLIDS, solidsNear } from '../sim/solids';
 import { createChaseCamera, LOOK_FULL_ANGLE, LOOK_MIN_DISTANCE, MAX_SHIFT_SPEED, type ChasePose } from './chase-camera';
@@ -26,16 +27,16 @@ const distance = ({ position }: ChasePose, bird: BirdState) =>
   Math.hypot(position.x - bird.x, position.y - bird.y, position.z - bird.z);
 
 /** Free space between a point and the nearest face; negative inside. */
-const gapTo = ({ x, z, width, depth, height }: Building, point: ChasePose['position']) =>
-  Math.max(Math.abs(point.x - x) - width / 2, Math.abs(point.z - z) - depth / 2, point.y - height);
+const gapTo = ({ x, z, width, depth, height, base = -Infinity }: Building, point: ChasePose['position']) =>
+  Math.max(Math.abs(point.x - x) - width / 2, Math.abs(point.z - z) - depth / 2, point.y - height, base - point.y);
 
 /** True when the line from the bird to the camera passes through the building. */
-function blocked({ position }: ChasePose, bird: BirdState, { x, z, width, depth, height }: Building): boolean {
+function blocked({ position }: ChasePose, bird: BirdState, { x, z, width, depth, height, base = -Infinity }: Building): boolean {
   let enter = 0;
   let leave = 1;
   for (const [from, to, min, max] of [
     [bird.x, position.x, x - width / 2, x + width / 2],
-    [bird.y, position.y, 0, height],
+    [bird.y, position.y, base, height],
     [bird.z, position.z, z - depth / 2, z + depth / 2],
   ] as const) {
     if (from === to) {
@@ -63,15 +64,18 @@ function offCentre({ position, target }: ChasePose, bird: BirdState): number {
 
 /** Reports the first thing that is wrong with a picture, and counts the frames in which the bird is hidden. */
 function createJudge(solids: readonly Building[]) {
+  const water = solids.filter((solid) => solid.water);
+  const walls = solids.filter((solid) => !solid.water);
   let hidden = 0;
   return (pose: ChasePose, bird: BirdState, look: LookAngles): string | null => {
     const { position } = pose;
-    if (position.y < LOWEST) return `${position.y} m above the ground`;
+    const above = position.y - groundHeight(position.x, position.z, water);
+    if (above < LOWEST) return `${above} m above the ground`;
     if (distance(pose, bird) < nearestAllowed(look) - 1e-9) return `${distance(pose, bird)} m from the bird`;
     // Half of the vertical field of view is 32.5 degrees.
     if (offCentre(pose, bird) > 32 * DEGREE) return `${offCentre(pose, bird) / DEGREE} degrees off the centre`;
     let isHidden = false;
-    for (const solid of solids) {
+    for (const solid of walls) {
       if (Math.abs(solid.x - bird.x) > 12 || Math.abs(solid.z - bird.z) > 12) continue;
       if (gapTo(solid, position) <= NEAR_PLANE_REACH) return `${gapTo(solid, position)} m from a building`;
       isHidden ||= blocked(pose, bird, solid);
@@ -218,7 +222,7 @@ describe('looking around with the chase camera', () => {
 
   it('cuts to a clear place when the camera got stuck behind a house', () => {
     // Found among 1700 trips: without the cut, a house hides the bird for too long in each of these.
-    const shifts = [275, 714, 969, 1010, 1276].map((seed) => {
+    const shifts = [275, 714, 969, 1010, 1036].map((seed) => {
       const trip = travel(seed);
       expect(trip.problem, `seed ${seed}`).toBeNull();
       return trip.furthestShift;

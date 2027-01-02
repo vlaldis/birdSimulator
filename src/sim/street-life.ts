@@ -120,13 +120,26 @@ export interface Player {
   attack: Attack;
 }
 
+/** A ring that spreads over water. */
+export interface Ripple {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  /** How strong it is: 1 is that of a bird. */
+  size: number;
+  age: number;
+}
+
 /** What all players share. */
 export interface StreetLife {
   random: RandomState;
   people: Person[];
   drops: Drop[];
   splats: Splat[];
-  /** Id for the next drop or splat. */
+  /** The oldest first. */
+  ripples: Ripple[];
+  /** Id for the next drop, splat or ripple. */
   nextId: number;
 }
 
