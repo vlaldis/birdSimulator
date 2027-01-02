@@ -25,7 +25,7 @@ The source of truth for what the game should be. Agents decide open details in t
 - The look is colourful, stylised low-poly. Models and animations are generated in code. See "Look and animation".
 - The first bird is the nanday conure.
 
-The web version is built, but not published on the internet yet. The river is built; its lakes, waterfalls and water works are planned. The split screen is planned and not built yet.
+The web version, the split screen and the river are planned and not built yet.
 
 ## Look and animation
 
@@ -43,6 +43,7 @@ Approved by the owner.
 
 Chosen by agents, not by the owner. Change them when the owner says otherwise.
 
+- What is built by now, newer than the last sentence of "Requirements": the web version, not published on the internet yet, and the river without its lakes, waterfalls and water works. The split screen is not built yet.
 - One player, later also two on a split screen; third-person camera, 3D, comic and non-gory tone.
 - Eating restores energy and refills the ammunition for pooping, which ties food to the main goal.
 - Until there is food, pooping needs no ammunition. At most one drop every 0.4 s.
