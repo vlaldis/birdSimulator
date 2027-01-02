@@ -85,7 +85,7 @@ export function releaseDrop(
 const timeToHeight = ({ y, vy }: Drop, height: number) =>
   (vy + Math.sqrt(Math.max(0, vy * vy + 2 * GRAVITY * (y - height)))) / GRAVITY;
 
-/** Seconds until a drop from below rises to a height, or Infinity. */
+/** Seconds until a drop from below rises to a height, or Infinity. Negative for a drop that is already above it. */
 function timeToRise({ y, vy }: Drop, height: number): number {
   const left = vy * vy - 2 * GRAVITY * (height - y);
   return vy > 0 && left >= 0 ? (vy - Math.sqrt(left)) / GRAVITY : Infinity;
@@ -164,8 +164,9 @@ function findImpact(drop: Drop, solids: readonly Building[]): void {
       const seconds = Math.max(0, timeToHeight(drop, height));
       if (seconds < leave && seconds < impact.seconds) setImpact(seconds, 0, 1, 0, Math.min(width, depth));
     } else if (base !== undefined && heightThere < base) {
+      // One that is on its way down has passed this height before it got here, and stays below.
       const seconds = timeToRise(drop, base);
-      if (seconds < leave && seconds < impact.seconds) setImpact(seconds, 0, -1, 0, Math.min(width, depth));
+      if (seconds >= start && seconds < leave && seconds < impact.seconds) setImpact(seconds, 0, -1, 0, Math.min(width, depth));
     } else if (enterX > slab.enter) {
       setImpact(start, -Math.sign(drop.vx), 0, 0, Math.min(depth, height - (base ?? 0)));
     } else if (drop.vz !== 0) {

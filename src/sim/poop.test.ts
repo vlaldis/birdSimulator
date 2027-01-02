@@ -277,6 +277,14 @@ describe('over a river', () => {
     expect(life.player.score.streak).toBe(1);
   });
 
+  it('falls past the side of a bridge and under it, also when it was thrown up', () => {
+    const life = createLife();
+    const bird = over({ x: BRIDGE + 8.5, y: 2, z: 4, yaw: -EAST, pitch: 0.3, speed: 9 });
+    drop(life, bird, CHANNEL);
+    expect(life.splats).toEqual([]);
+    expect(life.ripples[0]!.x).toBeLessThan(BRIDGE);
+  });
+
   it.each([
     ['a bank', { y: -1, z: 5, yaw: Math.PI, speed: 14 }, { nz: -1, z: SHORE, room: 4.5 }],
     ['the side of a bridge', { x: BRIDGE + 2, y: -0.1, z: 4, yaw: -EAST, speed: 20 }, { nx: 1, x: BRIDGE, room: 0.5 }],
@@ -292,6 +300,7 @@ describe('over a river', () => {
     const between = (from: number, to: number) => from + nextRandom(random) * (to - from);
     const found = { water: 0, street: 0, side: 0, underside: 0 };
     let furthest = 0;
+    let soonest = Infinity;
     for (let i = 0; i < 3000; i++) {
       const isLow = i % 2 === 0;
       const bird = over({
@@ -308,12 +317,14 @@ describe('over a river', () => {
       drop(life, bird, CHANNEL);
       const mark = life.splats[0] ?? life.ripples[0]!;
       furthest = Math.max(furthest, Math.hypot(mark.x - landing.x, mark.y - landing.y, mark.z - landing.z));
+      soonest = Math.min(soonest, landing.seconds);
       if (life.ripples.length > 0) found.water++;
       else if (landing.ny === 1) found.street++;
       else if (landing.ny === -1) found.underside++;
       else found.side++;
     }
     expect(furthest).toBeLessThan(1e-6);
+    expect(soonest).toBeGreaterThanOrEqual(0);
     expect(Math.min(...Object.values(found))).toBeGreaterThan(20);
   });
 
