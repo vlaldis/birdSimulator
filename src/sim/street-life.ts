@@ -5,7 +5,7 @@ import type { RandomState } from './random';
 
 export interface Person {
   id: number;
-  /** Where the feet are. People always walk at y = 0. */
+  /** Where the feet are, also of those who sit. People always walk at y = 0. */
   x: number;
   z: number;
   yaw: number;
@@ -14,13 +14,19 @@ export interface Person {
   previousZ: number;
   previousYaw: number;
   speed: number;
-  /** Speed of an undisturbed walk. */
+  /** Speed of an undisturbed walk; 0 for somebody with a seat. */
   walkSpeed: number;
-  /** Nodes of the walking graph. */
+  /** Nodes of the walking graph; -1 for somebody with a seat. */
   from: number;
   to: number;
   /** Metres to the right of the line between the nodes. */
   side: number;
+  /**
+   * Index of their place in `SEATS`, or -1 for a walker. They sit whenever `reaction` is 'none', see `isSeated`, and
+   * stand in front of the bench during a reaction. They always face the road.
+   */
+  seat: number;
+  /** When standing. */
   height: number;
   /** Non-negative integer from which the renderer derives the appearance. It never affects the rules. */
   look: number;
@@ -62,6 +68,8 @@ export interface Splat {
   nx: number;
   ny: number;
   nz: number;
+  /** Smaller side of the face that it lies on, in metres, so that it is not drawn larger than a bench. */
+  room: number;
   age: number;
 }
 

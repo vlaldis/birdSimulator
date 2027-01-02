@@ -6,18 +6,20 @@ import { createBird } from '../../src/render/bird/model';
 import { NANDAY } from '../../src/render/bird/species';
 import { createBuildings, NEAR_DISTANCE } from '../../src/render/city/buildings';
 import { addSmallShadows, createEnvironment } from '../../src/render/city/environment';
+import { createFurniture } from '../../src/render/city/furniture';
 import { createGround } from '../../src/render/city/ground';
 import { styleOf } from '../../src/render/city/style';
 import { createPeopleView } from '../../src/render/people/people';
 import { createPoopView } from '../../src/render/poop/poop';
 import { createSplatCam } from '../../src/render/poop/splat-cam';
 import { CITY } from '../../src/sim/city';
-import { CITY_DESIGN, SOLIDS } from '../../src/sim/city-design';
+import { CITY_DESIGN } from '../../src/sim/city-design';
 import { START, type BirdState } from '../../src/sim/flight';
 import type { Landing, StreetLife } from '../../src/sim/street-life';
 import { createAttack } from '../../src/sim/attack';
 import { MAX_DROPS, MAX_SPLATS } from '../../src/sim/poop';
 import { createScore } from '../../src/sim/score';
+import { FURNITURE, SOLIDS } from '../../src/sim/solids';
 import { createStreetLife } from '../../src/sim/world';
 import type { Preview } from './preview';
 
@@ -185,6 +187,7 @@ function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[])
       nx: 0,
       ny: 1,
       nz: 0,
+      room: 14,
       age: i < MAX_SPLATS - 2 ? 5 : 0.2,
     })),
     nextId: MAX_DROPS + MAX_SPLATS,
@@ -194,6 +197,7 @@ function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[])
   const state: BirdState = { ...START };
   const people = createPeopleView();
   const poop = createPoopView();
+  const furniture = createFurniture(FURNITURE);
   const marker = createTargetMarker();
   const attack = { ...createAttack(), target: 0 };
   const bird = new THREE.Group();
@@ -202,7 +206,7 @@ function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[])
   const loose = createLooseFeathers(NANDAY, SOLIDS).object;
   bird.add(model.object, loose, createContactSpot(NANDAY, SOLIDS).object);
   bird.visible = false;
-  scene.add(people.object, poop.object, marker.object, bird);
+  scene.add(people.object, poop.object, marker.object, furniture.object, bird);
 
   let buildings: ReturnType<typeof createBuildings>;
   const splatCam = createSplatCam({
@@ -210,7 +214,8 @@ function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[])
     solids: SOLIDS,
     hidden: [...backdrop, bird, poop.marker, marker.object],
     prepare(camera) {
-      people.update(life.people, camera, 1);
+      people.update(life.people, camera, 1, 0);
+      furniture.update(camera, camera.position, 0);
       buildings.update(camera.position, undefined, 'simple');
     },
   });
@@ -218,8 +223,9 @@ function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[])
     /** Only where it is counted, because it would hide the city. */
     showBird: () => (bird.visible = true),
     update(camera: THREE.Camera) {
+      furniture.update(camera, camera.position, 0);
       model.object.position.copy(camera.position).add(camera.getWorldDirection(new THREE.Vector3()));
-      people.update(life.people, camera, 1);
+      people.update(life.people, camera, 1, 0);
       poop.update(life, landing, 0);
       // Somebody in the picture is marked, so that the marker is drawn.
       const ahead = camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(8).add(camera.position);

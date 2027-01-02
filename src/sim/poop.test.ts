@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CITY, type Building } from './city';
 import { STAND_HEIGHT, START, type BirdState } from './flight';
-import { averageSpeed, createPeople, stepPeople } from './people';
+import { averageSpeed, bodyBehind, createPeople, SEAT_BEHIND, stepPeople } from './people';
 import {
   COOLDOWN,
   DIRTY_TIME,
@@ -420,6 +420,77 @@ describe('aim assist', () => {
   });
 });
 
+describe('a drop and somebody on a bench', () => {
+  const bench: Building = { x: 0, z: -12, width: 1.6, depth: 0.4, height: 0.45 };
+  const sitter = (more: Partial<Person> = {}) => personAt(0.4, -11.65, { seat: 0, from: -1, to: -1, walkSpeed: 0, yaw: Math.PI, ...more });
+
+  it('passes over them where it would hit somebody who stands', () => {
+    const hitsWhen = (more: Partial<Person>) => {
+      // Dirty, so that the drop is not bent to them.
+      const person = personAt(0, -6.97, { seat: 0, walkSpeed: 0, dirtyFor: 45, ...more });
+      person.z -= bodyBehind(person);
+      const life = createLife([person]);
+      drop(life, flying({ y: 3.37 }));
+      return life.people[0]!.reactionAge === 0 && life.people[0]!.provokedBy === 0;
+    };
+    expect(hitsWhen({})).toBe(false);
+    expect(hitsWhen({ seat: -1 })).toBe(true);
+    expect(hitsWhen({ reaction: 'startled', reactionAge: 1 })).toBe(true);
+  });
+
+  it('reaches as far around the body as around a walker, which is behind the feet', () => {
+    const hitsAt = (x: number, z: number, more: Partial<Person> = {}) => {
+      const life = createLife([sitter({ dirtyFor: 45, ...more })]);
+      drop(life, flying({ x, y: 6, z: z - 0.1, speed: 0 }), [bench]);
+      return life.splats.length === 0;
+    };
+    const body = -11.65 - SEAT_BEHIND;
+    expect([-0.69, 0.69].map((aside) => hitsAt(0.4, body + aside))).toEqual([true, true]);
+    expect([-0.71, 0.71].map((aside) => hitsAt(0.4, body + aside))).toEqual([false, false]);
+    expect(hitsAt(0.4, -11.65 + 0.69, { reaction: 'startled', reactionAge: 1 })).toBe(true);
+  });
+
+  it('is bent to them and hits as the marker says, also while they are startled', () => {
+    const wrong: string[] = [];
+    for (const y of [4, 6, 15, 40]) {
+      for (const aside of [-1, 0, 1]) {
+        for (const reaction of ['none', 'startled'] as const) {
+          for (const reactionAge of reaction === 'none' ? [0] : [0.1, 1.5, 2.9]) {
+            const landing = emptyLanding();
+            const bird = flying({ y, x: 0.4 + aside });
+            predictLanding(bird, [], [], landing);
+            const life = createLife([sitter({ reaction, reactionAge })]);
+            bird.z = -11.65 - landing.z;
+            predictLanding(bird, life.people, [bench], landing);
+            releaseFrom(life, bird, [bench]);
+            while (life.drops.length > 0) {
+              stepPeople(life, [], life.players, DT);
+              stepPoop(life, life.players, [bench], DT);
+            }
+            const hits = life.player.score.hits;
+            if (hits !== 1 || !landing.willHit) wrong.push(JSON.stringify({ y, aside, reaction, reactionAge, hits, said: landing.willHit }));
+          }
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('notes how much room there is for the splat', () => {
+    const roomAt = (x: number, z: number, y = 6) => {
+      const life = createLife();
+      drop(life, flying({ x, y, z: z - 0.1, speed: 0 }), [bench, house]);
+      return life.splats[0]!.room;
+    };
+    expect(roomAt(0, -12)).toBe(0.4);
+    expect(roomAt(0, -30, 15)).toBe(16);
+    expect(roomAt(0, 0)).toBeGreaterThan(5);
+    const life = createLife();
+    drop(life, flying({ y: 24 }), [house]);
+    expect(life.splats[0]).toMatchObject({ nz: 1, room: 10 });
+  });
+});
+
 describe('predictLanding', () => {
   const solids = [
     ...CITY,
@@ -457,7 +528,7 @@ describe('predictLanding', () => {
     const people = createPeople(createWalkGraph(CITY), 1200, random).map((person) => ({ ...person, speed: 0 }));
     const landing = emptyLanding();
     let hits = 0;
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < 400; i++) {
       const bird = flying({
         x: Math.round(nextRandom(random) * 10 - 5) * 30 + nextRandom(random) * 12 - 6,
         y: 5 + 30 * nextRandom(random),

@@ -3,6 +3,12 @@ import type { Building } from './city';
 /** Between two buildings: a pavement, the road and a pavement. */
 export const STREET = 14;
 export const PAVEMENT = 3.5;
+/** From the wall to the line that people walk along. They keep to the wall side, and the furniture to the kerb side. */
+export const WALK_LINE = 1.55;
+/** Where furniture stands, measured from the wall. */
+export const FURNITURE_STRIP = { min: 2.85, max: 3.4 } as const;
+/** How far from the middle of a side of a block it may stand, which keeps corners and zebras free. */
+export const FURNITURE_REACH = 6;
 /** Distance from the middle of a crossing along a street. */
 export const ZEBRA_START = 5.7;
 /** Size along the street. */
@@ -15,7 +21,7 @@ export interface WalkNode {
 }
 
 /** Sides of a block, clockwise seen from above: the direction out of the block, and the direction of the walk. */
-const SIDES = [
+export const SIDES = [
   { outX: 0, outZ: -1, alongX: 1, alongZ: 0 },
   { outX: 1, outZ: 0, alongX: 0, alongZ: 1 },
   { outX: 0, outZ: 1, alongX: -1, alongZ: 0 },
@@ -25,7 +31,7 @@ const SIDES = [
 const sortedUnique = (values: readonly number[]) => [...new Set(values)].sort((a, b) => a - b);
 
 /**
- * Where people walk: a loop around every block, in the middle of its pavement, and links over the zebras between
+ * Where people walk: a loop around every block, `WALK_LINE` from its walls, and links over the zebras between
  * blocks. Takes a regular grid of buildings, without the chimneys and other boxes on their roofs.
  */
 export function createWalkGraph(buildings: readonly Building[]): readonly WalkNode[] {
@@ -46,8 +52,8 @@ export function createWalkGraph(buildings: readonly Building[]): readonly WalkNo
     const column = columns.indexOf(x);
     const row = rows.indexOf(z);
     const first = nodes.length;
-    const loopX = (width + PAVEMENT) / 2;
-    const loopZ = (depth + PAVEMENT) / 2;
+    const loopX = width / 2 + WALK_LINE;
+    const loopZ = depth / 2 + WALK_LINE;
     const zebraFromCrossing = ZEBRA_START + ZEBRA_LENGTH / 2;
     const zebraX = (width + STREET) / 2 - zebraFromCrossing;
     const zebraZ = (depth + STREET) / 2 - zebraFromCrossing;

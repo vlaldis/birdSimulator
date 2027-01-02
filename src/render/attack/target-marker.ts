@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { BirdState } from '../../sim/flight';
+import { SEAT_BEHIND } from '../../sim/people';
 import type { Attack, Person } from '../../sim/street-life';
+import { drawnHeadHeight, seatedShare } from '../people/seated';
 
 export interface TargetMarker {
   readonly object: THREE.Object3D;
@@ -92,8 +94,15 @@ export function createTargetMarker(): TargetMarker {
   let time = 0;
 
   /** Where the tip of the marker belongs. */
-  const findPlace = ({ x, z, previousX, previousZ, height }: Person, bird: Readonly<BirdState>, alpha: number) => {
-    place.set(previousX + (x - previousX) * alpha, height + ABOVE_HEAD, previousZ + (z - previousZ) * alpha);
+  const findPlace = (person: Person, bird: Readonly<BirdState>, alpha: number) => {
+    const { x, z, previousX, previousZ, yaw } = person;
+    const seated = seatedShare(person);
+    const behind = seated * SEAT_BEHIND;
+    place.set(
+      previousX + (x - previousX) * alpha - Math.sin(yaw) * behind,
+      drawnHeadHeight(person, seated) + ABOVE_HEAD,
+      previousZ + (z - previousZ) * alpha + Math.cos(yaw) * behind,
+    );
     const aside = (low * LOW_ASIDE) / Math.max(Math.hypot(bird.x - place.x, bird.z - place.z), LOW_ASIDE);
     place.x += (bird.x - place.x) * aside;
     place.z += (bird.z - place.z) * aside;

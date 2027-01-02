@@ -7,6 +7,11 @@ export interface Building {
   /** Size along Z. */
   readonly depth: number;
   readonly height: number;
+  /**
+   * A trunk or a lamp. Flight and landings take no notice of its top, which passes below the bird in a moment, and it
+   * does not stop the camera and the drops.
+   */
+  readonly post?: true;
 }
 
 const BLOCK = 30;

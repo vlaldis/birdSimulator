@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { SOLIDS } from './city-design';
 import { STAND_HEIGHT, START, type BirdState, type PlayerIntent } from './flight';
 import { COOLDOWN } from './poop';
 import { nextRandom } from './random';
+import { BROAD_SOLIDS, FURNITURE, SEATS, SOLIDS } from './solids';
 import type { Landing, Person, Player } from './street-life';
 import { createPlayer, createWorld, predictDrop, stepWorld, type World } from './world';
 
@@ -49,6 +49,7 @@ describe('createWorld', () => {
     expect(players).toHaveLength(1);
     expect(players[0]).toMatchObject({ bird: START, cooldown: 0, score: { hits: 0, streak: 0, lastHitPerson: -1 } });
     expect(life.people).toHaveLength(1200);
+    expect(life.people.filter(({ seat }) => SEATS[seat])).toHaveLength(100);
     expect(life).toMatchObject({ drops: [], splats: [], nextId: 0 });
   });
 });
@@ -110,6 +111,20 @@ describe('stepWorld', () => {
     while (world.life.drops.length > 0) stepWorld(world, [NOTHING], STEP);
     const [splat] = world.life.splats;
     for (const key of ['x', 'y', 'z', 'nx', 'ny', 'nz'] as const) expect(splat![key]).toBeCloseTo(landing[key], 6);
+  });
+
+  it('drops through the trunk of a tree, and says so', () => {
+    const { box } = FURNITURE.find(({ kind }) => kind === 'tree')!;
+    expect(BROAD_SOLIDS).not.toContain(box);
+    const world = worldWith({ x: box.x, y: 9, z: box.z, speed: 0 });
+    const landing = emptyLanding();
+    world.life.people = [];
+    predictDrop(world.players[0]!.bird, world.life, landing);
+    expect(landing.ny).toBe(1);
+    expect(landing.y).toBeCloseTo(0, 9);
+    stepWorld(world, [DROP], STEP);
+    while (world.life.drops.length > 0) stepWorld(world, [NOTHING], STEP);
+    expect(world.life.splats[0]!.y).toBeCloseTo(0, 9);
   });
 
   it('counts a person who was predicted to be hit', () => {

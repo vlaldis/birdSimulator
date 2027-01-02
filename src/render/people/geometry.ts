@@ -35,10 +35,13 @@ export const PAINT = {
   dark: 11,
   poop: 12,
   poopCentre: 13,
+  paper: 14,
 } as const;
 
 /** Values outside the bits of `OPTION`, for parts that everyone has or that come and go. */
 export const ALWAYS = 0;
+/** A newspaper, which the shader also shrinks to a phone. Only for people who sit. */
+export const READING = 29;
 export const SPLAT = 30;
 export const SHOUT = 31;
 
@@ -308,7 +311,20 @@ export function createNearPerson(): THREE.InstancedBufferGeometry {
   addBox(mesh, { ...bag, option: OPTION.handbag, pivot: [0.15, 1, 0] }, [0.165, 0.72, -0.13], [0.24, 0.92, 0.13], 0.015);
 
   addSplat(mesh);
+  addNewspaper(mesh);
   return mesh.build();
+}
+
+/** Two pages with a picture and a headline on the outside, held in front of the chest. */
+function addNewspaper(mesh: PersonBuilder): void {
+  const part = { joint: JOINT.body, option: READING, paint: PAINT.paper, pivot: [0, 1.13, -0.33] as const };
+  const at = (x: number, y: number, out = 0): Point => [x, y, -0.27 - (y - 0.99) * 0.35 - 0.05 * (1 - Math.abs(x) / 0.21) - out];
+  for (const side of [-1, 1]) {
+    mesh.quad({ ...part, shade: side < 0 ? 1 : 0.9 }, at(Math.max(side * 0.21, 0), 0.99), at(Math.min(side * 0.21, 0), 0.99), at(Math.min(side * 0.21, 0), 1.28), at(Math.max(side * 0.21, 0), 1.28));
+  }
+  const print = { ...part, paint: PAINT.dark };
+  mesh.quad(print, at(0.18, 1.21, 0.004), at(0.03, 1.21, 0.004), at(0.03, 1.25, 0.004), at(0.18, 1.25, 0.004));
+  mesh.quad(print, at(-0.04, 1.08, 0.004), at(-0.17, 1.08, 0.004), at(-0.17, 1.22, 0.004), at(-0.04, 1.22, 0.004));
 }
 
 /** A splash on the crown with drips down the head, and another over a shoulder. The shader lifts it onto headwear. */

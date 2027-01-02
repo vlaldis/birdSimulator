@@ -8,7 +8,8 @@ import { createWalkGraph } from '../../sim/streets';
 import { createPlayer } from '../../sim/world';
 import { createFarPerson, createNearPerson, JOINT } from './geometry';
 import { solidityOf } from './in-the-way';
-import { createPeopleView, FADE_END, FADE_START, NEAR_DISTANCE, sincePeck, sizeAt, strideAt } from './people';
+import { createPeopleView, FADE_END, FADE_START, NEAR_DISTANCE, sizeAt, strideAt } from './people';
+import { drawnHeadHeight, seatedShare, sincePeck } from './seated';
 
 const graph = createWalkGraph(CITY);
 
@@ -28,7 +29,7 @@ function drawn(people: Person[]): { near: number; far: number; shadows: number }
   const view = createPeopleView();
   const camera = new THREE.PerspectiveCamera(65, 16 / 9, 0.03, 600);
   camera.position.y = 1;
-  view.update(people, camera, 1);
+  view.update(people, camera, 1, 0);
   const meshes = view.object.children as THREE.Mesh<THREE.InstancedBufferGeometry>[];
   const count = () => meshes.map(({ geometry }) => geometry.instanceCount) as [number, number];
   const [near, far] = count();
@@ -66,7 +67,7 @@ describe('people in front of the bird', () => {
   /** As the shader gets it. */
   function solidity(x: number, z: number, clear?: THREE.Vector3): number {
     const view = createPeopleView();
-    view.update([placed(x, z)], camera, 1, clear);
+    view.update([placed(x, z)], camera, 1, 0, clear);
     const near = (view.object.children[0] as THREE.Mesh).geometry as THREE.InstancedBufferGeometry;
     expect(near.instanceCount).toBe(1);
     return near.getAttribute('form').getW(0);
@@ -141,6 +142,28 @@ describe('view of people', () => {
   });
 });
 
+describe('clock of people on benches', () => {
+  it('only runs by the time of the pictures, so that they go on after a pause where they stopped', () => {
+    const view = createPeopleView();
+    const camera = new THREE.PerspectiveCamera();
+    const clocks = (view.object.children as THREE.Mesh[]).flatMap(({ material, customDepthMaterial }) =>
+      [material as THREE.Material, customDepthMaterial!].map((each) => {
+        const shader = { ...(each.type === 'MeshDepthMaterial' ? THREE.ShaderLib.depth : THREE.ShaderLib.lambert), uniforms: {} };
+        each.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null!);
+        return (shader.uniforms as Record<string, THREE.IUniform<number>>)['clock']!;
+      }),
+    );
+    const after = (dt: number) => {
+      view.update([], camera, 1, dt);
+      return clocks.map(({ value }) => value);
+    };
+    expect(after(0)).toEqual([0, 0, 0, 0]);
+    expect(after(0.5)).toEqual([0.5, 0.5, 0.5, 0.5]);
+    expect(after(0)).toEqual([0.5, 0.5, 0.5, 0.5]);
+    expect(after(0.25)).toEqual([0.75, 0.75, 0.75, 0.75]);
+  });
+});
+
 describe('sincePeck', () => {
   const sincePeckOf = (changes: Partial<Person>) => sincePeck({ ...placed(0, 0), ...changes });
 
@@ -154,6 +177,50 @@ describe('sincePeck', () => {
     expect(sincePeckOf({})).toBe(-1);
     expect(sincePeckOf({ reaction: 'outraged' })).toBe(-1);
     expect(sincePeckOf({ peckSafeFor: 9 })).toBe(-1);
+  });
+});
+
+describe('somebody on a bench', () => {
+  const sitter = (changes: Partial<Person> = {}): Person => ({ ...placed(0, 0), seat: 3, height: 1.8, ...changes });
+  const share = (changes: Partial<Person>) => seatedShare(sitter(changes));
+
+  it('sits until something happens, unlike a walker', () => {
+    expect(share({})).toBe(1);
+    expect(seatedShare(placed(0, 0))).toBe(0);
+  });
+
+  it('jumps up at once and sits down again without a jump in the picture', () => {
+    for (const reaction of ['outraged', 'startled'] as const) {
+      let previous = 1;
+      let lowest = 1;
+      for (let reactionAge = 0; reactionAge < 3; reactionAge += 1 / 60) {
+        const now = share({ reaction, reactionAge });
+        expect(Math.abs(now - previous)).toBeLessThan(0.15);
+        previous = now;
+        lowest = Math.min(lowest, now);
+      }
+      expect(share({ reaction, reactionAge: 0.2 })).toBe(0);
+      expect(lowest).toBe(0);
+      expect(previous).toBeCloseTo(1, 1);
+    }
+  });
+
+  it('stays on their feet when a drop hits them while they are startled', () => {
+    for (const fright of [0.5, 1.5, 2.7]) {
+      let previous = share({ reaction: 'startled', reactionAge: fright });
+      for (let reactionAge = 0; reactionAge < 1; reactionAge += 1 / 60) {
+        const now = share({ reaction: 'outraged', reactionAge, peckSafeFor: PECK_SAFE_TIME - fright - reactionAge });
+        expect(now - previous).toBeLessThan(0.1);
+        expect(previous - now).toBeLessThan(0.15);
+        previous = now;
+      }
+      expect(previous).toBe(0);
+    }
+  });
+
+  it('is lower than on their feet', () => {
+    expect(drawnHeadHeight(sitter(), 0)).toBe(1.8);
+    expect(drawnHeadHeight(sitter(), 1)).toBeCloseTo(1.465);
   });
 });
 

@@ -51,6 +51,10 @@ const ACCENTS = [0xe8c16e, 0xcf3b36, 0x2a7f79, 0xf5ead2, 0x334f8c, 0xe57b2e, 0x6
 const bit = (option: Option) => 2 ** OPTION[option];
 export const hasOption = ({ options }: Look, option: Option) => Math.floor(options / bit(option)) % 2 === 1;
 
+/** The same look without one of its parts. */
+export const without = (look: Look, option: Option): Look =>
+  hasOption(look, option) ? { ...look, options: look.options - bit(option) } : look;
+
 /** Derives an appearance from `Person.look`; the same number always gives the same one. */
 export function lookOf(look: number): Look {
   const random: RandomState = { seed: look };

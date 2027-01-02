@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { SEAT_BEHIND } from '../../sim/people';
 import { DIRTY_TIME, MAX_DROPS } from '../../sim/poop';
 import type { Drop, StreetLife } from '../../sim/street-life';
+import { drawnHeadHeight, sincePeck } from '../people/seated';
 
 export interface Drops {
   readonly object: THREE.Object3D;
@@ -129,11 +131,16 @@ export function createDrops(): Drops {
         addBurst(splat.x, splat.y, splat.z, splat.age, splat.id);
       }
       for (let i = 0; i < people.length; i++) {
-        const { dirtyFor, x, z, height, id } = people[i]!;
+        const person = people[i]!;
+        const { dirtyFor, x, z, yaw, seat, reactionAge, id } = person;
         const age = DIRTY_TIME - dirtyFor;
         if (age >= BURST_TIME) continue;
         normal.copy(UP);
-        addBurst(x, height * HEAD, z, Math.max(age, 0), id);
+        // Where the head was at the hit: somebody startled or hit before had already jumped up from the bench.
+        const wasSeated = seat >= 0 && sincePeck(person) <= reactionAge && reactionAge - age < BURST_TIME / 4 ? 1 : 0;
+        const behind = wasSeated * SEAT_BEHIND;
+        const y = drawnHeadHeight(person, wasSeated) * HEAD;
+        addBurst(x - Math.sin(yaw) * behind, y, z + Math.cos(yaw) * behind, Math.max(age, 0), id);
       }
       object.instanceMatrix.needsUpdate = object.count > 0;
     },

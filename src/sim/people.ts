@@ -1,4 +1,5 @@
 import { clamp, ease, type BirdState } from './flight';
+import { SEAT_HEIGHT, type Seat } from './furniture';
 import { nextRandom, type RandomState } from './random';
 import type { Person, Player, StreetLife } from './street-life';
 import type { WalkNode } from './streets';
@@ -7,9 +8,13 @@ const WALK_SPEED = { min: 1.1, max: 1.7 };
 const HEIGHT = { min: 1.5, max: 1.95 };
 /** Nobody is taller. */
 export const MAX_PERSON_HEIGHT = HEIGHT.max;
-/** Everyone keeps this far to the right of the middle of the pavement, so that people who meet pass each other. */
-const SIDE = { min: 0.3, max: 1.2 };
-/** Nobody gets further from the walking graph. Leaves 0.45 m to the kerb even at its rounded corners. */
+/** From the bench up to the top of the head of somebody who sits, as a share of their height. */
+export const SEATED_BODY = 0.564;
+/** How far the hips and the head of somebody who sits are behind the feet, in metres for everybody. */
+export const SEAT_BEHIND = 0.33;
+/** Everyone keeps this far to the right of the line they walk along, so that people who meet pass each other. */
+const SIDE = { min: 0.3, max: 1 };
+/** Nobody gets further from the walking graph. Leaves 0.55 m to walls and 0.3 m to the furniture. */
 export const MAX_SIDE = SIDE.max;
 const LOOKS = 2 ** 31;
 const START_GAP = 1;
@@ -76,8 +81,32 @@ const between = (random: RandomState, { min, max }: { min: number; max: number }
 /** The same angle in [-PI, PI]. */
 const wrap = (angle: number) => angle - Math.round(angle / (2 * Math.PI)) * 2 * Math.PI;
 
-/** Spreads people evenly over the streets. */
-export function createPeople(graph: readonly WalkNode[], count: number, random: RandomState): Person[] {
+/**
+ * Whether the person sits, now or this many seconds later if nothing else happens to them. Every reaction makes them
+ * jump up, and they sit down when it is over.
+ */
+export const isSeated = ({ seat, reaction, reactionAge }: Person, seconds = 0): boolean =>
+  seat >= 0 &&
+  (reaction === 'none' || reactionAge + seconds >= (reaction === 'outraged' ? OUTRAGE_DURATION : STARTLE_DURATION));
+
+/** Top of the head above the ground, now or later. */
+export const headHeight = (person: Person, seconds = 0): number =>
+  isSeated(person, seconds) ? SEAT_HEIGHT + SEATED_BODY * person.height : person.height;
+
+/** How far the middle of the body and the head are behind the feet, against the yaw: 0 for everybody who stands. */
+export const bodyBehind = (person: Person, seconds = 0): number => (isSeated(person, seconds) ? SEAT_BEHIND : 0);
+
+/**
+ * Spreads people evenly over the streets. The last `sitters` of them sit, each on another one of the `seats`; fewer
+ * when there are not enough seats.
+ */
+export function createPeople(
+  graph: readonly WalkNode[],
+  count: number,
+  random: RandomState,
+  seats: readonly Seat[] = [],
+  sitters = 0,
+): Person[] {
   const links = graph.flatMap((node, from) =>
     node.links.map(({ to }) => {
       const dx = graph[to]!.x - node.x;
@@ -94,15 +123,24 @@ export function createPeople(graph: readonly WalkNode[], count: number, random: 
     const { from, to, dx, dz, length } = link;
     const x = graph[from]!.x + dx * share - (dz / length) * side;
     const z = graph[from]!.z + dz * share + (dx / length) * side;
-    return { from, to, side, x, z, yaw: Math.atan2(dx, -dz) };
+    return { from, to, side, x, z, yaw: Math.atan2(dx, -dz), seat: -1 };
+  };
+  const freeSeats = seats.map((seat, index) => ({ ...seat, index }));
+  const takeSeat = () => {
+    const [{ x, z, yaw, index }] = freeSeats.splice(Math.floor(nextRandom(random) * freeSeats.length), 1) as [
+      (typeof freeSeats)[number],
+    ];
+    return { from: -1, to: -1, side: 0, x, z, yaw, seat: index };
   };
 
   const people: Person[] = [];
+  const walkers = count - Math.min(sitters, seats.length);
   for (let id = 0; id < count; id++) {
-    let start = place();
+    const sits = id >= walkers;
+    let start = sits ? takeSeat() : place();
     const isCrowded = () => people.some(({ x, z }) => (x - start.x) ** 2 + (z - start.z) ** 2 < START_GAP ** 2);
-    for (let i = 1; i < START_ATTEMPTS && isCrowded(); i++) start = place();
-    const walkSpeed = between(random, WALK_SPEED);
+    for (let i = 1; !sits && i < START_ATTEMPTS && isCrowded(); i++) start = place();
+    const walkSpeed = sits ? 0 : between(random, WALK_SPEED);
     people.push({
       id,
       ...start,
@@ -410,23 +448,25 @@ export function averageSpeed(person: Person, seconds: number): number {
 
 /** Stands still until the reaction is over. */
 function stepReaction(person: Person, duration: number, graph: readonly WalkNode[], dt: number): void {
-  face(person.yaw);
-  advance(person, 0, graph, dt);
+  if (person.seat < 0) {
+    face(person.yaw);
+    advance(person, 0, graph, dt);
+  }
   if (person.reactionAge < duration) return;
   person.reaction = 'none';
   person.reactionAge = 0;
 }
 
-/** Stops, and faces the bird that did it to shake a fist at it. */
+/** Stops, and faces the bird that did it to shake a fist at it, except for those in front of a bench. */
 function stepOutrage(person: Person, graph: readonly WalkNode[], bird: BirdState | undefined, dt: number): void {
-  if (bird && person.reactionAge > JUMP_DURATION) {
+  if (bird && person.seat < 0 && person.reactionAge > JUMP_DURATION) {
     const turn = wrap(Math.atan2(bird.x - person.x, person.z - bird.z) - person.yaw);
     person.yaw += clamp(ease(0, turn, FACE_RESPONSE, dt), -TURN_RATE * dt, TURN_RATE * dt);
   }
   stepReaction(person, OUTRAGE_DURATION, graph, dt);
 }
 
-/** Everyone walks on along the streets, around each other and around every bird on the ground. */
+/** Everyone walks on along the streets, around each other and around every bird on the ground, unless they sit. */
 export function stepPeople(
   life: StreetLife,
   graph: readonly WalkNode[],
@@ -448,6 +488,6 @@ export function stepPeople(
     if (person.reaction !== 'none') person.reactionAge += dt;
     if (person.reaction === 'outraged') stepOutrage(person, graph, players[person.provokedBy]?.bird, dt);
     else if (person.reaction === 'startled') stepReaction(person, STARTLE_DURATION, graph, dt);
-    else stepWalker(person, i, life, graph, players, dt);
+    else if (person.seat < 0) stepWalker(person, i, life, graph, players, dt);
   }
 }

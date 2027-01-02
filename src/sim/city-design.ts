@@ -60,7 +60,7 @@ const ROOF_QUARTERS = [
 ] as const;
 
 /** Repeatable values in [0, 1). */
-type Random = () => number;
+export type Random = () => number;
 
 function mixBits(value: number): number {
   let bits = Math.imul(value ^ (value >>> 16), 0x45d9f3b);
@@ -68,9 +68,12 @@ function mixBits(value: number): number {
   return (bits ^ (bits >>> 16)) >>> 0;
 }
 
-/** Seeded by the building itself, so that changing one building does not redesign the others. */
-function randomFor({ x, z, height }: Building): Random {
-  let state = 0;
+/**
+ * Seeded by the building itself, so that changing one building does not redesign the others. Another `salt` gives other
+ * values for the same building.
+ */
+export function randomFor({ x, z, height }: Building, salt = 0): Random {
+  let state = salt;
   for (const value of [x, z, height]) state = mixBits(state + Math.round(value * 10) + 0x9e3779b9);
   return () => {
     state = (state + 0x9e3779b9) >>> 0;
@@ -78,7 +81,7 @@ function randomFor({ x, z, height }: Building): Random {
   };
 }
 
-const between = (random: Random, { min, max }: Range) => min + (max - min) * random();
+export const between = (random: Random, { min, max }: Range) => min + (max - min) * random();
 const integerBetween = (random: Random, { min, max }: Range) => min + Math.floor(random() * (max - min + 1));
 
 function designFloors(height: number, random: Random) {
@@ -179,9 +182,3 @@ export function designCity(buildings: readonly Building[]): readonly BuildingDes
 }
 
 export const CITY_DESIGN = designCity(CITY);
-
-/** Everything the bird collides with: the buildings, followed by all roof units. */
-export const SOLIDS: readonly Building[] = [
-  ...CITY,
-  ...CITY_DESIGN.flatMap((design) => design.roof.map((unit) => unit.box)),
-];

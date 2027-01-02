@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { stepBird } from '../sim/bird';
 import type { Building } from '../sim/city';
-import { SOLIDS } from '../sim/city-design';
 import { BIRD_RADIUS, STAND_HEIGHT, START, type BirdMode, type BirdState } from '../sim/flight';
+import { BROAD_SOLIDS, solidsNear } from '../sim/solids';
 import { createChaseCamera, LOOK_FULL_ANGLE, LOOK_MIN_DISTANCE, MAX_SHIFT_SPEED, type ChasePose } from './chase-camera';
 import { createLookAround, type LookAngles } from './look-around';
 
@@ -166,9 +166,9 @@ describe('looking around with the chase camera', () => {
     let before: [number, number, number] | undefined;
     let state = seed;
     const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
-    const follow = createChaseCamera(SOLIDS);
+    const follow = createChaseCamera(BROAD_SOLIDS);
     const lookAround = createLookAround();
-    const judge = createJudge(SOLIDS);
+    const judge = createJudge(BROAD_SOLIDS);
     let bird: BirdState = START;
     let intent = { turn: 0, climb: 0, takeOff: false };
     let stick = { yaw: 0, pitch: 0, active: false };
@@ -185,7 +185,7 @@ describe('looking around with the chase camera', () => {
         stick = { yaw: turn(6), pitch: turn(2), active };
       }
       const flick = stick.active && random() < 0.01 ? random() * 6 - 3 : 0;
-      bird = stepBird(bird, intent, FRAME, SOLIDS);
+      bird = stepBird(bird, intent, FRAME, solidsNear(bird.x, bird.z));
       modes.add(bird.mode);
       const look = lookAround({ ...stick, yaw: stick.yaw + flick }, bird, FRAME);
       if (Math.abs(look.yaw) > 2.6) front++;
@@ -218,7 +218,7 @@ describe('looking around with the chase camera', () => {
 
   it('cuts to a clear place when the camera got stuck behind a house', () => {
     // Found among 1700 trips: without the cut, a house hides the bird for too long in each of these.
-    const shifts = [242, 560, 982, 1010, 1377].map((seed) => {
+    const shifts = [275, 714, 969, 1010, 1276].map((seed) => {
       const trip = travel(seed);
       expect(trip.problem, `seed ${seed}`).toBeNull();
       return trip.furthestShift;

@@ -3,17 +3,22 @@ import { createAttack } from './attack';
 import { stepBird } from './bird';
 import { CITY } from './city';
 import { START, STAND_HEIGHT, type BirdState } from './flight';
-import { createPeople, OUTRAGE_DURATION, STARTLE_DURATION, stepPeople } from './people';
+import { bodyBehind, createPeople, headHeight, isSeated, OUTRAGE_DURATION, SEAT_BEHIND, STARTLE_DURATION, stepPeople } from './people';
 import { createScore } from './score';
+import { FURNITURE, SEATS } from './solids';
 import type { Person, Player, StreetLife } from './street-life';
 import { createWalkGraph, PAVEMENT, STREET, ZEBRA_LENGTH, ZEBRA_START } from './streets';
 
 const DT = 1 / 60;
 const CLEARANCE = 0.45;
+/** From the middle of a person to the furniture. */
+const FURNITURE_CLEARANCE = 0.25;
 const graph = createWalkGraph(CITY);
 /** Four by four blocks, for a dense crowd. */
 const quarter = CITY.filter(({ x, z }) => Math.abs(x) < 60 && Math.abs(z) < 60);
 const quarterGraph = createWalkGraph(quarter);
+/** Everything around these blocks, and nothing of it elsewhere. */
+const quarterFurniture = FURNITURE.filter(({ box }) => Math.abs(box.x) < 60 && Math.abs(box.z) < 60).map(({ box }) => box);
 
 function createLife(count: number, seed = 1, nodes = graph): StreetLife {
   const random = { seed };
@@ -84,6 +89,13 @@ function misplaced({ x, z }: Person): string | null {
   return (crossX + crossZ) % 2 === 0 && (isInZebra(streetX, streetZ) || isInZebra(streetZ, streetX)) ? null : 'road';
 }
 
+const touchesFurniture = ({ x, z }: Person) =>
+  quarterFurniture.some((box) => {
+    const gapX = Math.max(Math.abs(x - box.x) - box.width / 2, 0);
+    const gapZ = Math.max(Math.abs(z - box.z) - box.depth / 2, 0);
+    return Math.hypot(gapX, gapZ) < FURNITURE_CLEARANCE;
+  });
+
 describe('createPeople', () => {
   const { people } = createLife(1200);
 
@@ -96,7 +108,7 @@ describe('createPeople', () => {
       expect(person.walkSpeed).toBeGreaterThanOrEqual(1.1);
       expect(person.walkSpeed).toBeLessThanOrEqual(1.7);
       expect(person.side).toBeGreaterThanOrEqual(0.3);
-      expect(person.side).toBeLessThanOrEqual(1.2);
+      expect(person.side).toBeLessThanOrEqual(1);
       expect(Number.isInteger(person.look) && person.look >= 0).toBe(true);
       expect(misplaced(person)).toBeNull();
     });
@@ -115,6 +127,63 @@ describe('createPeople', () => {
   });
 });
 
+describe('people on benches', () => {
+  const withSitters = (sitters: number, seats = SEATS): StreetLife => {
+    const random = { seed: 1 };
+    return { random, people: createPeople(graph, 300, random, seats, sitters), drops: [], splats: [], nextId: 0 };
+  };
+
+  it('are the last in the list, each on another seat all over the city, and face the road', () => {
+    const { people } = withSitters(100);
+    expect(people.map(({ id }) => id)).toEqual(people.map((_, i) => i));
+    expect(people.slice(0, 200).every(({ seat, walkSpeed }) => seat === -1 && walkSpeed > 0)).toBe(true);
+    const sitters = people.slice(200);
+    for (const person of sitters) {
+      expect(person).toMatchObject({ ...SEATS[person.seat]!, from: -1, to: -1, speed: 0, walkSpeed: 0 });
+    }
+    expect(new Set(sitters.map(({ seat }) => seat)).size).toBe(100);
+    for (const sign of [-1, 1]) {
+      expect(sitters.filter(({ x }) => x * sign > 0).length).toBeGreaterThan(30);
+      expect(sitters.filter(({ z }) => z * sign > 0).length).toBeGreaterThan(30);
+    }
+  });
+
+  it('are fewer when there are not enough seats, and none without seats', () => {
+    for (const seats of [0, 3]) {
+      const { people } = withSitters(100, SEATS.slice(0, seats));
+      expect(people).toHaveLength(300);
+      expect(people.filter(({ seat }) => seat >= 0)).toHaveLength(seats);
+    }
+  });
+
+  it.each([
+    ['outraged', OUTRAGE_DURATION],
+    ['startled', STARTLE_DURATION],
+  ] as const)('jump up when %s, and sit down again in the same place, also after a save', (reaction, duration) => {
+    let life = withSitters(100);
+    const sitter = life.people[250]!;
+    const before = { ...sitter };
+    expect(isSeated(sitter)).toBe(true);
+    // The bench has the same height for everybody.
+    expect(headHeight({ ...sitter, height: 1.74 })).toBeCloseTo(1.43, 2);
+    expect(bodyBehind(sitter)).toBe(SEAT_BEHIND);
+    Object.assign(sitter, { reaction, provokedBy: 0, dirtyFor: 45, peckSafeFor: 10 });
+    expect(headHeight(sitter)).toBe(sitter.height);
+    expect(bodyBehind(sitter)).toBe(0);
+    expect([isSeated(sitter, duration - 0.01), isSeated(sitter, duration)]).toEqual([false, true]);
+    const bird = { ...START, x: sitter.x + 20, z: sitter.z + 20 };
+    walk(life, duration - 0.1, graph, bird);
+    expect(isSeated(life.people[250]!)).toBe(false);
+    life = JSON.parse(JSON.stringify(life)) as StreetLife;
+    walk(life, 0.2, graph, bird);
+    expect(isSeated(life.people[250]!)).toBe(true);
+    // Still dirty, and never moved or turned.
+    const { dirtyFor, peckSafeFor } = life.people[250]!;
+    expect(life.people[250]).toEqual({ ...before, provokedBy: 0, dirtyFor, peckSafeFor });
+    expect(dirtyFor).toBeCloseTo(45 - duration - 0.1, 1);
+  });
+});
+
 describe('stepPeople', () => {
   it('gives the same result for the same seed after 10 minutes, also from saved data', () => {
     const a = createLife(30, 5, quarterGraph);
@@ -130,7 +199,7 @@ describe('stepPeople', () => {
     // The work itself is long: twenty minutes of a busy quarter.
   }, 30_000);
 
-  it('keeps a dense crowd out of walls and off the road, moving smoothly and apart', () => {
+  it('keeps a dense crowd out of walls, away from furniture and off the road, moving smoothly and apart', () => {
     // About twice as many as in the game.
     const life = createLife(200, 2, quarterGraph);
     const problems = new Set<string>();
@@ -148,6 +217,7 @@ describe('stepPeople', () => {
         if (Math.abs(person.yaw - person.previousYaw) > 4 * DT + 1e-9) problems.add('spin');
       }
       if (steps % 30) return;
+      if (life.people.some(touchesFurniture)) problems.add('furniture');
       life.people.forEach((a, i) => {
         for (let j = i + 1; j < life.people.length; j++) if (distance(a, life.people[j]!) < 0.35) overlaps++;
       });

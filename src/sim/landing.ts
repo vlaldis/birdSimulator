@@ -1,5 +1,5 @@
 import type { Building } from './city';
-import { resolveCollision, resolveWalls } from './collision';
+import { resolveCollision, resolveWalls, supportHeight } from './collision';
 import {
   BIRD_RADIUS,
   CRUISE_SPEED,
@@ -71,8 +71,8 @@ function move(bird: BirdState, dt: number, buildings: readonly Building[]): Bird
   const moved: BirdState = { ...bird, x: free.x, z: free.z };
   if (impact > SOFT_TOUCH) return startFall(moved, { nx: lostX / impact, ny: 0, nz: lostZ / impact }, -impact);
 
-  // Seen from before the move, so that the bird cannot sink through a roof.
-  const standing = surfaceBelow(moved, buildings) + STAND_HEIGHT;
+  // Seen from before the move, so that the bird cannot sink through a roof. Also the top of a lamp holds it.
+  const standing = supportHeight(moved.x, moved.z, bird.y - STAND_HEIGHT, buildings) + STAND_HEIGHT;
   const y = bird.y + vy * dt;
   if (y > standing) return { ...moved, y };
   if (vy < -HARD_TOUCH) return startFall({ ...moved, y: standing }, { nx: 0, ny: 1, nz: 0 }, vy);

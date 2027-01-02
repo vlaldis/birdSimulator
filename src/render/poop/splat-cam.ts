@@ -197,8 +197,8 @@ export function createSplatCam({ container, solids, hidden, prepare }: SplatCamO
         const ahead = isAirborne(bird.mode) ? bird.speed * LOOK_AHEAD : 0;
         const birdX = bird.x + Math.sin(bird.yaw) * ahead;
         const birdZ = bird.z - Math.cos(bird.yaw) * ahead;
-        // A startled person does not turn to the bird.
-        const facing = kind === 'splat' ? Math.atan2(birdX - x, z - birdZ) : person.yaw;
+        // Neither somebody who is startled nor somebody from a bench turns to the bird.
+        const facing = kind === 'splat' && person.seat < 0 ? Math.atan2(birdX - x, z - birdZ) : person.yaw;
         angle = chooseAngle(person, facing, people, solids);
       }
       shown = slideAt(age, shownBefore);
