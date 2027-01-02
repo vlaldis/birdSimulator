@@ -67,6 +67,29 @@ describe('openProfileStore', () => {
     expect(await store.list()).toEqual([]);
   });
 
+  it('keeps every damaged record of a player, and deletes them all with the player', async () => {
+    const storage = createStorage();
+    const store = open(storage);
+    for (const text of ['{one', '{two', '{three']) {
+      storage.setItem('birdSimulator/profile/anna', text);
+      await store.setAside('anna');
+    }
+    expect(storage.texts).toEqual({
+      'birdSimulator/damaged/anna': '{one',
+      'birdSimulator/damaged-2/anna': '{two',
+      'birdSimulator/damaged-3/anna': '{three',
+    });
+    await store.remove('anna');
+    expect(storage.texts).toEqual({});
+  });
+
+  it('reads one player', async () => {
+    const store = open(createStorage());
+    await store.save('anna', ANNA);
+    expect(await store.get('anna')).toEqual({ key: 'anna', state: 'ok', profile: ANNA });
+    expect(await store.get('eva')).toBeNull();
+  });
+
   it('deletes everything about one player only', async () => {
     const storage = createStorage(Infinity, { 'birdSimulator/damaged/anna': '{oops' });
     const store = open(storage);

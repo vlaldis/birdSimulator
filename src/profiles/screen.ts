@@ -9,8 +9,11 @@ export interface ProfileScreenOptions {
   /** The one played last comes first. */
   entries: readonly ProfileEntry[];
   preselected: ProfileKey | null;
-  /** The player of the game that is paused; offers "Back to the game", which resolves with this player. */
-  current: ProfileKey | null;
+  /**
+   * The player of the game that is paused; offers "Back to the game", which resolves with this player. Need not be in the
+   * list, because there may be no room to store them.
+   */
+  current: ProfileChoice | null;
   /** Players of the other seats, who cannot be chosen. */
   taken: readonly ProfileKey[];
   /** False when nothing can be stored, and the screen says so. */

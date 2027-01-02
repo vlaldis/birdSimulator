@@ -2,14 +2,15 @@ import { onMissingDevice } from './input/devices';
 import { createMenuPad } from './input/menu';
 import { createPlayerInput } from './input/player-input';
 import {
-  alreadyPlaying,
   deleteProfile,
+  findProblem,
   openSession,
   rememberNext,
   takeNext,
   type Session,
 } from './profiles/session';
-import { lockProfile } from './profiles/lock';
+import { unreadableText } from './profiles/problems';
+import type { ProfileEntry } from './profiles/profile';
 import type { MenuAction, ProfileChoice } from './profiles/screen';
 import { openProfileStore } from './profiles/store';
 import type { ChasePose } from './render/chase-camera';
@@ -126,14 +127,16 @@ canvas.addEventListener('webglcontextrestored', () => {
   hideLostMessage = null;
   needsPicture = true;
 });
-// Before the player screen, which may be open under the message.
+// Before the player screen, which may be open under the message. Nothing may be chosen there unseen.
 window.addEventListener(
   'keydown',
   (event) => {
-    if (!hideLostMessage || event.code !== 'Space' || event.repeat) return;
+    if (!hideLostMessage) return;
     event.stopImmediatePropagation();
+    // Shortcuts and F-keys stay with the browser.
+    if (event.ctrlKey || event.altKey || event.metaKey || /^F\d/.test(event.code)) return;
     event.preventDefault();
-    restart(session?.name);
+    if (!event.repeat && ['Space', 'Enter', 'NumpadEnter'].includes(event.code)) restart(session?.name);
   },
   { capture: true },
 );
@@ -252,6 +255,7 @@ function drawPicture(frameSeconds: number) {
 }
 
 const store = openProfileStore(window);
+const players = { store, desktop: isDesktop };
 
 /** Opens the player screen over the game, which stands still meanwhile. */
 async function askWhoPlays(problem?: string): Promise<ProfileChoice> {
@@ -259,12 +263,17 @@ async function askWhoPlays(problem?: string): Promise<ProfileChoice> {
   isPaused = true;
   isAsking = true;
   needsPicture = true;
-  const entries = await store.list();
+  let entries: ProfileEntry[] = [];
+  try {
+    entries = await store.list();
+  } catch {
+    problem = unreadableText(isDesktop);
+  }
   const readPad = createMenuPad(window);
   return chooseProfile(document.body, {
     entries,
     preselected: session?.key ?? entries[0]?.key ?? null,
-    current: session?.key ?? null,
+    current: session && { key: session.key, name: session.name },
     taken: [],
     durable: store.durable,
     desktop: isDesktop,
@@ -273,7 +282,7 @@ async function askWhoPlays(problem?: string): Promise<ProfileChoice> {
     readMenu: () => (hideLostMessage ? null : readPad()),
     onDelete: (key) => {
       const entry = entries.find((entry) => entry.key === key);
-      return deleteProfile(store, key, entry?.state === 'ok' ? entry.profile.name : key);
+      return deleteProfile(players, { key, name: entry?.state === 'ok' ? entry.profile.name : key });
     },
   });
 }
@@ -292,12 +301,9 @@ async function changePlayer() {
     const choice = await askWhoPlays(problem);
     if (choice.key === session.key) return play();
     // Asked before the flight is given up. The next page opens the player for good.
-    const release = await lockProfile(choice.key);
-    if (release) {
-      release();
-      return restart(choice.name);
-    }
-    problem = alreadyPlaying(choice.name);
+    const obstacle = await findProblem(players, choice);
+    if (obstacle === null) return restart(choice.name);
+    problem = obstacle;
   }
 }
 
@@ -306,7 +312,7 @@ async function start() {
   let problem: string | undefined;
   while (!session) {
     choice ??= await askWhoPlays(problem);
-    const opened = await openSession(store, choice, new Date());
+    const opened = await openSession(players, choice, new Date());
     if ('problem' in opened) problem = opened.problem;
     else session = opened;
     choice = null;

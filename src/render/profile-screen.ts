@@ -1,4 +1,5 @@
-import { checkName, type ProfileEntry, type ProfileKey } from '../profiles/profile';
+import { checkName, isPossibleKey, type ProfileEntry, type ProfileKey } from '../profiles/profile';
+import { IMPOSSIBLE_NAME, newerText, notDeleted } from '../profiles/problems';
 import type { ChooseProfile, ProfileChoice } from '../profiles/screen';
 import { keepClicks } from './notice';
 import { birdBadge } from './profile-badge';
@@ -10,7 +11,6 @@ import {
   memoryOnlyText,
   NAME_PROBLEMS,
   nameOf,
-  NEWER_TEXT,
   privacyText,
 } from './profile-text';
 
@@ -56,7 +56,9 @@ const STYLE = `
   .players .bird { flex: none; width: 44px; height: 44px; }
   .players .name { display: block; font-size: 21px; }
   .players .facts { display: block; font-size: 14px; font-weight: 600; line-height: 1.35; }
-  .players .together { white-space: nowrap; }
+  /* A whole part moves to the next line before it breaks. */
+  .players .together { display: inline-block; max-width: 100%; }
+  .players .words { min-width: 0; }
   .players .delete { flex: none; width: 48px; padding: 0; display: grid; place-items: center; }
   .players .delete svg { width: 22px; height: 22px; }
   .players form { display: flex; flex-direction: column; gap: 10px; }
@@ -147,7 +149,8 @@ export const chooseProfile: ChooseProfile = (container, options) =>
     const find = (key: ProfileKey) => entries.find((entry) => entry.key === key);
     /** Why this player cannot be opened. */
     const obstacle = (entry: ProfileEntry) => {
-      if (entry.state === 'newer') return NEWER_TEXT;
+      if (entry.state === 'newer') return newerText(desktop);
+      if (entry.state === 'damaged' && !isPossibleKey(entry.key)) return IMPOSSIBLE_NAME;
       return taken.includes(entry.key) ? `${nameOf(entry)} is already playing.` : null;
     };
 
@@ -171,9 +174,8 @@ export const chooseProfile: ChooseProfile = (container, options) =>
 
     function createFooter(): HTMLElement[] {
       const footer: HTMLElement[] = [];
-      const playing = current === null ? undefined : find(current);
-      if (playing) {
-        const resume = () => close({ key: playing.key, name: nameOf(playing) });
+      if (current) {
+        const resume = () => close(current);
         footer.push(createButton('Back to the game', resume));
         goBack ??= resume;
       }
@@ -191,7 +193,7 @@ export const chooseProfile: ChooseProfile = (container, options) =>
       // Still takes the focus, so that the reason is found.
       if (blocked) button.setAttribute('aria-disabled', 'true');
       button.innerHTML = birdBadge(entry.key);
-      const words = create('span');
+      const words = create('span', 'words');
       const facts = create('span', 'facts');
       if (blocked) facts.textContent = blocked;
       else if (entry.state === 'ok') {
@@ -202,7 +204,7 @@ export const chooseProfile: ChooseProfile = (container, options) =>
       words.append(create('span', 'name', name), facts);
       button.append(words);
       row.append(button);
-      if (entry.state !== 'newer' && entry.key !== current && !taken.includes(entry.key)) {
+      if (entry.state !== 'newer' && entry.key !== current?.key && !taken.includes(entry.key)) {
         const bin = createButton('', () => showQuestion(entry), 'delete');
         bin.innerHTML = BIN;
         bin.title = `Delete ${name}`;
@@ -299,7 +301,7 @@ export const chooseProfile: ChooseProfile = (container, options) =>
         try {
           await onDelete(entry.key);
         } catch (error) {
-          return showList(entry.key, error instanceof Error ? error.message : `${name} could not be deleted.`);
+          return showList(entry.key, error instanceof Error ? error.message : notDeleted(name));
         }
         entries = entries.filter(({ key }) => key !== entry.key);
         showList(options.preselected);
@@ -375,5 +377,5 @@ export const chooseProfile: ChooseProfile = (container, options) =>
     });
 
     container.append(screen);
-    showList(options.preselected ?? current, options.problem);
+    showList(options.preselected, options.problem);
   });

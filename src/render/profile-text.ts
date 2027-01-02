@@ -2,7 +2,6 @@ import type { NameCheck, BestResult, ProfileEntry } from '../profiles/profile';
 
 /** Words of the player screen. */
 
-export const NEWER_TEXT = 'Reload the page to get the newer version.';
 export const DAMAGED_TEXT = 'The saved results are damaged. They are set aside, and this player starts with empty results.';
 /** Nothing can be stored. The desktop window does not look like a browser to its player, so the words differ. */
 export const memoryOnlyText = (desktop: boolean) =>

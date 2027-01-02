@@ -41,7 +41,10 @@ function createButton(label: string, press: () => void): HTMLButtonElement {
   return button;
 }
 
-/** Covers the whole page, for when there is nothing to play. Returns what takes it away. */
+/**
+ * Covers the whole page, for when there is nothing to play. Returns what takes it away. Meanwhile the button has the
+ * focus, so that typing does not go to a field behind the message.
+ */
 export function showMessage(container: HTMLElement, text: string, button?: { label: string; press: () => void }): () => void {
   const message = document.createElement('div');
   message.dataset['testid'] = 'message';
@@ -50,11 +53,17 @@ export function showMessage(container: HTMLElement, text: string, button?: { lab
   const card = document.createElement('div');
   card.style.cssText = CARD_STYLE;
   card.append(createText(text));
-  if (button) card.append(createButton(button.label, button.press));
+  const focused = document.activeElement as HTMLElement | null;
+  const pressable = button && createButton(button.label, button.press);
+  if (pressable) card.append(pressable);
   message.append(card);
   keepClicks(message);
   container.append(message);
-  return () => message.remove();
+  pressable?.focus();
+  return () => {
+    message.remove();
+    if (pressable) focused?.focus();
+  };
 }
 
 /**

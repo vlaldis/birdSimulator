@@ -47,6 +47,12 @@ export function checkName(input: string): NameCheck {
   return { ok: true, name, key: toKey(name) };
 }
 
+/** Whether a player with this key can exist. Anything can stand in the storage. */
+export function isPossibleKey(key: string): boolean {
+  const check = checkName(key);
+  return check.ok && check.key === key;
+}
+
 export const createProfile = (name: string): Profile => ({
   version: VERSION,
   name,

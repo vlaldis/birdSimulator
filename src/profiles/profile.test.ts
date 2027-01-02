@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkName, createProfile, improveBest, parseProfile, type Profile } from './profile';
+import { checkName, createProfile, improveBest, isPossibleKey, parseProfile, type Profile } from './profile';
 
 const keyOf = (input: string) => {
   const check = checkName(input);
@@ -38,6 +38,11 @@ describe('checkName', () => {
     expect(checkName('𠮷'.repeat(20)).ok).toBe(true);
     expect(keyOf('𠮷'.repeat(21))).toBe('too-long');
   });
+});
+
+it('knows which keys a player can have', () => {
+  expect(['anna', 'jožko', 'anna mária'].every(isPossibleKey)).toBe(true);
+  expect(['x<y', 'Anna', ' anna', '', 'a'.repeat(21)].some(isPossibleKey)).toBe(false);
 });
 
 describe('parseProfile', () => {
