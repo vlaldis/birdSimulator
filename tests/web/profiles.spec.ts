@@ -130,8 +130,9 @@ test('a second click or a key still held after the choice does nothing in the ga
   const { yaw } = await birdState(page);
   await page.mouse.click(...middle);
   await expect(profileScreen(page)).toHaveCount(0);
-  // The second half of a double click, and the repeats of the held key.
-  await page.mouse.click(...middle);
+  // The second half of a double click as the browser counts it, and the repeats of the held key.
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
   for (let repeat = 0; repeat < 5; repeat++) await page.keyboard.down('KeyD');
   // Half a second in the game for either to show.
   const age = () => page.evaluate(() => window.birdSimulator.getAttack().age);
@@ -141,3 +142,83 @@ test('a second click or a key still held after the choice does nothing in the ga
   expect.soft((await birdState(page)).yaw).toBe(yaw);
   await page.keyboard.up('KeyD');
 });
+
+test('the way back to the game stays when the player could not be stored', async ({ page }) => {
+  await openPlayers(page);
+  await playAs(page, 'Anna');
+  await page.evaluate(() => localStorage.clear());
+  for (const goBack of [
+    () => page.keyboard.press('Escape'),
+    () => profileScreen(page).getByRole('button', { name: 'Back to the game' }).click(),
+  ]) {
+    await page.getByTestId('player-name').click();
+    await expect(profileScreen(page)).toBeVisible();
+    await goBack();
+    await expect(profileScreen(page)).toHaveCount(0);
+    const { z } = await birdState(page);
+    await expect.poll(async () => (await birdState(page)).z).not.toBe(z);
+  }
+});
+
+test('a damaged record under an impossible name can only be deleted', async ({ page }) => {
+  await openPlayers(page, { 'birdSimulator/profile/x<y': '{oops' });
+  await player(page, 'x<y').click({ force: true });
+  await expect(page.getByTestId('profile-problem')).toHaveText('This player is damaged and cannot be opened, only deleted.');
+  await profileScreen(page).getByRole('button', { name: 'Delete x<y' }).click();
+  await profileScreen(page).getByRole('button', { name: 'Delete x<y' }).click();
+  await expect(profileScreen(page).getByLabel('Your name')).toBeVisible();
+});
+
+test('keys do not reach the player screen behind the message about lost graphics', async ({ page }) => {
+  await openPlayers(page, {
+    'birdSimulator/profile/anna': record('Anna', 1, '2027-01-02T10:00:00.000Z'),
+    'birdSimulator/profile/ben': record('Ben', 4, '2027-01-01T10:00:00.000Z'),
+  });
+  await expect(player(page, 'Anna')).toBeFocused();
+  const setContext = (lost: boolean) =>
+    page.evaluate((lost) => {
+      const holder = window as unknown as { extension?: WEBGL_lose_context };
+      holder.extension ??= document.querySelector('canvas')!.getContext('webgl2')!.getExtension('WEBGL_lose_context')!;
+      if (lost) holder.extension.loseContext();
+      else holder.extension.restoreContext();
+    }, lost);
+  await setContext(true);
+  await expect(page.getByTestId('message').getByRole('button')).toBeFocused();
+  for (const key of ['ArrowDown', 'Tab', 'Escape']) await page.keyboard.press(key);
+  await setContext(false);
+  await expect(page.getByTestId('message')).toHaveCount(0);
+  await expect(player(page, 'Anna')).toBeFocused();
+
+  await setContext(true);
+  await expect(page.getByTestId('message')).toBeVisible();
+  await page.evaluate(() => Object.assign(window, { old: true }));
+  await page.keyboard.press('Enter');
+  // A new page that asks again: nobody was chosen.
+  await page.waitForFunction(() => !('old' in window) && window.birdSimulator?.getCamera());
+  await expect(profileScreen(page)).toBeVisible();
+});
+
+const WIDE_NAME = 'WWWWWWWWWWWWWWWWWWWW';
+for (const size of [{ width: 360, height: 640 }, { width: 640, height: 360 }]) {
+  test(`the longest name and a huge result fit at ${size.width} x ${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    const huge = { version: 1, name: WIDE_NAME, lastPlayed: '2026-01-01T10:00:00.000Z', best: { hits: Number.MAX_SAFE_INTEGER, streak: Number.MAX_SAFE_INTEGER } };
+    await openPlayers(page, {
+      'birdSimulator/profile/wwwwwwwwwwwwwwwwwwww': JSON.stringify(huge),
+      'birdSimulator/profile/mmmmmmmmmmmmmmmmmmmm': '{oops',
+    });
+    await page.screenshot({ path: test.info().outputPath('long-list.png') });
+    const cut = await player(page, WIDE_NAME).evaluate((row) =>
+      [row, ...row.querySelectorAll('span')].filter((part) => part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== 'inline').map((part) => part.className),
+    );
+    expect(cut).toEqual([]);
+    await player(page, 'mmmmmmmmmmmmmmmmmmmm').click();
+    await expect(page.getByTestId('player-name')).toBeVisible();
+    await page.getByTestId('note').getByRole('button', { name: 'Close' }).first().click();
+    await expect(page.getByTestId('note')).toContainText('damaged');
+    await page.screenshot({ path: test.info().outputPath('long-note.png') });
+    const note = (await page.getByTestId('note').boundingBox())!;
+    const hint = (await page.getByTestId('hint').boundingBox())!;
+    expect(note.y + note.height).toBeLessThan(hint.y);
+  });
+}
