@@ -32,6 +32,28 @@ const press = (page: Page, code: string) =>
 const release = (page: Page, code: string) =>
   page.evaluate((code) => window.dispatchEvent(new KeyboardEvent('keyup', { code })), code);
 
+/**
+ * A faked gamepad keeps steering at the nearest house ahead that is clearly higher than the bird, however few pictures
+ * the computer draws. Over a lower one the bird could drop onto the roof, and that fall can be over between two pictures.
+ */
+const steerAtTallHouse = (page: Page) =>
+  page.evaluate(() => {
+    const { getState, buildings } = window.birdSimulator;
+    const start = getState();
+    const metresAhead = ({ x, z }: { x: number; z: number }) =>
+      Math.sin(start.yaw) * (x - start.x) - Math.cos(start.yaw) * (z - start.z);
+    const distance = ({ x, z }: { x: number; z: number }) => Math.hypot(x - start.x, z - start.z);
+    const target = buildings
+      .filter((house) => house.width > 5 && house.height > start.y + 2 && metresAhead(house) > 20)
+      .reduce((a, b) => (distance(a) < distance(b) ? a : b));
+    navigator.getGamepads = () => {
+      const { x, z, yaw } = getState();
+      const error = Math.atan2(target.x - x, z - target.z) - yaw;
+      const turn = Math.max(-1, Math.min(1, 2 * Math.atan2(Math.sin(error), Math.cos(error))));
+      return [{ connected: true, axes: [turn, 0], buttons: [] } as unknown as Gamepad];
+    };
+  });
+
 type Clock = Awaited<ReturnType<typeof controlTime>>;
 
 /**
@@ -97,11 +119,9 @@ test('the bird can be seen falling, standing, walking and taking off', () =>
     const clock = await controlTime(page);
     const picture = (name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 
-    // A slight turn, and the bird flies straight into a house beside the street.
-    await press(page, 'KeyD');
-    await clock.playUntil({ value: 'yaw', atLeast: 0.4 });
-    await release(page, 'KeyD');
+    await steerAtTallHouse(page);
     await clock.playUntil({ mode: 'falling' });
+    await page.evaluate(() => (navigator.getGamepads = () => []));
     await picture('hit');
     await clock.playUntil({ mode: 'falling', value: 'landsIn', atMost: 0.9 });
     await picture('fall');
