@@ -20,7 +20,8 @@ import type { Landing, StreetLife } from '../../src/sim/street-life';
 import { createAttack } from '../../src/sim/attack';
 import { MAX_DROPS, MAX_SPLATS } from '../../src/sim/poop';
 import { createScore } from '../../src/sim/score';
-import { RIVER } from '../../src/sim/river';
+import { MAX_RIPPLES } from '../../src/sim/ripples';
+import { RIVER, WATER_LEVEL } from '../../src/sim/river';
 import { FURNITURE, SOLIDS } from '../../src/sim/solids';
 import { createStreetLife } from '../../src/sim/world';
 import type { Preview } from './preview';
@@ -75,6 +76,7 @@ const shots: Shot[] = [
   { label: 'Front door', camera: [5.2, 1.5, 24.5], target: [7, 1.7, 20.5] },
   { label: 'River from the start', camera: [0, 9, 42], target: [0, 2, 0] },
   { label: 'River, flying low', camera: [34, -1.6, -15], target: [0, -1.9, -15] },
+  { label: 'Splash and rings', camera: [32, -1, -14], target: [22, -3.5, -15] },
   { label: 'Under the stone bridge', camera: [9, -2.2, -15], target: [-20, -1.6, -15] },
   { label: 'Inner corner', camera: [-88, 7, -36], target: [-104, -2, -18] },
   { label: 'River from above', camera: [-20, 45, 25], target: [-20, 0, -14] },
@@ -104,10 +106,10 @@ function drawSheet(): Preview {
   const buildings = createBuildings(CITY_DESIGN, NEAR_DISTANCE, CASTERS);
   const detailed = { near: createBuildings(CITY_DESIGN, Infinity, CASTERS), far: createBuildings(CITY_DESIGN, 0, CASTERS) };
   const river = createRiver(RIVER);
-  river.update([], 7);
   scene.add(createGround(CITY, RIVER), river.object);
   /** Everything that moves, always with the bird in the picture. */
   const street = showStreetLife(scene, environment.backdrop);
+  river.update(street.ripples, 7);
 
   // The lens of the game camera.
   const camera = new THREE.PerspectiveCamera(65, CELL.width / CELL.height, 0.03, 600);
@@ -210,7 +212,16 @@ function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[])
       room: 14,
       age: i < MAX_SPLATS - 2 ? 5 : 0.2,
     })),
-    nextId: MAX_DROPS + MAX_SPLATS,
+    // The newest are a bird and a drop that have just hit the water.
+    ripples: Array.from({ length: MAX_RIPPLES }, (_, i) => ({
+      id: MAX_DROPS + MAX_SPLATS + i,
+      x: 30 - ((i * 5) % 17),
+      y: WATER_LEVEL,
+      z: -10 - ((i * 7) % 11),
+      size: i === MAX_RIPPLES - 2 ? 1 : 0.3,
+      age: i < MAX_RIPPLES - 2 ? 1.2 - i * 0.03 : 0.2,
+    })),
+    nextId: MAX_DROPS + MAX_SPLATS + MAX_RIPPLES,
   };
   const score = createScore();
   const landing: Landing = { x: 1, y: 0, z: 30, nx: 0, ny: 1, nz: 0, seconds: 1, willHit: false };
@@ -240,6 +251,7 @@ function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[])
     },
   });
   return {
+    ripples: life.ripples,
     /** Only where it is counted, because it would hide the city. */
     showBird: () => (bird.visible = true),
     update(camera: THREE.Camera) {

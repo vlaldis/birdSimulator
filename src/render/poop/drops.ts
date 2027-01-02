@@ -15,6 +15,10 @@ export interface Drops {
 
 const WHITE = 0xfffbee;
 const OLIVE = 0x7d7a45;
+/** Replaces both colours of a drop where water splashes. */
+const WATER = new THREE.Color(0xa6e0ee);
+/** Leaves a drop its colours. */
+const PLAIN = new THREE.Color(0xffffff);
 
 /** Larger than life, to be seen from a flying bird. In metres. */
 const DROP_RADIUS = 0.1;
@@ -29,7 +33,11 @@ const BLOBS = 11;
 export const BURST_TIME = 0.55;
 const BLOB_RADIUS = 0.055;
 const GRAVITY = 9.8;
-const MAX_BURSTS = 12;
+/** Of a blob on the ground, above it in metres. */
+const REST_HEIGHT = 0.02;
+const MAX_BURSTS = 16;
+/** A bird makes several bursts at once, each higher than the one before. */
+const BIRD_BURSTS = 3;
 const GOLDEN_ANGLE = 2.4;
 /** Where on a person a drop bursts, as a share of the height. */
 const HEAD = 0.97;
@@ -68,12 +76,21 @@ function createDropGeometry(): THREE.BufferGeometry {
   return geometry;
 }
 
-/** Falling drops and the blobs of bursts, in one draw call. */
+/** Falling drops, the blobs of bursts and the splashes of the newest ripples, in one draw call. */
 export function createDrops(): Drops {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: WHITE, emissiveIntensity: 0.25 });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <color_vertex>',
+      '#include <color_vertex>\nif (instanceColor.r < 0.99) vColor.rgb = instanceColor;',
+    );
+  };
   const object = new THREE.InstancedMesh(createDropGeometry(), material, MAX_DROPS + MAX_BURSTS * BLOBS);
   object.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   object.frustumCulled = false;
+  // There from the start, so that the shader is compiled only once.
+  object.setColorAt(0, PLAIN);
+  object.instanceColor!.setUsage(THREE.DynamicDrawUsage);
 
   const matrix = new THREE.Matrix4();
   const position = new THREE.Vector3();
@@ -86,13 +103,16 @@ export function createDrops(): Drops {
   /** How far above its real path each drop was first drawn. */
   const offsets = new WeakMap<Drop, number>();
 
+  let color = PLAIN;
   const add = (radius: number, stretch: number) => {
     if (object.count >= object.instanceMatrix.count) return;
     turn.setFromUnitVectors(UP, velocity.normalize().negate());
+    object.setColorAt(object.count, color);
     object.setMatrixAt(object.count++, matrix.compose(position, turn, scale.set(radius, radius * stretch, radius)));
   };
 
-  const addBurst = (x: number, y: number, z: number, age: number, id: number) => {
+  /** Blobs come to rest at the height `floor`. `strength` is that of their start, and `size` theirs. */
+  const addBurst = (x: number, y: number, z: number, age: number, id: number, floor: number, strength = 1, size = 1) => {
     side.set(normal.y, normal.z, normal.x).cross(normal).normalize();
     across.crossVectors(normal, side);
     for (let i = 0; i < BLOBS; i++) {
@@ -103,18 +123,20 @@ export function createDrops(): Drops {
         .copy(normal)
         .multiplyScalar(rise)
         .addScaledVector(side, Math.cos(angle) * out)
-        .addScaledVector(across, Math.sin(angle) * out);
+        .addScaledVector(across, Math.sin(angle) * out)
+        .multiplyScalar(strength);
       position.set(x, y, z).addScaledVector(velocity, age);
-      position.y = Math.max(0.02, position.y - (GRAVITY / 2) * age * age);
+      position.y = Math.max(floor, position.y - (GRAVITY / 2) * age * age);
       velocity.y -= GRAVITY * age;
-      add(BLOB_RADIUS * (0.6 + 0.7 * ((i * 0.53) % 1)) * Math.sqrt(1 - age / BURST_TIME), 0.8);
+      add(size * BLOB_RADIUS * (0.6 + 0.7 * ((i * 0.53) % 1)) * Math.sqrt(1 - age / BURST_TIME), 0.8);
     }
   };
 
   return {
     object,
-    update({ drops, splats, people }, pending, tailHeight = 0) {
+    update({ drops, splats, people, ripples }, pending, tailHeight = 0) {
       object.count = 0;
+      color = PLAIN;
       for (let i = 0; i < drops.length; i++) {
         const drop = drops[i]!;
         velocity.set(drop.vx, drop.vy, drop.vz);
@@ -128,7 +150,8 @@ export function createDrops(): Drops {
       for (let i = splats.length - 1; i >= 0 && splats[i]!.age < BURST_TIME; i--) {
         const splat = splats[i]!;
         normal.set(splat.nx, splat.ny, splat.nz);
-        addBurst(splat.x, splat.y, splat.z, splat.age, splat.id);
+        // From a wall or a ceiling they fall on, until something else hides them.
+        addBurst(splat.x, splat.y, splat.z, splat.age, splat.id, splat.ny > 0.5 ? splat.y + REST_HEIGHT : -Infinity);
       }
       for (let i = 0; i < people.length; i++) {
         const person = people[i]!;
@@ -140,9 +163,18 @@ export function createDrops(): Drops {
         const wasSeated = seat >= 0 && sincePeck(person) <= reactionAge && reactionAge - age < BURST_TIME / 4 ? 1 : 0;
         const behind = wasSeated * SEAT_BEHIND;
         const y = drawnHeadHeight(person, wasSeated) * HEAD;
-        addBurst(x - Math.sin(yaw) * behind, y, z + Math.cos(yaw) * behind, Math.max(age, 0), id);
+        addBurst(x - Math.sin(yaw) * behind, y, z + Math.cos(yaw) * behind, Math.max(age, 0), id, REST_HEIGHT);
+      }
+      color = WATER;
+      normal.copy(UP);
+      for (let i = ripples.length - 1; i >= 0 && ripples[i]!.age < BURST_TIME; i--) {
+        const { x, y, z, age, id, size } = ripples[i]!;
+        const since = Math.max(age - pending, 0);
+        if (size < 1) addBurst(x, y, z, since, id, -Infinity, 0.9, 0.7);
+        else for (let burst = 0; burst < BIRD_BURSTS; burst++) addBurst(x, y, z, since, id + burst, -Infinity, 0.45 + 0.3 * burst, 0.5 + 0.12 * burst);
       }
       object.instanceMatrix.needsUpdate = object.count > 0;
+      object.instanceColor!.needsUpdate = object.count > 0;
     },
   };
 }

@@ -58,6 +58,33 @@ describe('drops', () => {
     expect(count({ splats: [{ ...splat, age: 1 }] })).toBe(0);
   });
 
+  it('burst where they land, below the street too', () => {
+    const splat = { id: 1, x: 0, y: -3, z: 0, nx: 0, ny: 1, nz: 0, room: 14 };
+    const matrix = new THREE.Matrix4();
+    /** Lowest and highest blob while the burst lasts. */
+    const heights = (changes: (age: number) => Partial<StreetLife>) => {
+      const all: number[] = [];
+      for (let age = 0; age < BURST_TIME; age += 0.05) {
+        for (let i = count(changes(age)) - 1; i >= 0; i--) {
+          (drops.object as THREE.InstancedMesh).getMatrixAt(i, matrix);
+          all.push(new THREE.Vector3().setFromMatrixPosition(matrix).y);
+        }
+      }
+      return [Math.min(...all), Math.max(...all)] as const;
+    };
+    const [lowest, highest] = heights((age) => ({ splats: [{ ...splat, age }] }));
+    expect(lowest).toBeGreaterThanOrEqual(-3);
+    expect(highest).toBeLessThan(-2);
+    // Under a bridge they fall.
+    expect(heights((age) => ({ splats: [{ ...splat, y: -0.5, ny: -1, age }] }))[1]).toBeLessThanOrEqual(-0.5);
+    const ripple = { id: 2, x: 0, y: -3.5, z: 0 };
+    const ofDrop = heights((age) => ({ ripples: [{ ...ripple, size: 0.3, age }] }));
+    const ofBird = heights((age) => ({ ripples: [{ ...ripple, size: 1, age }] }));
+    expect(ofDrop[1]).toBeLessThan(-2.8);
+    expect(ofBird[1]).toBeGreaterThan(ofDrop[1]);
+    expect(count({ ripples: [{ ...ripple, size: 1, age: BURST_TIME }] })).toBe(0);
+  });
+
   it('leave at the drawn tail, never rise and join their real path before they can hit', () => {
     const drop = { id: 1, x: 2, y: 20, z: 3, vx: 0, vy: 0, vz: -14, fallen: 0, owner: 0 };
     const falling = life({ drops: [drop] });
@@ -233,6 +260,20 @@ describe('placeBadge', () => {
   });
 });
 
+describe('the ring', () => {
+  it('is stronger on water than on a street, where there is no white foam', () => {
+    const marker = createMarker();
+    const ring = (marker.object as THREE.Mesh).material as THREE.Material;
+    const opacityAt = (y: number) => {
+      marker.update({ x: 0, y, z: 0, nx: 0, ny: 1, nz: 0, seconds: 1, willHit: false }, 1 / 60);
+      return ring.opacity;
+    };
+    expect(opacityAt(-3.5)).toBeGreaterThan(opacityAt(0) + 0.2);
+    marker.fade(1);
+    expect(ring.opacity).toBe(0);
+  });
+});
+
 describe('handover from the ring to the badge', () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -250,9 +291,11 @@ describe('handover from the ring to the badge', () => {
     const ring = (marker.object as THREE.Mesh).material as THREE.Material;
     // Looks along -Z, so the landing leaves the picture at the bottom.
     const camera = new THREE.PerspectiveCamera(60, 2);
+    camera.position.y = 10;
+    camera.updateMatrixWorld();
     const seen: string[] = [];
     for (let i = 0; i <= 400; i++) {
-      const y = -8 * Math.sin((i / 400) * Math.PI);
+      const y = 10 - 8 * Math.sin((i / 400) * Math.PI);
       marker.update({ x: 0, y, z: -10, nx: 0, ny: 1, nz: 0, seconds: 1, willHit: false }, 1 / 60);
       marker.fade(badge.update(marker.aim, camera, 0, 1 / 60));
       const badgeShows = element.style.display === 'block';

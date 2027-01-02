@@ -1,13 +1,17 @@
 import * as THREE from 'three';
 import type { Building } from '../../sim/city';
 import { WATER_LEVEL, type River } from '../../sim/river';
+import { MAX_RIPPLES, RIPPLE_LIFETIME } from '../../sim/ripples';
 import type { Ripple } from '../../sim/street-life';
 import { contains, edgesOf, sortedUnique, type Area } from './outline';
 
 export interface RiverView {
   readonly object: THREE.Object3D;
-  /** Lets the water flow on. Call it once for every picture of the game, not for every view in it. */
-  update(ripples: readonly Ripple[], dt: number): void;
+  /**
+   * Lets the water flow on and draws rings for the newest `ripples`. Call it once for every picture of the game, not
+   * for every view in it. `alpha` is the share of a step since the last one.
+   */
+  update(ripples: readonly Ripple[], dt: number, alpha?: number): void;
 }
 
 const DEEP = 0x2389a6;
@@ -23,6 +27,7 @@ const FLOW_SPEED = 0.9;
 const CHANNEL_WIDTH = 16;
 /** All movements repeat after this many seconds. */
 const PERIOD = 20 * Math.PI;
+const STEP = 1 / 60;
 /** Size of the triangles that the surface seems to consist of, in metres. */
 const FACET = 1.7;
 
@@ -38,15 +43,25 @@ export const castersOf = ({ banks, bridges }: River): readonly Building[] => [
 /** The surface between the banks in one draw call. It flows from the first water area to the last. */
 export function createRiver({ water, bridges }: River): RiverView {
   const piers = bridges.flatMap(({ solids }) => solids.filter(({ base = 0 }) => base < WATER_LEVEL));
-  const time = { value: 0 };
-  const object = new THREE.Mesh(createSurface(water, piers), createWaterMaterial(time));
+  const uniforms: Uniforms = {
+    time: { value: 0 },
+    ripples: { value: Array.from({ length: MAX_RIPPLES }, () => new THREE.Vector4()) },
+    rippleCount: { value: 0 },
+  };
+  const object = new THREE.Mesh(createSurface(water, piers), createWaterMaterial(uniforms));
   object.receiveShadow = true;
   // After the buildings and the banks, which hide most of it.
   object.renderOrder = 5;
   return {
     object,
-    update(_ripples, dt) {
-      time.value = (time.value + dt) % PERIOD;
+    update(ripples, dt, alpha = 1) {
+      uniforms.time.value = (uniforms.time.value + dt) % PERIOD;
+      const first = Math.max(0, ripples.length - MAX_RIPPLES);
+      uniforms.rippleCount.value = ripples.length - first;
+      for (let i = first; i < ripples.length; i++) {
+        const { x, z, size, age } = ripples[i]!;
+        uniforms.ripples.value[i - first]!.set(x, z, size, Math.max(0, age - (1 - alpha) * STEP));
+      }
     },
   };
 }
@@ -117,10 +132,17 @@ const color = (value: number) => {
   return `vec3(${r.toFixed(4)}, ${g.toFixed(4)}, ${b.toFixed(4)})`;
 };
 
-function createWaterMaterial(time: { value: number }): THREE.Material {
+interface Uniforms {
+  time: { value: number };
+  /** Place along x and z, size and age. */
+  ripples: { value: THREE.Vector4[] };
+  rippleCount: { value: number };
+}
+
+function createWaterMaterial(uniforms: Uniforms): THREE.Material {
   const material = new THREE.MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
-    shader.uniforms['time'] = time;
+    Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 water;\nvarying vec3 flow;\nvarying vec2 place;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nflow = water;\nplace = position.xz;');
@@ -129,6 +151,8 @@ function createWaterMaterial(time: { value: number }): THREE.Material {
         '#include <common>',
         /* glsl */ `#include <common>
         uniform float time;
+        uniform vec4 ripples[${MAX_RIPPLES}];
+        uniform int rippleCount;
         varying vec3 flow; // metres per second along x and z, and how close the shore is
         varying vec2 place;
 
@@ -155,7 +179,26 @@ function createWaterMaterial(time: { value: number }): THREE.Material {
           vec3 facet = facetAt((place - flow.xy * (age - 0.5) * ${(PERIOD / 8).toFixed(5)}) / 0.62 + seed);
           float chance = random(facet.xy + seed);
           float size = 0.33 * sin(age * PI) * (0.55 + 0.45 * random(facet.yx + seed));
-          return step(0.955, chance) * smoothstep(0.0, blur, facet.z - 0.3333 + size);
+          return step(0.968, chance) * smoothstep(0.0, blur, facet.z - 0.3333 + size);
+        }
+
+        /** Two rings around every ripple that spread, get thinner and fade. */
+        float ringsAt(float pixel) {
+          float rings = 0.0;
+          for (int i = 0; i < rippleCount; i++) {
+            float away = distance(place, ripples[i].xy);
+            float size = ripples[i].z;
+            float age = ripples[i].w / ${RIPPLE_LIFETIME.toFixed(2)};
+            // Quick at first. A drop makes rings of half the width of those of a bird.
+            float reach = (0.35 + 0.65 * size) * (0.12 + 1.9 * (1.0 - (1.0 - age) * (1.0 - age)));
+            float thick = (0.04 + 0.01 * size) * (1.0 - 0.5 * age);
+            float outer = abs(away - reach) - thick;
+            float inner = abs(away - reach * 0.55) - thick * 0.7;
+            float soft = max(pixel, 0.01);
+            float strength = (1.0 - age) * (0.55 + 0.45 * size) * 1.3;
+            rings = max(rings, min(strength, 1.0) * (1.0 - smoothstep(0.0, soft, min(outer, inner))));
+          }
+          return rings;
         }`,
       )
       .replace(
@@ -178,6 +221,7 @@ function createWaterMaterial(time: { value: number }): THREE.Material {
         float foam = max(foamAt(0.0, 3.7, blur), foamAt(0.5, 11.3, blur)) * crisp + 0.02 * (1.0 - crisp);
         float edge = 0.62 + 0.1 * sin(place.x * 1.9 + place.y * 1.3 + time * 1.1) + 0.1 * sin(place.x * 0.7 - place.y * 1.1 - time * 0.7);
         foam = max(foam, smoothstep(edge, edge + clamp(pixel * 1.5, 0.02, 0.5), flow.z));
+        foam = max(foam, ringsAt(pixel));
         diffuseColor.rgb = mix(diffuseColor.rgb, ${color(FOAM)}, foam * 0.92);`,
       );
   };
