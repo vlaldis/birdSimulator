@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Building } from '../sim/city';
 import type { BuildingDesign } from '../sim/city-design';
 import type { BirdState } from '../sim/flight';
+import type { Furniture } from '../sim/furniture';
 import type { LookIntent } from '../sim/look';
 import { TAIL } from '../sim/poop';
 import type { Attack, Landing, Score, StreetLife } from '../sim/street-life';
@@ -15,6 +16,7 @@ import { createStrike, readStrike, turnOf } from './bird/strike';
 import { CAMERA_NEAR, createChaseCamera, type ChasePose } from './chase-camera';
 import { createBuildings } from './city/buildings';
 import { addSmallShadows, createEnvironment } from './city/environment';
+import { createFurniture } from './city/furniture';
 import { createGround } from './city/ground';
 import { createLookAround } from './look-around';
 import { createPeopleView } from './people/people';
@@ -49,13 +51,15 @@ export interface Picture {
 }
 
 /**
- * The bird and the people in the city. `solids` is everything the camera has to stay out of. Drawing returns the
- * camera's place.
+ * The bird and the people in the city. `solids` is everything the bird collides with, `cameraSolids` what the camera has
+ * to stay out of. Drawing returns the camera's place.
  */
 export function createView(
   container: HTMLElement,
   designs: readonly BuildingDesign[],
+  furniture: readonly Furniture[],
   solids: readonly Building[],
+  cameraSolids: readonly Building[],
 ): (picture: Picture) => ChasePose {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   container.append(renderer.domElement);
@@ -63,7 +67,8 @@ export function createView(
   const scene = new THREE.Scene();
   const environment = createEnvironment(scene, renderer);
   const city = createBuildings(designs);
-  scene.add(createGround(designs.map(({ building }) => building)), city.object);
+  const street = createFurniture(furniture);
+  scene.add(createGround(designs.map(({ building }) => building)), city.object, street.object);
 
   const bird = createBird(NANDAY);
   addSmallShadows(bird.object);
@@ -86,10 +91,13 @@ export function createView(
   resize();
 
   const lookAround = createLookAround();
-  const follow = createChaseCamera(solids);
+  const follow = createChaseCamera(cameraSolids);
 
   const aimBadge = createAimBadge(container);
   const veilAim = createAimVeil();
+  /** Where the next drop would land and the marker of the next attack, which foliage may not hide. */
+  const landingPlace = new THREE.Vector3();
+  const marks: (THREE.Vector3 | null)[] = [null, null];
   let shown: Picture;
   const splatCam = createSplatCam({
     container,
@@ -98,6 +106,7 @@ export function createView(
     prepare(closeUp) {
       people.update(shown.life.people, closeUp, shown.alpha);
       city.update(closeUp.position, undefined, 'simple');
+      street.update(closeUp, closeUp.position, 0);
     },
   });
 
@@ -126,6 +135,9 @@ export function createView(
     poop.update(life, landing, frameSeconds, alpha, bird.heightBehind(TAIL));
     camera.updateMatrixWorld();
     targetMarker.update(attack, state, life.people, camera, alpha, frameSeconds);
+    marks[0] = landing && landingPlace.copy(landing);
+    marks[1] = targetMarker.object.visible ? targetMarker.object.position : null;
+    street.update(camera, bird.object.position, frameSeconds, marks);
     const veil = veilAim(attack, frameSeconds);
     const badge = aimBadge.update(poop.aim, camera, covered, frameSeconds, veil);
     // Close to the surface the ring would fill the picture around a landing bird.

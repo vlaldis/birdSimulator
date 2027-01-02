@@ -9,7 +9,7 @@ import { createView, type Picture } from './render/scene';
 import type { Building } from './sim/city';
 import { CITY_DESIGN } from './sim/city-design';
 import { blendBird, isAirborne, surfaceBelow, type BirdState, type FlightIntent } from './sim/flight';
-import { BROAD_SOLIDS, SOLIDS, solidsNear } from './sim/solids';
+import { BROAD_SOLIDS, FURNITURE, SOLIDS, solidsNear } from './sim/solids';
 import type { Attack, Landing, Score, StreetLife } from './sim/street-life';
 import { createWorld, predictDrop, stepWorld } from './sim/world';
 
@@ -49,7 +49,7 @@ if (graphics === 'none') {
 }
 
 const input = createPlayerInput(window, document.body);
-const draw = createView(document.body, CITY_DESIGN, BROAD_SOLIDS);
+const draw = createView(document.body, CITY_DESIGN, FURNITURE, SOLIDS, BROAD_SOLIDS);
 const hintBox = document.createElement('div');
 document.body.append(hintBox);
 const showHint = createHint(hintBox);
