@@ -32,7 +32,7 @@ To look at the bird from any side, hold the right mouse button and drag, or use 
 
 Click in the game to steer and peck with the mouse; `Esc` releases the pointer. All devices work at the same time.
 
-Let go in flight and the bird levels out by itself. Diving gains speed and climbing loses it. Holding down close to the street or a flat roof lands the bird; letting go before it stands flies on, and steering down only a little skims along 1 m above the surface. A bird that flies into a building falls to the street or the roof below and walks there until you take off again.
+Let go in flight and the bird levels out by itself. Diving gains speed and climbing loses it. Holding down close to the street or a flat roof lands the bird; letting go before it stands flies on, and steering down only a little skims along 1 m above the surface. A bird that flies into a building, a tree trunk or a lamp falls to the street or the roof below and walks there until you take off again.
 
 ## Develop
 
