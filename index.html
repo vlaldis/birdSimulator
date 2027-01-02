@@ -28,6 +28,9 @@
       /* The sky goes first, so that the game is visible while the words can still be read. */
       #title.leaving { animation: leave 0.5s 1.3s ease-in forwards; }
       #title.leaving::before { animation: leave 0.5s forwards; }
+      /* Words over the player screen would be a muddle, so there the sky stays as long as they do. */
+      #title.at-once { animation-delay: 0.6s; }
+      #title.at-once::before { animation: none; }
       @keyframes leave { to { opacity: 0; visibility: hidden; } }
       canvas { display: block; }
     </style>

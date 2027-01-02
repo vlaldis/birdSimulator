@@ -1,10 +1,25 @@
 import { onMissingDevice } from './input/devices';
+import { createMenuPad } from './input/menu';
 import { createPlayerInput } from './input/player-input';
+import {
+  deleteProfile,
+  findProblem,
+  openSession,
+  rememberNext,
+  takeNext,
+  type Session,
+} from './profiles/session';
+import { unreadableText } from './profiles/problems';
+import type { ProfileEntry } from './profiles/profile';
+import type { MenuAction, ProfileChoice } from './profiles/screen';
+import { openProfileStore } from './profiles/store';
 import type { ChasePose } from './render/chase-camera';
 import { findGraphicsSupport } from './render/graphics-support';
 import { createHint, type Hint } from './render/hint';
 import { createHud } from './render/hud';
+import { createNameButton } from './render/name-button';
 import { createNotes, showMessage } from './render/notice';
+import { chooseProfile } from './render/profile-screen';
 import { createView, type Picture } from './render/scene';
 import type { Building } from './sim/city';
 import { CITY_DESIGN } from './sim/city-design';
@@ -49,6 +64,8 @@ if (graphics === 'none') {
 }
 
 const input = createPlayerInput(window, document.body);
+// Until somebody has chosen who is playing.
+input.setActive(false);
 const draw = createView(document.body, CITY_DESIGN, FURNITURE, SOLIDS, BROAD_SOLIDS);
 const hintBox = document.createElement('div');
 document.body.append(hintBox);
@@ -60,9 +77,10 @@ new ResizeObserver(([entry]) => {
 }).observe(hintBox.firstElementChild!);
 const showScore = createHud(document.body);
 
+const addNote = createNotes(document.body);
+const isDesktop = location.protocol === 'app:';
 // The desktop window has no browser settings to change, and only runs on computers.
-if (location.protocol !== 'app:') {
-  const addNote = createNotes(document.body);
+if (!isDesktop) {
   onMissingDevice(window, () => addNote('Bird Simulator needs a keyboard or a gamepad', 'Continue anyway'));
   if (graphics === 'software') {
     addNote(
@@ -72,8 +90,27 @@ if (location.protocol !== 'app:') {
   }
 }
 
+/** Who is playing; null until somebody is chosen. */
+let session: Session | null = null;
+/** While the player screen is open, the game stands still. */
+let isPaused = true;
+/** The player screen is open, or about to be. */
+let isAsking = false;
+/** The still city has to be drawn again, such as in a window of another size. */
+let needsPicture = true;
+window.addEventListener('resize', () => {
+  needsPicture = true;
+});
+
+/** Starts the game anew with this player. Nothing of the last flight can be left over. */
+function restart(name: string | undefined) {
+  if (name !== undefined) rememberNext(window, name);
+  location.reload();
+}
+
 /** Set while the browser cannot draw; the game stands still. Takes the message away. */
 let hideLostMessage: (() => void) | null = null;
+let readLostPad: () => MenuAction | null = () => null;
 const canvas = document.querySelector('canvas')!;
 canvas.addEventListener('webglcontextlost', () => {
   // The player needs the pointer for the button.
@@ -81,14 +118,29 @@ canvas.addEventListener('webglcontextlost', () => {
   hideLostMessage ??= showMessage(
     document.body,
     'The connection to the graphics card was lost. Press the button, Space or gamepad A to start again.',
-    { label: 'Reload', press: () => location.reload() },
+    { label: 'Reload', press: () => restart(session?.name) },
   );
+  readLostPad = createMenuPad(window);
 });
 // Some browsers recover by themselves after a moment.
 canvas.addEventListener('webglcontextrestored', () => {
   hideLostMessage?.();
   hideLostMessage = null;
+  needsPicture = true;
 });
+// Before the player screen, which may be open under the message. Nothing may be chosen there unseen.
+window.addEventListener(
+  'keydown',
+  (event) => {
+    if (!hideLostMessage) return;
+    event.stopImmediatePropagation();
+    // Shortcuts and F-keys stay with the browser.
+    if (event.ctrlKey || event.altKey || event.metaKey || /^F\d/.test(event.code)) return;
+    event.preventDefault();
+    if (!event.repeat && ['Space', 'Enter', 'NumpadEnter'].includes(event.code)) restart(session?.name);
+  },
+  { capture: true },
+);
 
 /** Covers the page until the first picture is drawn, then fades out by itself. */
 let title = document.querySelector('#title');
@@ -151,15 +203,25 @@ document.addEventListener('visibilitychange', () => {
 
 function frame(now: number) {
   if (hideLostMessage) {
-    if (input.read(STEP).takeOff) location.reload();
+    if (readLostPad() === 'confirm') restart(session?.name);
+    // So that no press is left for later.
+    input.read(STEP);
     last = Infinity;
     requestAnimationFrame(frame);
     return;
   }
   // Not in the first frame: drawing it takes so long that the fade would be over before anybody sees it.
   if (camera) {
-    title?.classList.add('leaving');
+    title?.classList.add('leaving', ...(isAsking ? ['at-once'] : []));
     title = null;
+  }
+  if (isPaused) {
+    last = Infinity;
+    // One picture is enough for a still city, and typing a name stays quick where drawing is slow.
+    if (needsPicture) drawPicture(0);
+    needsPicture = false;
+    requestAnimationFrame(frame);
+    return;
   }
   // The first frame can carry a timestamp from just before `last` was taken.
   const frameSeconds = Math.min(Math.max(now - last, 0) / 1000, MAX_FRAME);
@@ -175,6 +237,12 @@ function frame(now: number) {
     landHintLeft = isLow ? LAND_HINT_TIME : landHintLeft - STEP;
     updateFlightHint(intent);
   }
+  session?.saveBest(player.score, (note) => addNote(note, 'Close'));
+  drawPicture(frameSeconds);
+  requestAnimationFrame(frame);
+}
+
+function drawPicture(frameSeconds: number) {
   const hint = currentHint();
   showHint(hint);
   picture.covered = hint ? hintHeight : 0;
@@ -186,7 +254,74 @@ function frame(now: number) {
   picture.frameSeconds = frameSeconds;
   picture.look = input.readLook(frameSeconds);
   camera = draw(picture);
-  requestAnimationFrame(frame);
+}
+
+const store = openProfileStore(window);
+const players = { store, desktop: isDesktop };
+
+/** Opens the player screen over the game, which stands still meanwhile. */
+async function askWhoPlays(problem?: string): Promise<ProfileChoice> {
+  input.setActive(false);
+  isPaused = true;
+  isAsking = true;
+  needsPicture = true;
+  let entries: ProfileEntry[] = [];
+  try {
+    entries = await store.list();
+  } catch {
+    problem = unreadableText(isDesktop);
+  }
+  const readPad = createMenuPad(window);
+  return chooseProfile(document.body, {
+    entries,
+    preselected: session?.key ?? entries[0]?.key ?? null,
+    current: session && { key: session.key, name: session.name },
+    taken: [],
+    durable: store.durable,
+    desktop: isDesktop,
+    problem,
+    // The message about lost graphics lies above the screen.
+    readMenu: () => (hideLostMessage ? null : readPad()),
+    onDelete: (key) => {
+      const entry = entries.find((entry) => entry.key === key);
+      return deleteProfile(players, { key, name: entry?.state === 'ok' ? entry.profile.name : key });
+    },
+  });
+}
+
+function play() {
+  isAsking = false;
+  isPaused = false;
+  input.setActive(true);
+}
+
+/** Pauses the game and lets somebody else play. */
+async function changePlayer() {
+  if (isPaused || !session) return;
+  let problem: string | undefined;
+  for (;;) {
+    const choice = await askWhoPlays(problem);
+    if (choice.key === session.key) return play();
+    // Asked before the flight is given up. The next page opens the player for good.
+    const obstacle = await findProblem(players, choice);
+    if (obstacle === null) return restart(choice.name);
+    problem = obstacle;
+  }
+}
+
+async function start() {
+  let choice = takeNext(window);
+  let problem: string | undefined;
+  while (!session) {
+    choice ??= await askWhoPlays(problem);
+    const opened = await openSession(players, choice, new Date());
+    if ('problem' in opened) problem = opened.problem;
+    else session = opened;
+    choice = null;
+  }
+  for (const note of session.notes) addNote(note, 'Close');
+  createNameButton(document.body, session.name, () => void changePlayer());
+  play();
 }
 
 window.birdSimulator = {
@@ -203,3 +338,4 @@ window.birdSimulator = {
   },
 };
 requestAnimationFrame(frame);
+void start();

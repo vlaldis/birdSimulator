@@ -14,6 +14,8 @@ npm start
 
 The game also runs in a current Chrome, Edge or Firefox: `npm run build`, then `npx vite preview` and open the address that it prints. The folder `dist/` works under any web address, but not when `index.html` is opened as a file. Once loaded, the game makes no network requests.
 
+The game asks who is playing. A name is enough; there is no password. It keeps the best result of each player in the browser or, in the desktop window, on the computer. Click your name in the top right corner to pause, switch or delete players.
+
 ### Controls
 
 | Device | In the air | On the ground |

@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test';
 import type { BirdMode, BirdState } from '../../src/sim/flight';
 
@@ -131,14 +134,56 @@ export async function controlTime(page: Page) {
   };
 }
 
-/** Starts the desktop game, runs the test in its window and fails on any error in the page. */
-export async function playGame(play: (page: Page, app: ElectronApplication) => Promise<void>): Promise<void> {
+/** The player of the tests that are not about players. */
+const TESTER = 'Tester';
+
+/** The screen that asks who is playing. */
+export const profileScreen = (page: Page) => page.getByTestId('profile-screen');
+
+/** Types a name on the player screen and starts to play. */
+export async function playAs(page: Page, name: string): Promise<void> {
+  const screen = profileScreen(page);
+  const newPlayer = screen.getByRole('button', { name: 'New player' });
+  await expect(screen).toBeVisible({ timeout: 20_000 });
+  if (await newPlayer.isVisible()) await newPlayer.click();
+  await screen.getByLabel('Your name').fill(name);
+  await screen.locator('button[type=submit]').click();
+  await expect(page.getByTestId('player-name')).toHaveText(name);
+}
+
+/** Runs something with an empty folder for what the game stores, and deletes the folder afterwards. */
+export async function withEmptyData(run: (folder: string) => Promise<void>): Promise<void> {
+  const folder = await mkdtemp(join(tmpdir(), 'bird-simulator-test-'));
+  try {
+    await run(folder);
+  } finally {
+    // Windows holds on to the files for a moment after the game has closed.
+    await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+}
+
+type Play = (page: Page, app: ElectronApplication) => Promise<void>;
+
+/** Starts the desktop game as a new player, runs the test in its window and fails on any error in the page. */
+export const playGame = (play: Play): Promise<void> =>
+  withEmptyData((folder) =>
+    openGame(folder, async (page, app) => {
+      await playAs(page, TESTER);
+      await play(page, app);
+    }),
+  );
+
+/** Starts the desktop game with the players stored in this folder, up to the player screen. */
+export async function openGame(dataFolder: string, play: Play): Promise<void> {
   // Software rendering: CI machines have no GPU. Without choosing it for ANGLE, the GPU process there crashes at the
   // start and takes the WebGL context of the game with it.
   const args = ['.', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--force-device-scale-factor=1'];
+  args.push(`--user-data-dir=${dataFolder}`);
   if (process.platform === 'linux') args.push('--no-sandbox');
   const app = await electron.launch({ args });
   try {
+    // Never the players of whoever uses the computer.
+    expect(await app.evaluate(({ app }) => app.getPath('userData'))).toBe(dataFolder);
     const page = await app.firstWindow();
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));

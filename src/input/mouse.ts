@@ -9,6 +9,8 @@ const CLIMB_DECAY = 0.8;
 
 /** Radians of view per pixel while dragging: about 520 px for half a turn. */
 const LOOK_SENSITIVITY = 0.006;
+/** The second half of a double click comes at most this long after the first, in milliseconds. */
+const DOUBLE_CLICK_TIME = 500;
 const LEFT_BUTTON = 0;
 /** The right button as `event.button`, and as its bit in `event.buttons`. */
 const RIGHT_BUTTON = 2;
@@ -38,19 +40,26 @@ export interface Mouse {
   readAttack(): boolean;
   /** The view turned by dragging since the last call. */
   readLook(): LookIntent;
+  /** Ends everything that the mouse does and gives it back. */
+  release(): void;
+  /** Call it when a click may just have closed a menu: the rest of a double click does not capture the mouse. */
+  ignoreDoubleClick(): void;
   readonly captured: boolean;
 }
 
 /**
  * Steers with the mouse while the pointer is captured, and attacks with the left button; a click on the surface captures
- * it. Dragging with the right button turns the view instead of steering, captured or not.
+ * it. Dragging with the right button turns the view instead of steering, captured or not. While it is not active, it
+ * ignores all buttons.
  */
-export function createMouse(target: Window, surface: HTMLElement): Mouse {
+export function createMouse(target: Window, surface: HTMLElement, isActive = () => true): Mouse {
   const { document } = target;
   let stick: FlightIntent = { turn: 0, climb: 0 };
   const isCaptured = () => document.pointerLockElement === surface;
   let dragging = false;
   let attacks = false;
+  /** Clicks count from this time on, and only from the first one of a series. */
+  let clicksFrom: number | null = null;
   let lookYaw = 0;
   let lookPitch = 0;
   /** Ends steering and dragging. */
@@ -69,6 +78,7 @@ export function createMouse(target: Window, surface: HTMLElement): Mouse {
   };
 
   surface.addEventListener('mousedown', (event) => {
+    if (!isActive()) return;
     // The press of the click that captures the pointer comes before the capture, so it does nothing else.
     if (event.button === LEFT_BUTTON && isCaptured()) attacks = true;
     if (event.button !== RIGHT_BUTTON) return;
@@ -81,7 +91,11 @@ export function createMouse(target: Window, surface: HTMLElement): Mouse {
   target.addEventListener('contextmenu', (event) => event.preventDefault());
   surface.addEventListener('click', (event) => {
     // Chromium also reports a click of the right button when it is released while the pointer is captured.
-    if (isCaptured() || dragging || event.button === RIGHT_BUTTON) return;
+    if (!isActive() || isCaptured() || dragging || event.button === RIGHT_BUTTON) return;
+    if (clicksFrom !== null) {
+      if (event.timeStamp < clicksFrom || event.detail > 1) return;
+      clicksFrom = null;
+    }
     // Chromium refuses for about a second after Escape. The player can simply click again.
     // Browsers on phones may not have it at all.
     Promise.resolve(surface.requestPointerLock?.()).catch(() => {});
@@ -103,9 +117,14 @@ export function createMouse(target: Window, surface: HTMLElement): Mouse {
   document.addEventListener('pointerlockchange', () => {
     // The news of a capture comes a frame late, when the player may already be dragging. Only a loss ends anything.
     if (!isCaptured()) reset();
+    else if (!isActive()) release();
   });
 
   return {
+    release,
+    ignoreDoubleClick() {
+      clicksFrom = performance.now() + DOUBLE_CLICK_TIME;
+    },
     read(dt) {
       const current = stick;
       stick = centreStick(stick, dt);

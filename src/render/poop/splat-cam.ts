@@ -52,6 +52,8 @@ const LOOK_AHEAD = 1.5;
 /** Share of the smaller side of the window, and the limits in CSS pixels. */
 const SIZE = { share: 0.36, min: 170, max: 420 };
 const EDGE = 20;
+/** Below the name of the player. */
+const TOP = 62;
 const BORDER = 6;
 /** How far the picture reaches under the border, which has rounded corners. */
 const TUCK = 2;
@@ -214,7 +216,7 @@ export function createSplatCam({ container, solids, hidden, prepare }: SplatCamO
       const left = Math.round(width - (size + EDGE) * shown);
       frame.style.display = 'block';
       frame.style.width = frame.style.height = `${size}px`;
-      frame.style.transform = `translate(${left + size - width}px, ${EDGE}px)`;
+      frame.style.transform = `translate(${left + size - width}px, ${TOP}px)`;
 
       hidden.forEach((object, i) => {
         wasVisible[i] = object.visible;
@@ -229,8 +231,8 @@ export function createSplatCam({ container, solids, hidden, prepare }: SplatCamO
       // The shadows of the main picture also cover the victim.
       renderer.shadowMap.autoUpdate = false;
       renderer.setClearColor(background, 1);
-      renderer.setViewport(left + inset, height - EDGE - size + inset, picture, picture);
-      renderer.setScissor(left + inset, height - EDGE - size + inset, picture, picture);
+      renderer.setViewport(left + inset, height - TOP - size + inset, picture, picture);
+      renderer.setScissor(left + inset, height - TOP - size + inset, picture, picture);
       renderer.setScissorTest(true);
       renderer.render(scene, camera);
       renderer.setScissorTest(false);
