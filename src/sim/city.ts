@@ -1,4 +1,4 @@
-/** An axis-aligned box standing on y = 0. Metres; x and z are the centre. */
+/** An axis-aligned box. It stands on the ground, unless it has a `base`. Metres; x and z are the centre. */
 export interface Building {
   readonly x: number;
   readonly z: number;
@@ -6,7 +6,15 @@ export interface Building {
   readonly width: number;
   /** Size along Z. */
   readonly depth: number;
+  /** Of the top above the street; negative for what lies lower. */
   readonly height: number;
+  /** Height of the underside, such as of a bridge, which the bird can fly and walk under. Without it the box reaches down without end. */
+  readonly base?: number;
+  /**
+   * The surface of water, at `height`. It is the ground there instead of the street, also under a bridge, and never a
+   * wall. What surrounds it has to be solid, because the street beside it is higher.
+   */
+  readonly water?: true;
   /**
    * A trunk or a lamp. Flight and landings take no notice of its top, which passes below the bird in a moment, and it
    * does not stop the camera and the drops.
