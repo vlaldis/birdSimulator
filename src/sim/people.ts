@@ -315,6 +315,8 @@ function lookAround(person: Person, index: number, people: readonly Person[], pl
   for (let i = 0; i < players.length; i++) {
     const { bird } = players[i]!;
     if (bird.mode === 'flying' || bird.y > BIRD_REACH) continue;
+    // In the river, also right under the people on a bridge.
+    if (bird.y < 0) continue;
     if (Math.abs(bird.x - centreX) > LOOK_REACH || Math.abs(bird.z - centreZ) > LOOK_REACH) continue;
     consider(person, wantedSpeed, bird.x, bird.z, bird.yaw, bird.speed, false);
   }

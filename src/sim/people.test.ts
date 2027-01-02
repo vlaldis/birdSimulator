@@ -369,6 +369,17 @@ describe('stepPeople', () => {
     }
   });
 
+  it.each([
+    ['floats', 'walking', -3.43],
+    ['falls into the river', 'falling', -0.01],
+  ] as const)('ignores a bird that %s under them', (_, mode, y) => {
+    const life = createLife(1, 1, straight);
+    const [person] = life.people as [Person];
+    place(person, 10, 1, 0.5);
+    const bird: BirdState = { ...START, mode, x: 0.5, y, z: -13, speed: 0 };
+    walk(life, 4, straight, bird, () => expect(person.x).toBeCloseTo(0.5, 6));
+  });
+
   it('stops an outraged person, turns them to the bird and then lets them hurry on, still dirty', () => {
     const life = createLife(1, 1, straight);
     const [person] = life.people as [Person];
