@@ -3,9 +3,9 @@ import { checkName, createProfile, improveBest, isPossibleKey, type ProfileEntry
 import {
   alreadyPlaying,
   IMPOSSIBLE_NAME,
-  newerMeanwhile,
   newerText,
-  noRoom,
+  NEWER_MEANWHILE,
+  NO_ROOM,
   notDeleted,
   unreadableText,
 } from './problems';
@@ -83,7 +83,7 @@ export async function openSession(
   const write = async (): Promise<string | null> => {
     try {
       const stored = await store.get(key);
-      if (stored?.state === 'newer') return newerMeanwhile(profile.name);
+      if (stored?.state === 'newer') return NEWER_MEANWHILE;
       if (stored?.state === 'damaged') {
         await store.setAside(key);
         notes.push('The saved results were damaged and set aside. You start with empty results.');
@@ -96,7 +96,7 @@ export async function openSession(
       await store.save(key, profile);
       return null;
     } catch {
-      return noRoom(profile.name);
+      return NO_ROOM;
     }
   };
 

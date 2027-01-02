@@ -14,8 +14,6 @@ export const unreadableText = (desktop: boolean) =>
 
 export const notDeleted = (name: string) => `${name} could not be deleted.`;
 
-export const noRoom = (name: string) =>
-  `There is no room to store the results of ${name}. They will be gone when you close the game.`;
-
-export const newerMeanwhile = (name: string) =>
-  `A newer version of the game has opened ${name} in another window. The results of this game are not stored.`;
+// Without the name, which could make the note reach the hint in a low window.
+export const NO_ROOM = 'There is no room to store your results. They will be gone when you close the game.';
+export const NEWER_MEANWHILE = 'A newer version of the game is using this player. The results of this game are not stored.';
