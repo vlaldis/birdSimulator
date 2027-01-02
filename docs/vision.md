@@ -25,7 +25,7 @@ The source of truth for what the game should be. Agents decide open details in t
 - The look is colourful, stylised low-poly. Models and animations are generated in code. See "Look and animation".
 - The first bird is the nanday conure.
 
-The web version, the split screen and the river are planned and not built yet.
+The web version is built, but not published on the internet yet. The river is built; its lakes, waterfalls and water works are planned. The split screen is planned and not built yet.
 
 ## Look and animation
 
@@ -64,6 +64,10 @@ Chosen by agents, not by the owner. Change them when the owner says otherwise.
 - Take-off is `Space` or the bottom face button (A) on a gamepad. Only a new press on the ground counts, so it cannot rescue a fall.
 - Flying into a building from the side causes a fall, also a light one and also during a landing, except that a bird that is landing may brush along a wall. So does hitting a roof hard from above. Close to the ground, also late in a landing, it is only a stumble without a somersault. Falling costs no progress.
 - Holding down within 3 m of the street or a roof lands the bird on its feet, in about a second. Letting go or climbing before that flies on. After a take-off, down lands the bird again only once it has been released or the bird has flown more than 3 m above what is below it, such as past the edge of the roof. Steering down less than half way only skims 1 m above the surface.
+- The river comes out of a tunnel in the north-west, flows through the city to the harbour in the east and ends in a bay. Its water lies 3.5 m below the street, between stone embankments. Seven bridges carry streets and their walkers over it, and the bird can fly under each of them.
+- Holding down within 3 m of the water lands the bird there as on a street. It floats, paddles at 0.4 m/s, slower than it walks, and takes off like from the ground. A bird that falls into the water, or walks off the edge of an embankment, floats as well and is not hurt.
+- A drop on water leaves a ripple and no stain, and counts as a miss like one on the street.
+- Planned for the river and not built yet: a lake, a waterfall, a dam, a lock, boats, and water fun such as skimming and bathing.
 - Looking around is the right stick on a gamepad, or dragging with the right mouse button. It never changes the flight, and steering stays relative to the bird. The view returns behind the bird by itself 1.5 s after the last input, but not while the bird stands. The camera keeps its distance and does not go below the bird.
 - Predators are cats, hawks and dogs; traps are nets, cages and glue boards. Being caught ends the current flight, not the overall progress.
 - Species differ in speed, agility, energy use and capacity. Conures: nanday first, then green-cheeked and sun.
