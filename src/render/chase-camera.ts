@@ -1,4 +1,5 @@
 import type { Building } from '../sim/city';
+import { groundHeight } from '../sim/collision';
 import type { BirdState } from '../sim/flight';
 import type { LookAngles } from './look-around';
 
@@ -19,7 +20,7 @@ const ABOVE = 0.45;
 /** The same for a walking bird. */
 const WALK_BEHIND = 0.62;
 const WALK_ABOVE = 0.16;
-/** Lowest place of the camera, so that the near plane stays above the street. */
+/** Lowest place of the camera above the street or the water there, so that the near plane stays out of it. */
 const MIN_HEIGHT = 0.1;
 /** How far ahead of the bird the camera looks, as a share of its distance behind the bird. */
 const LOOK_AHEAD = 0.5;
@@ -72,18 +73,23 @@ interface Hit {
   axis: Axis;
   /** Coordinate on that axis just outside the face, margin included. */
   face: number;
+  /** Whether it is the side of something with an underside, such as a bridge. */
+  isDeckSide: boolean;
 }
 
 const catchUp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 
 /**
- * A camera that trails the bird with a slight lag. It is never inside a building, and leaves one between itself and
- * the bird only for the moment it needs to move around a corner. The player can turn it around the bird.
+ * A camera that trails the bird with a slight lag. It is never inside a building or in the water, and leaves a building
+ * between itself and the bird only for the moment it needs to move around a corner. The player can turn it around the
+ * bird.
  */
 export function createChaseCamera(
   buildings: readonly Building[],
 ): (bird: BirdState, dt: number, look?: LookAngles) => ChasePose {
   // Everything below is reused, so that following the bird allocates nothing.
+  const water = buildings.filter((building) => building.water);
+  const walls = buildings.filter((building) => !building.water);
   const position: Point = { x: 0, y: 0, z: 0 };
   /** Where the camera stood in the previous frame. */
   const last: Point = { x: 0, y: 0, z: 0 };
@@ -93,7 +99,9 @@ export function createChaseCamera(
   const pose: ChasePose = { position, target };
   /** How far buildings have pushed the camera away from its usual place. */
   const push: Point = { x: 0, y: 0, z: 0 };
-  const hit: Hit = { t: 1, axis: 'x', face: 0 };
+  /** Where the camera was too close to the bird. */
+  const crowded: Point = { x: 0, y: 0, z: 0 };
+  const hit: Hit = { t: 1, axis: 'x', face: 0, isDeckSide: false };
   let yaw = 0;
   let height = 0;
   /** 0 = at the distance for flying, 1 = for walking. */
@@ -101,8 +109,12 @@ export function createChaseCamera(
   let started = false;
   /** From the first look around until the view is back to normal and clear. */
   let looking = false;
+  /** Whether the side of a bridge stopped the last `clearLine`. */
+  let heldByDeck = false;
   /** Seconds since a building came between the bird and a camera that looks around. */
   let hiddenTime = 0;
+
+  const lowestHeight = () => groundHeight(position.x, position.z, water) + MIN_HEIGHT;
 
   // Results of the current box, see clip().
   let enter = 0;
@@ -131,8 +143,8 @@ export function createChaseCamera(
   function findHit(from: Readonly<Point>, space = CAMERA_MARGIN) {
     hit.t = 1;
     const reach = Math.hypot(position.x - from.x, position.y - from.y, position.z - from.z) + CAMERA_MARGIN;
-    for (const { x, z, width, depth, height: roof } of buildings) {
-      const gap = Math.max(Math.abs(from.x - x) - width / 2, Math.abs(from.z - z) - depth / 2, from.y - roof);
+    for (const { x, z, width, depth, height: roof, base = -Infinity } of walls) {
+      const gap = Math.max(Math.abs(from.x - x) - width / 2, Math.abs(from.z - z) - depth / 2, from.y - roof, base - from.y);
       if (gap > reach) continue;
       // Between two steps the drawn bird can cut a corner; the line must still start outside the box.
       const margin = Math.min(space, gap - ROUNDING);
@@ -141,11 +153,12 @@ export function createChaseCamera(
       enter = -Infinity;
       leave = Infinity;
       clip('x', from.x, x - halfWidth, x + halfWidth);
-      clip('y', from.y, -margin, roof + margin);
+      clip('y', from.y, base - margin, roof + margin);
       clip('z', from.z, z - halfDepth, z + halfDepth);
       if (enter < 0 || enter >= leave || enter >= hit.t) continue;
       hit.t = enter;
       hit.axis = enterAxis;
+      hit.isDeckSide = base > -Infinity && enterAxis !== 'y';
       // Just outside, so that a camera held by a wall does not creep into the margin.
       hit.face = enterFace + Math.sign(from[enterAxis] - enterFace) * ROUNDING;
     }
@@ -156,9 +169,11 @@ export function createChaseCamera(
    * move: along the blocking walls, or straight back as a last resort.
    */
   function clearLine(from: Readonly<Point>) {
+    heldByDeck = false;
     for (let i = 0; i < MAX_SLIDES; i++) {
       findHit(from);
       if (hit.t >= 1) return;
+      heldByDeck ||= hit.isDeckSide;
       position[hit.axis] = hit.face;
     }
     findHit(from);
@@ -170,6 +185,7 @@ export function createChaseCamera(
 
   /** Limits how far the camera moves around the bird in a frame and keeps it out of buildings on the way. */
   function moveSmoothly(bird: BirdState, dt: number) {
+    const clearY = position.y;
     const shiftX = position.x - bird.x - offset.x;
     const shiftY = position.y - bird.y - offset.y;
     const shiftZ = position.z - bird.z - offset.z;
@@ -178,6 +194,11 @@ export function createChaseCamera(
     position.x = bird.x + offset.x + shiftX * share;
     position.y = bird.y + offset.y + shiftY * share;
     position.z = bird.z + offset.z + shiftZ * share;
+    clearLine(last);
+    if (!heldByDeck) return;
+    // The bird gets away under or over the bridge, and the further it is, the slower the camera would follow up or down.
+    const furthest = MAX_SHIFT_SPEED * dt;
+    position.y = last.y + Math.max(-furthest, Math.min(furthest, clearY - last.y));
     clearLine(last);
   }
 
@@ -192,10 +213,27 @@ export function createChaseCamera(
     position.z = clearZ;
   }
 
-  /** Raises the camera above a bird that it is too close to. Nothing is ever above a free spot. */
+  /** Moves the camera straight up or down to this height, or until something is in the way. */
+  function moveTo(height: number) {
+    position.y = Math.max(height, lowestHeight());
+    findHit(crowded);
+    if (hit.t < 1) position.y = hit.face;
+  }
+
+  /** Raises the camera above a bird that it is too close to. Where a bridge leaves no room for that, it goes below. */
   function keepOutOfBird(bird: BirdState, nearest: number) {
     const level = Math.hypot(position.x - bird.x, position.z - bird.z);
-    if (Math.hypot(level, position.y - bird.y) < nearest) position.y = bird.y + Math.sqrt(nearest ** 2 - level ** 2);
+    if (Math.hypot(level, position.y - bird.y) >= nearest) return;
+    const aside = Math.sqrt(nearest ** 2 - level ** 2);
+    crowded.x = position.x;
+    crowded.y = position.y;
+    crowded.z = position.z;
+    moveTo(bird.y + aside);
+    if (hit.t >= 1) return;
+    const highest = position.y;
+    moveTo(bird.y - aside);
+    // Too little room on both sides: the better one.
+    if (Math.abs(position.y - bird.y) < Math.abs(highest - bird.y)) position.y = highest;
   }
 
   return (bird, dt, look = STRAIGHT) => {
@@ -230,7 +268,7 @@ export function createChaseCamera(
     position.y = usualY + push.y * keep;
     position.z = usualZ + push.z * keep;
     clearLine(bird);
-    position.y = Math.max(position.y, MIN_HEIGHT);
+    position.y = Math.max(position.y, lowestHeight());
     push.x = position.x - usualX;
     push.y = position.y - usualY;
     push.z = position.z - usualZ;
@@ -238,7 +276,7 @@ export function createChaseCamera(
     if (!first) moveSmoothly(bird, dt);
     looking = turned > 0 || (looking && hiddenTime > 0);
     if (looking) keepBirdInView(bird, usualX + push.x, usualY + push.y, usualZ + push.z, dt);
-    position.y = Math.max(position.y, MIN_HEIGHT);
+    position.y = Math.max(position.y, lowestHeight());
     keepOutOfBird(bird, LOOK_MIN_DISTANCE * share);
     last.x = position.x;
     last.y = position.y;

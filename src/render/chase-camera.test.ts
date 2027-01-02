@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { stepBird } from '../sim/bird';
 import type { Building } from '../sim/city';
+import { groundHeight } from '../sim/collision';
 import { BIRD_RADIUS, blendBird, STAND_HEIGHT, START, type BirdMode, type BirdState } from '../sim/flight';
 import { BROAD_SOLIDS, solidsNear } from '../sim/solids';
 import { CAMERA_MARGIN, createChaseCamera, MAX_SHIFT_SPEED, type ChasePose } from './chase-camera';
@@ -21,18 +22,22 @@ const distance = ({ position }: ChasePose, bird: BirdState) =>
   Math.hypot(position.x - bird.x, position.y - bird.y, position.z - bird.z);
 
 /** True when some point between the bird and the camera is inside the building. */
-function blocked({ position }: ChasePose, bird: BirdState, { x, z, width, depth, height }: Building): boolean {
+function blocked({ position }: ChasePose, bird: BirdState, { x, z, width, depth, height, base = -Infinity }: Building): boolean {
   return Array.from({ length: 101 }, (_, i) => i / 100).some(
     (t) =>
       Math.abs(bird.x + (position.x - bird.x) * t - x) < width / 2 &&
       Math.abs(bird.z + (position.z - bird.z) * t - z) < depth / 2 &&
-      bird.y + (position.y - bird.y) * t < height,
+      bird.y + (position.y - bird.y) * t < height &&
+      bird.y + (position.y - bird.y) * t > base,
   );
 }
 
 /** Free space between a point outside the building and its nearest face. */
-const gapTo = ({ x, z, width, depth, height }: Building, point: ChasePose['position']) =>
-  Math.max(Math.abs(point.x - x) - width / 2, Math.abs(point.z - z) - depth / 2, point.y - height);
+const gapTo = ({ x, z, width, depth, height, base = -Infinity }: Building, point: ChasePose['position']) =>
+  Math.max(Math.abs(point.x - x) - width / 2, Math.abs(point.z - z) - depth / 2, point.y - height, base - point.y);
+
+const WATER = BROAD_SOLIDS.filter(({ water }) => water);
+const WALLS = BROAD_SOLIDS.filter(({ water }) => !water);
 
 describe('createChaseCamera', () => {
   it('starts 1.3 m behind and 0.45 m above the bird', () => {
@@ -207,8 +212,8 @@ describe('createChaseCamera', () => {
         }
         before = { bird: { ...drawn }, position: { ...position } };
 
-        lowest = Math.min(lowest, position.y);
-        for (const building of BROAD_SOLIDS) {
+        lowest = Math.min(lowest, position.y - groundHeight(position.x, position.z, WATER));
+        for (const building of WALLS) {
           if (Math.abs(building.x - drawn.x) > 14 || Math.abs(building.z - drawn.z) > 14) continue;
           closest = Math.min(closest, gapTo(building, position));
           if (blocked(pose, drawn, building)) expect.fail(`seed ${seed}, step ${step}: the view is blocked`);
