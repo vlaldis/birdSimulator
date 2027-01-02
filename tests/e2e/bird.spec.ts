@@ -1,18 +1,31 @@
-import { expect, test, type Page } from '@playwright/test';
-import { birdState, controlTime, ignoreRealInput, playGame, type Moment } from './game';
+import { expect, test, type Page } from "@playwright/test";
+import { probeFlight } from "./probe";
+import {
+  birdState,
+  controlTime,
+  ignoreRealInput,
+  playGame,
+  type Moment,
+} from "./game";
 
 /**
  * Takes a picture and checks that the bird is in it, by the share of its own colours around the place where the camera
  * keeps it. A shop front can be navy and a roof garden green, but only the bird brings both colours there.
  */
 async function photographBird(page: Page, name: string) {
-  const picture = await page.screenshot({ path: test.info().outputPath(`${name}.png`) });
+  const picture = await page.screenshot({
+    path: test.info().outputPath(`${name}.png`),
+  });
   const share = await page.evaluate(async (base64) => {
     const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
     const image = await createImageBitmap(new Blob([bytes]));
     const size = Math.round(image.height * 0.24);
-    const context = new OffscreenCanvas(size, size).getContext('2d')!;
-    context.drawImage(image, (size - image.width) / 2, size / 2 - image.height * 0.57);
+    const context = new OffscreenCanvas(size, size).getContext("2d")!;
+    context.drawImage(
+      image,
+      (size - image.width) / 2,
+      size / 2 - image.height * 0.57,
+    );
     const { data } = context.getImageData(0, 0, size, size);
     let green = 0;
     let navy = 0;
@@ -22,15 +35,23 @@ async function photographBird(page: Page, name: string) {
       if (b > 60 && b < 140 && b > 1.6 * r && b > 1.5 * g) navy++;
     }
     return { green: green / size ** 2, navy: navy / size ** 2 };
-  }, picture.toString('base64'));
+  }, picture.toString("base64"));
   expect(share.green, `green body in ${name}.png`).toBeGreaterThan(0.005);
-  expect(share.navy, `navy flight feathers in ${name}.png`).toBeGreaterThan(0.005);
+  expect(share.navy, `navy flight feathers in ${name}.png`).toBeGreaterThan(
+    0.005,
+  );
 }
 
 const press = (page: Page, code: string) =>
-  page.evaluate((code) => window.dispatchEvent(new KeyboardEvent('keydown', { code })), code);
+  page.evaluate(
+    (code) => window.dispatchEvent(new KeyboardEvent("keydown", { code })),
+    code,
+  );
 const release = (page: Page, code: string) =>
-  page.evaluate((code) => window.dispatchEvent(new KeyboardEvent('keyup', { code })), code);
+  page.evaluate(
+    (code) => window.dispatchEvent(new KeyboardEvent("keyup", { code })),
+    code,
+  );
 
 type Clock = Awaited<ReturnType<typeof controlTime>>;
 
@@ -44,81 +65,102 @@ async function photographFlight(page: Page, clock: Clock, name: string) {
       return await photographBird(page, name);
     } catch (error) {
       if (tries === 1) throw error;
-      await clock.playUntil({ mode: 'flying', after: 0.4 });
+      await clock.playUntil({ mode: "flying", after: 0.4 });
     }
   }
 }
 
 /** Holds a key until the bird moves as expected, then takes a picture. The game stays stopped. */
-async function photographMove(page: Page, clock: Clock, name: string, code: string, moment: Moment) {
+async function photographMove(
+  page: Page,
+  clock: Clock,
+  name: string,
+  code: string,
+  moment: Moment,
+) {
   await press(page, code);
   await clock.playUntil(moment);
   // A dive shows the dark underside instead of these colours.
-  if (name === 'dive') await page.screenshot({ path: test.info().outputPath('dive.png') });
-  else if ((await birdState(page)).mode === 'flying') await photographFlight(page, clock, name);
+  if (name === "dive")
+    await page.screenshot({ path: test.info().outputPath("dive.png") });
+  else if ((await birdState(page)).mode === "flying")
+    await photographFlight(page, clock, name);
   else await photographBird(page, name);
   await release(page, code);
 }
 
-test('the bird can be seen climbing, turning both ways and diving', () =>
+test("the bird can be seen climbing, turning both ways and diving", () =>
   playGame(async (page) => {
     await ignoreRealInput(page);
     const clock = await controlTime(page);
-    await clock.playUntil({ mode: 'flying' });
-    await photographFlight(page, clock, 'level');
+    await clock.playUntil({ mode: "flying" });
+    await photographFlight(page, clock, "level");
     // Above the roofs first, so that no building interrupts the turns.
-    await photographMove(page, clock, 'climb', 'KeyW', { value: 'y', atLeast: 40 });
-    await photographMove(page, clock, 'right-turn', 'KeyD', { value: 'turnRate', atLeast: 1.8 });
-    await photographMove(page, clock, 'left-turn', 'KeyA', { value: 'turnRate', atMost: -1.8 });
-    await photographMove(page, clock, 'dive', 'KeyS', { value: 'pitch', atMost: -0.6 });
+    await photographMove(page, clock, "climb", "KeyW", {
+      value: "y",
+      atLeast: 40,
+    });
+    await photographMove(page, clock, "right-turn", "KeyD", {
+      value: "turnRate",
+      atLeast: 1.8,
+    });
+    await photographMove(page, clock, "left-turn", "KeyA", {
+      value: "turnRate",
+      atMost: -1.8,
+    });
+    await photographMove(page, clock, "dive", "KeyS", {
+      value: "pitch",
+      atMost: -0.6,
+    });
   }));
 
-test('the bird lands on the street while S is held and takes off again', () =>
+test("the bird lands on the street while S is held and takes off again", () =>
   playGame(async (page) => {
     await ignoreRealInput(page);
     const clock = await controlTime(page);
-    await press(page, 'KeyS');
-    await clock.playUntil({ mode: 'landing' });
-    await page.screenshot({ path: test.info().outputPath('landing.png') });
-    await clock.playUntil({ mode: 'walking' });
+    await press(page, "KeyS");
+    await clock.playUntil({ mode: "landing" });
+    await page.screenshot({ path: test.info().outputPath("landing.png") });
+    await clock.playUntil({ mode: "walking" });
     expect((await birdState(page)).y).toBeCloseTo(0.07);
     // Still held, and the bird does not walk back.
-    await clock.playUntil({ mode: 'walking', after: 0.7 });
+    await clock.playUntil({ mode: "walking", after: 0.7 });
     expect((await birdState(page)).speed).toBeGreaterThan(-0.01);
-    await page.screenshot({ path: test.info().outputPath('landed.png') });
-    await release(page, 'KeyS');
-    await press(page, 'Space');
-    await clock.playUntil({ mode: 'flying' });
+    await page.screenshot({ path: test.info().outputPath("landed.png") });
+    await release(page, "KeyS");
+    await press(page, "Space");
+    await clock.playUntil({ mode: "flying" });
   }));
 
-test('the bird can be seen falling, standing, walking and taking off', () =>
+test("the bird can be seen falling, standing, walking and taking off", () =>
   playGame(async (page) => {
     await ignoreRealInput(page);
     const clock = await controlTime(page);
-    const picture = (name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
+    const picture = (name: string) =>
+      page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 
     // A slight turn, and the bird flies straight into a house beside the street.
-    await press(page, 'KeyD');
-    await clock.playUntil({ value: 'yaw', atLeast: 0.4 });
-    await release(page, 'KeyD');
-    await clock.playUntil({ mode: 'falling' });
-    await picture('hit');
-    await clock.playUntil({ mode: 'falling', value: 'landsIn', atMost: 0.9 });
-    await picture('fall');
-    await clock.playUntil({ mode: 'walking' });
-    await picture('landing');
+    await probeFlight(page, clock);
+    await picture("hit");
+    await clock.playUntil({ mode: "falling", value: "landsIn", atMost: 0.9 });
+    await picture("fall");
+    await clock.playUntil({ mode: "walking" });
+    await picture("landing");
     // Until the bird has come to its senses.
-    await clock.playUntil({ mode: 'walking', after: 2.2 });
-    await photographBird(page, 'standing');
-    await photographMove(page, clock, 'turning-on-the-spot', 'KeyA', { value: 'turnRate', atMost: -2.3 });
-    await press(page, 'KeyW');
-    await clock.playUntil({ mode: 'walking', after: 0.7 });
-    await photographBird(page, 'walking');
-    await release(page, 'KeyW');
-    await press(page, 'Space');
+    await clock.playUntil({ mode: "walking", after: 2.2 });
+    await photographBird(page, "standing");
+    await photographMove(page, clock, "turning-on-the-spot", "KeyA", {
+      value: "turnRate",
+      atMost: -2.3,
+    });
+    await press(page, "KeyW");
+    await clock.playUntil({ mode: "walking", after: 0.7 });
+    await photographBird(page, "walking");
+    await release(page, "KeyW");
+    await press(page, "Space");
     // The hop takes 0.47 s and a picture shows at most 0.25 s of it, so one always comes in between.
-    await clock.playUntil({ mode: 'takingOff', after: 0.15 });
-    await photographBird(page, 'take-off');
-    await clock.playUntil({ mode: 'flying' });
-    await photographFlight(page, clock, 'flying-again');
+    await clock.playUntil({ mode: "takingOff", after: 0.15 });
+    await photographBird(page, "take-off");
+    await clock.playUntil({ mode: "flying" });
+    await photographFlight(page, clock, "flying-again");
   }));
