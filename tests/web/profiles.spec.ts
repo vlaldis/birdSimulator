@@ -128,11 +128,9 @@ test('a second click or a key still held after the choice does nothing in the ga
   const middle = [box.x + box.width / 2, box.y + box.height / 2] as const;
   await page.keyboard.down('KeyD');
   const { yaw } = await birdState(page);
-  await page.mouse.click(...middle);
+  // A double click as the browser counts it, and then the repeats of the held key.
+  await page.mouse.click(...middle, { clickCount: 2 });
   await expect(profileScreen(page)).toHaveCount(0);
-  // The second half of a double click as the browser counts it, and the repeats of the held key.
-  await page.mouse.down({ clickCount: 2 });
-  await page.mouse.up({ clickCount: 2 });
   for (let repeat = 0; repeat < 5; repeat++) await page.keyboard.down('KeyD');
   // Half a second in the game for either to show.
   const age = () => page.evaluate(() => window.birdSimulator.getAttack().age);
@@ -158,6 +156,24 @@ test('the way back to the game stays when the player could not be stored', async
     const { z } = await birdState(page);
     await expect.poll(async () => (await birdState(page)).z).not.toBe(z);
   }
+});
+
+test('a quick Enter goes back to the flight of a player for whom there is no room', async ({ page }) => {
+  await openPlayers(page, { 'birdSimulator/profile/ben': record('Ben', 4, '2027-01-01T10:00:00.000Z') });
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('Full', 'QuotaExceededError');
+    };
+  });
+  await playAs(page, 'Anna');
+  await page.evaluate(() => Object.assign(window, { same: true }));
+  await page.getByTestId('player-name').click();
+  await expect(profileScreen(page).getByRole('button', { name: 'Back to the game' })).toBeFocused();
+  await expect(player(page, 'Ben')).toContainText('Best: 4 hits');
+  await page.keyboard.press('Enter');
+  await expect(profileScreen(page)).toHaveCount(0);
+  await expect(page.getByTestId('player-name')).toHaveText('Anna');
+  expect(await page.evaluate(() => 'same' in window)).toBe(true);
 });
 
 test('a damaged record under an impossible name can only be deleted', async ({ page }) => {
@@ -202,7 +218,7 @@ const WIDE_NAME = 'WWWWWWWWWWWWWWWWWWWW';
 for (const size of [{ width: 360, height: 640 }, { width: 640, height: 360 }]) {
   test(`the longest name and a huge result fit at ${size.width} x ${size.height}`, async ({ page }) => {
     await page.setViewportSize(size);
-    const huge = { version: 1, name: WIDE_NAME, lastPlayed: '2026-01-01T10:00:00.000Z', best: { hits: Number.MAX_SAFE_INTEGER, streak: Number.MAX_SAFE_INTEGER } };
+    const huge = { version: 1, name: WIDE_NAME, lastPlayed: '2026-01-01T10:00:00.000Z', best: { hits: Number.MAX_SAFE_INTEGER, streak: Number.MAX_SAFE_INTEGER, pecks: Number.MAX_SAFE_INTEGER } };
     await openPlayers(page, {
       'birdSimulator/profile/wwwwwwwwwwwwwwwwwwww': JSON.stringify(huge),
       'birdSimulator/profile/mmmmmmmmmmmmmmmmmmmm': '{oops',
@@ -220,5 +236,48 @@ for (const size of [{ width: 360, height: 640 }, { width: 640, height: 360 }]) {
     const note = (await page.getByTestId('note').boundingBox())!;
     const hint = (await page.getByTestId('hint').boundingBox())!;
     expect(note.y + note.height).toBeLessThan(hint.y);
+  });
+}
+
+for (const size of [{ width: 1280, height: 720 }, { width: 640, height: 360 }, { width: 360, height: 640 }]) {
+  test(`both numbers keep clear of everything else at ${size.width} x ${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await openPlayers(page);
+    await playAs(page, WIDE_NAME);
+    for (const [hits, pecks, streak] of [['12', '34', ''], ['888', '888', '888 in a row!']] as const) {
+      // The panel writes only when a number changes, so these stay.
+      await page.evaluate(
+        (texts) => {
+          for (const [id, text] of Object.entries(texts)) {
+            const element = document.querySelector<HTMLElement>(`[data-testid=${id}]`)!;
+            element.textContent = text;
+            if (id === 'streak') element.style.display = text ? 'inline-block' : 'none';
+          }
+        },
+        { hits, pecks, streak },
+      );
+      // The notes follow the height of the panel.
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await page.screenshot({ path: test.info().outputPath(`score-${hits}.png`) });
+      const boxOf = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+      // The small picture of the last person, as `splat-cam.ts` places it.
+      const side = Math.min(420, Math.max(170, 0.36 * Math.min(size.width, size.height)));
+      const others = {
+        name: await boxOf('player-name'),
+        note: await boxOf('note'),
+        hint: await boxOf('hint'),
+        picture: { x: size.width - 20 - side, y: 62, width: side, height: side },
+      };
+      for (const part of ['score', ...(streak ? ['streak'] : [])]) {
+        const box = await boxOf(part);
+        const touched = Object.entries(others).filter(
+          ([, other]) =>
+            box.x < other.x + other.width && other.x < box.x + box.width && box.y < other.y + other.height && other.y < box.y + box.height,
+        );
+        expect(touched.map(([name]) => name), part).toEqual([]);
+      }
+      const note = others.note;
+      expect(note.y + note.height).toBeLessThan(others.hint.y);
+    }
   });
 }

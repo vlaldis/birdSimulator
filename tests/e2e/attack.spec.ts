@@ -50,7 +50,7 @@ async function flyOn(page: Page, metres: number): Promise<void> {
   );
 }
 
-test('a swoop startles the marked person, leaves the score alone and ends in flight', () =>
+test('a swoop startles the marked person, counts once apart from the hits and ends in flight', () =>
   playGame(async (page) => {
     await ignoreRealInput(page);
     await attackFirstTarget(page);
@@ -63,6 +63,7 @@ test('a swoop startles the marked person, leaves the score alone and ends in fli
       { timeout: 40_000 },
     );
     await page.screenshot({ path: test.info().outputPath('pecked.png') });
+    await expect(page.getByTestId('pecks')).toHaveText('1');
     const victim = (await pecked.jsonValue())!;
     expect(victim).toMatchObject({ provokedBy: 0, dirtyFor: 0 });
     expect(victim.peckSafeFor).toBeGreaterThan(8);
@@ -70,7 +71,10 @@ test('a swoop startles the marked person, leaves the score alone and ends in fli
     await flyOn(page, 20);
     expect((await birdState(page)).mode).toBe('flying');
     const score = await page.evaluate(() => window.birdSimulator.getScore());
-    expect(score).toMatchObject({ hits: 0, streak: 0, lastHitPerson: -1 });
+    expect(score).toMatchObject({ hits: 0, streak: 0, pecks: 1, lastHitPerson: -1 });
+    await expect(page.getByTestId('hits')).toHaveText('0');
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('birdSimulator/profile/tester')!));
+    expect(stored.best).toEqual({ hits: 0, streak: 0, pecks: 1 });
     await page.waitForFunction(
       (id) => window.birdSimulator.getStreetLife().people[id]!.reaction === 'none',
       victim.id,
@@ -123,4 +127,6 @@ test('every control attacks once per press, also while looking around, and drops
     }
     const { drops, splats } = await page.evaluate(() => window.birdSimulator.getStreetLife());
     expect([...drops, ...splats]).toEqual([]);
+    // High above everybody the beak only snaps.
+    expect((await page.evaluate(() => window.birdSimulator.getScore())).pecks).toBe(0);
   }));
