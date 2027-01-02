@@ -3,6 +3,7 @@ import { stepBird } from './bird';
 import { CITY, type Building } from './city';
 import { STAND_HEIGHT, START, surfaceBelow, type BirdIntent, type BirdState } from './flight';
 import { furnishStreets, isPost, seatsOf, type Furniture, type FurnitureKind } from './furniture';
+import { RIVER, RIVER_SOLIDS } from './river';
 import { BROAD_SOLIDS, FURNITURE, SEATS, SOLIDS, solidsNear } from './solids';
 import { FURNITURE_REACH, FURNITURE_STRIP, PAVEMENT } from './streets';
 
@@ -199,6 +200,54 @@ describe('the bird and the furniture', () => {
         free = stepBird(free!, { ...NOTHING, climb: y > 5 ? -0.6 : 0 }, STEP, []);
       }
       expect(bird).toEqual(free);
+    }
+  });
+});
+
+describe('furnishStreets along a river', () => {
+  const { cells, water, bridges } = RIVER;
+  const houses = CITY.filter(({ x, z }) => !cells.some((cell) => cell.x === x && cell.z === z));
+  const all = furnishStreets(houses, cells);
+  const quays = all.slice(furnishStreets(houses).length);
+
+  it('changes nothing for the houses', () => {
+    expect(furnishStreets(CITY, [])).toEqual(FURNITURE);
+    expect(all.slice(0, all.length - quays.length)).toEqual(
+      FURNITURE.filter((piece) => houses.some(({ x, z }) => Math.abs(x - piece.box.x) < 15 && Math.abs(z - piece.box.z) < 15)),
+    );
+  });
+
+  it('puts a lamp on every quay, and some of everything', () => {
+    const count = (kind: FurnitureKind) => quays.filter((piece) => piece.kind === kind).length;
+    expect(count('lamp')).toBe(cells.flatMap(({ sides }) => sides).filter((side) => side === 'bank').length);
+    for (const kind of KINDS) expect(count(kind)).toBeGreaterThan(0);
+  });
+
+  it('keeps away from the water and off the bridges', () => {
+    for (const { box } of all) {
+      for (const surface of water) expect(gapBetween(box, surface)).toBeGreaterThanOrEqual(0.5);
+      for (const { deck } of bridges) expect(gapBetween(box, deck)).toBeGreaterThanOrEqual(0.5);
+      for (const solid of RIVER_SOLIDS) expect(gapBetween(box, solid)).toBeGreaterThan(0);
+    }
+  });
+
+  it('leaves room between any two pieces, and stays in the strip of the quay', () => {
+    for (const { box } of quays) {
+      for (const other of all) if (other.box !== box) expect(gapBetween(box, other.box)).toBeGreaterThanOrEqual(0.6);
+      const cell = cells.find(({ x, z }) => Math.abs(x - box.x) < 15 && Math.abs(z - box.z) < 15)!;
+      const near = gapBetween(box, { ...cell, height: 0 });
+      expect(near).toBeGreaterThanOrEqual(FURNITURE_STRIP.min - EPSILON);
+      expect(near).toBeLessThan(FURNITURE_STRIP.max);
+    }
+  });
+
+  it('faces the road, with the seats on its side of the bench', () => {
+    for (const { box, yaw } of quays) {
+      const cell = cells.find(({ x, z }) => Math.abs(x - box.x) < 15 && Math.abs(z - box.z) < 15)!;
+      expect((box.x - cell.x) * Math.sin(yaw) - (box.z - cell.z) * Math.cos(yaw)).toBeGreaterThan(8);
+    }
+    for (const { x, z } of seatsOf(quays)) {
+      for (const surface of water) expect(gapBetween({ x, z, width: 0, depth: 0, height: 0 }, surface)).toBeGreaterThan(3);
     }
   });
 });

@@ -1,5 +1,6 @@
 import type { Building } from './city';
 import { between, randomFor, type Random } from './city-design';
+import type { WaterCell } from './river';
 import { FURNITURE_STRIP, SIDES } from './streets';
 
 export type FurnitureKind = 'tree' | 'lamp' | 'bench' | 'bin';
@@ -58,11 +59,16 @@ const SALT = 7;
 /** Takes the place out of the list. */
 const takePlace = (places: number[], random: Random) => places.splice(Math.floor(random() * places.length), 1)[0]!;
 
-/** What stands on the pavements around these buildings. The same buildings always get the same furniture. */
-export function furnishStreets(buildings: readonly Building[]): readonly Furniture[] {
-  return buildings.flatMap((building) => {
+/**
+ * What stands on the pavements around these buildings, and on the quays around these blocks of water, but never on a
+ * bridge. The same blocks always get the same furniture.
+ */
+export function furnishStreets(buildings: readonly Building[], cells: readonly WaterCell[] = []): readonly Furniture[] {
+  const blocks: readonly (Building & Partial<WaterCell>)[] = [...buildings, ...cells.map((cell) => ({ ...cell, height: 0 }))];
+  return blocks.flatMap((building) => {
     const random = randomFor(building, SALT);
-    return SIDES.flatMap(({ outX, outZ, alongX, alongZ }) => {
+    return SIDES.flatMap(({ outX, outZ, alongX, alongZ }, side) => {
+      if (building.sides && building.sides[side] !== 'bank') return [];
       const places = [...PLACES];
       // A lamp at one end of the side, and the others wherever there is room.
       const lampPlace = places.splice(random() < 0.5 ? 0 : places.length - 1, 1)[0]!;
