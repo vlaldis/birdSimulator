@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BRIDGE, CHANNEL, DECK_BASE, EAST, FLOATING, LEVEL, SHORE } from './channel.fixture';
 import { CITY, type Building } from './city';
 import { STAND_HEIGHT, START, type BirdState } from './flight';
 import { averageSpeed, bodyBehind, createPeople, SEAT_BEHIND, stepPeople } from './people';
@@ -46,6 +47,7 @@ const createLife = (people: Person[] = [], player: Player = createPlayer()): Gam
   people,
   drops: [],
   splats: [],
+  ripples: [],
   nextId: 0,
 });
 
@@ -225,6 +227,125 @@ describe('landing', () => {
     const ids = life.splats.map(({ id }) => id);
     expect(ids).toEqual([...ids].sort((a, b) => a - b));
     expect(ids.at(-1)).toBe(life.nextId - 1);
+  });
+});
+
+describe('over a river', () => {
+  /** In the air above the water, flying slowly along the river. */
+  const over = (more: Partial<BirdState> = {}) => flying({ x: 30, y: 5, z: 0, yaw: EAST, speed: 2, ...more });
+
+  it('leaves a ripple on water, no splat, and counts as a miss', () => {
+    const life = createLife();
+    life.player.score.streak = 2;
+    drop(life, over(), CHANNEL);
+    expect(life.splats).toEqual([]);
+    expect(life.ripples).toMatchObject([{ id: 1, y: LEVEL, size: 0.3, age: 0 }]);
+    expect(life.ripples[0]!.x).toBeCloseTo(32.3, 0);
+    expect(life.player.score.streak).toBe(0);
+  });
+
+  it('counts a miss on water only for its owner, and not from a bird that floats', () => {
+    const life = createLife();
+    life.players.push(createPlayer());
+    for (const { score } of life.players) score.streak = 2;
+    releaseFrom(life, over(), CHANNEL, 0);
+    step(life, 3, CHANNEL);
+    expect(life.players.map(({ score }) => score.streak)).toEqual([0, 2]);
+    drop(life, FLOATING, CHANNEL);
+    expect(life.ripples).toHaveLength(2);
+    life.player.score.streak = 1;
+    drop(life, FLOATING, CHANNEL);
+    expect(life.player.score.streak).toBe(1);
+  });
+
+  it('ends on the bridge from above, and passes under it from below', () => {
+    const life = createLife();
+    drop(life, over({ x: -3, y: 3 }), CHANNEL);
+    expect(life.splats[0]).toMatchObject({ ny: 1 });
+    expect(life.splats[0]!.y).toBeCloseTo(0, 9);
+    drop(life, over({ x: -6, y: -1, z: 4 }), CHANNEL);
+    expect(life.splats).toHaveLength(1);
+    expect(life.ripples).toHaveLength(1);
+  });
+
+  it('ends on the underside of a bridge when it is thrown up against it', () => {
+    const life = createLife();
+    life.player.score.streak = 1;
+    drop(life, over({ x: -6, z: 4, speed: 10, pitch: 0.75 , y: -1.5 }), CHANNEL);
+    expect(life.splats[0]).toMatchObject({ nx: 0, ny: -1, nz: 0 });
+    expect(life.splats[0]!.y).toBeCloseTo(DECK_BASE, 9);
+    expect(life.player.score.streak).toBe(1);
+  });
+
+  it.each([
+    ['a bank', { y: -1, z: 5, yaw: Math.PI, speed: 14 }, { nz: -1, z: SHORE, room: 4.5 }],
+    ['the side of a bridge', { x: BRIDGE + 2, y: -0.1, z: 4, yaw: -EAST, speed: 20 }, { nx: 1, x: BRIDGE, room: 0.5 }],
+  ])('ends on the side of %s, with no more room than there is', (_, from, expected) => {
+    const life = createLife();
+    drop(life, over(from), CHANNEL);
+    for (const [key, value] of Object.entries(expected)) expect(life.splats[0]![key as 'x']).toBeCloseTo(value, 6);
+    expect(life.splats[0]!.y).toBeLessThan(0);
+  });
+
+  it('lands exactly where it was predicted, wherever that is', () => {
+    const random = { seed: 5 };
+    const between = (from: number, to: number) => from + nextRandom(random) * (to - from);
+    const found = { water: 0, street: 0, side: 0, underside: 0 };
+    let furthest = 0;
+    for (let i = 0; i < 3000; i++) {
+      const isLow = i % 2 === 0;
+      const bird = over({
+        x: between(-20, 20),
+        y: isLow ? between(-2.5, -0.7) : between(0.5, 12),
+        z: isLow ? between(1, 7) : between(-15, 15),
+        yaw: between(0, 7),
+        pitch: between(-0.75, 0.75),
+        speed: between(5, 22),
+      });
+      const landing = emptyLanding();
+      predictLanding(bird, [], CHANNEL, landing);
+      const life = createLife();
+      drop(life, bird, CHANNEL);
+      const mark = life.splats[0] ?? life.ripples[0]!;
+      furthest = Math.max(furthest, Math.hypot(mark.x - landing.x, mark.y - landing.y, mark.z - landing.z));
+      if (life.ripples.length > 0) found.water++;
+      else if (landing.ny === 1) found.street++;
+      else if (landing.ny === -1) found.underside++;
+      else found.side++;
+    }
+    expect(furthest).toBeLessThan(1e-6);
+    expect(Math.min(...Object.values(found))).toBeGreaterThan(20);
+  });
+
+  it('hits people on a bridge from above only', () => {
+    const hits = (bird: BirdState) => {
+      const people = [personAt(0, 4)];
+      const life = createLife(people);
+      const landing = emptyLanding();
+      predictLanding(bird, people, CHANNEL, landing);
+      drop(life, bird, CHANNEL);
+      expect(landing.willHit).toBe(life.player.score.hits > 0);
+      return life.player.score.hits;
+    };
+    expect(hits(over({ x: 0, y: 5, z: 4, speed: 0.1 }))).toBe(1);
+    for (const pitch of [-0.7, 0, 0.7]) {
+      for (const y of [-2.5, -1.5, -0.75]) expect(hits(over({ x: -3, y, z: 4, pitch, speed: 14 }))).toBe(0);
+    }
+  });
+
+  it('does not hit people at the edge of a bank once it has passed below the street', () => {
+    const hits = (y: number, drift: number) => {
+      const life = createLife();
+      releaseFrom(life, over({ y, z: 0, yaw: Math.PI, speed: drift }), CHANNEL);
+      // Too late for the aim assist. They stand right at the edge.
+      life.people.push(personAt(30, SHORE + 0.1));
+      step(life, 3, CHANNEL);
+      return life.player.score.hits;
+    };
+    // Passes the height of the street 0.9 m before the edge, and their feet within reach but below the street.
+    const time = Math.sqrt((2 * 5) / 12);
+    expect(hits(5, (SHORE - 0.9) / time)).toBe(0);
+    expect(hits(5, (SHORE - 0.3) / time)).toBe(1);
   });
 });
 

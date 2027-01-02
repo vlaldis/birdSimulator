@@ -16,7 +16,7 @@ const graph = createWalkGraph(CITY);
 function createLife(count: number): StreetLife {
   const random = { seed: 5 };
   const people = createPeople(graph, count, random);
-  return { random, people, drops: [], splats: [], nextId: 0 };
+  return { random, people, drops: [], splats: [], ripples: [], nextId: 0 };
 }
 
 const placed = (x: number, z: number): Person => {

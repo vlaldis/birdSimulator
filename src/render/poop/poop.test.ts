@@ -38,6 +38,7 @@ describe('drops', () => {
     people: [],
     drops: [],
     splats: [],
+    ripples: [],
     nextId: 0,
     ...changes,
   });

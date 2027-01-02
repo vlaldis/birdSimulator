@@ -50,7 +50,7 @@ describe('createWorld', () => {
     expect(players[0]).toMatchObject({ bird: START, cooldown: 0, score: { hits: 0, streak: 0, lastHitPerson: -1 } });
     expect(life.people).toHaveLength(1200);
     expect(life.people.filter(({ seat }) => SEATS[seat])).toHaveLength(100);
-    expect(life).toMatchObject({ drops: [], splats: [], nextId: 0 });
+    expect(life).toMatchObject({ drops: [], splats: [], ripples: [], nextId: 0 });
   });
 });
 

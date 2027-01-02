@@ -27,6 +27,7 @@ function createLife(count: number, seed = 1, nodes = graph): StreetLife {
     people: createPeople(nodes, count, random),
     drops: [],
     splats: [],
+    ripples: [],
     nextId: 0,
   };
 }
@@ -130,7 +131,7 @@ describe('createPeople', () => {
 describe('people on benches', () => {
   const withSitters = (sitters: number, seats = SEATS): StreetLife => {
     const random = { seed: 1 };
-    return { random, people: createPeople(graph, 300, random, seats, sitters), drops: [], splats: [], nextId: 0 };
+    return { random, people: createPeople(graph, 300, random, seats, sitters), drops: [], splats: [], ripples: [], nextId: 0 };
   };
 
   it('are the last in the list, each on another seat all over the city, and face the road', () => {
