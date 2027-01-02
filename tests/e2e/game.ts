@@ -182,12 +182,14 @@ export async function openGame(dataFolder: string, play: Play): Promise<void> {
   if (process.platform === 'linux') args.push('--no-sandbox');
   const app = await electron.launch({ args });
   try {
-    // Never the players of whoever uses the computer.
-    expect(await app.evaluate(({ app }) => app.getPath('userData'))).toBe(dataFolder);
     const page = await app.firstWindow();
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.waitForFunction(() => window.birdSimulator !== undefined, undefined, { timeout: 20_000 });
+    // Never the players of whoever uses the computer. Only now, because the first `app.evaluate` reads
+    // `globalThis.performance`. Node.js loads that lazily, for the first page too, and when both happen at once it stays
+    // undefined: then Electron cannot serve the page, and the window stays empty.
+    expect(await app.evaluate(({ app }) => app.getPath('userData'))).toBe(dataFolder);
     await requireWebGL(page);
     // Skips the fade of the title: it would be in the screenshots, and waiting for it would let the bird fly on.
     await page.addStyleTag({ content: '#title.leaving { display: none; }' });
