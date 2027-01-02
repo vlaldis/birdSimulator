@@ -11,6 +11,7 @@ import { createAimVeil } from './attack/aim-veil';
 import { createTargetMarker } from './attack/target-marker';
 import { createContactSpot } from './bird/contact-spot';
 import { createLooseFeathers } from './bird/feathers';
+import { createFloating } from './bird/floating';
 import { createBird } from './bird/model';
 import { NANDAY } from './bird/species';
 import { createStrike, readStrike, turnOf } from './bird/strike';
@@ -117,12 +118,15 @@ export function createView(
   renderer.compile(scene, camera);
 
   const strike = createStrike();
+  const float = createFloating(solids);
   return (picture) => {
     shown = picture;
     const { bird: state, score, attack, life, landing, alpha, frameSeconds, look, covered } = picture;
-    bird.object.position.set(state.x, state.y, state.z);
+    const { lift, roll } = float(state, frameSeconds);
+    bird.object.position.set(state.x, state.y + lift, state.z);
     readStrike(attack, state, life.people, alpha, strike);
     bird.object.rotation.y = -state.yaw - turnOf(strike);
+    bird.object.rotation.z = roll;
     bird.update(state, frameSeconds, strike);
     feathers.update(state, frameSeconds);
     spot.update(state);
@@ -141,7 +145,7 @@ export function createView(
     marks[0] = landing && landingPlace.copy(landing);
     marks[1] = targetMarker.object.visible ? targetMarker.object.position : null;
     street.update(camera, bird.object.position, frameSeconds, marks);
-    river.update(life.ripples, frameSeconds);
+    river.update(life.ripples, frameSeconds, alpha);
     const veil = veilAim(attack, frameSeconds);
     const badge = aimBadge.update(poop.aim, camera, covered, frameSeconds, veil);
     // Close to the surface the ring would fill the picture around a landing bird.
