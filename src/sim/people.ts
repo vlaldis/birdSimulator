@@ -1,5 +1,5 @@
 import { clamp, ease, type BirdState } from './flight';
-import type { Seat } from './furniture';
+import { SEAT_HEIGHT, type Seat } from './furniture';
 import { nextRandom, type RandomState } from './random';
 import type { Person, Player, StreetLife } from './street-life';
 import type { WalkNode } from './streets';
@@ -8,8 +8,10 @@ const WALK_SPEED = { min: 1.1, max: 1.7 };
 const HEIGHT = { min: 1.5, max: 1.95 };
 /** Nobody is taller. */
 export const MAX_PERSON_HEIGHT = HEIGHT.max;
-/** Top of the head of somebody who sits, as a share of their height. */
-export const SEATED_HEIGHT = 0.72;
+/** From the bench up to the top of the head of somebody who sits, as a share of their height. */
+export const SEATED_BODY = 0.564;
+/** How far the hips and the head of somebody who sits are behind the feet, in metres for everybody. */
+export const SEAT_BEHIND = 0.33;
 /** Everyone keeps this far to the right of the line they walk along, so that people who meet pass each other. */
 const SIDE = { min: 0.3, max: 1 };
 /** Nobody gets further from the walking graph. Leaves 0.55 m to walls and 0.3 m to the furniture. */
@@ -79,11 +81,20 @@ const between = (random: RandomState, { min, max }: { min: number; max: number }
 /** The same angle in [-PI, PI]. */
 const wrap = (angle: number) => angle - Math.round(angle / (2 * Math.PI)) * 2 * Math.PI;
 
-/** Whether the person sits at this moment. Every reaction makes them jump up, and they sit down when it is over. */
-export const isSeated = ({ seat, reaction }: Person): boolean => seat >= 0 && reaction === 'none';
+/**
+ * Whether the person sits, now or this many seconds later if nothing else happens to them. Every reaction makes them
+ * jump up, and they sit down when it is over.
+ */
+export const isSeated = ({ seat, reaction, reactionAge }: Person, seconds = 0): boolean =>
+  seat >= 0 &&
+  (reaction === 'none' || reactionAge + seconds >= (reaction === 'outraged' ? OUTRAGE_DURATION : STARTLE_DURATION));
 
-/** Top of the head above the ground. */
-export const headHeight = (person: Person): number => person.height * (isSeated(person) ? SEATED_HEIGHT : 1);
+/** Top of the head above the ground, now or later. */
+export const headHeight = (person: Person, seconds = 0): number =>
+  isSeated(person, seconds) ? SEAT_HEIGHT + SEATED_BODY * person.height : person.height;
+
+/** How far the middle of the body and the head are behind the feet, against the yaw: 0 for everybody who stands. */
+export const bodyBehind = (person: Person, seconds = 0): number => (isSeated(person, seconds) ? SEAT_BEHIND : 0);
 
 /**
  * Spreads people evenly over the streets. The last `sitters` of them sit, each on another one of the `seats`; fewer

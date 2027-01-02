@@ -2,7 +2,7 @@ import { stepBird } from './bird';
 import type { Building } from './city';
 import { isPathFree } from './collision';
 import { clamp, isAirborne, MAX_PITCH, MAX_TURN_RATE, type BirdIntent, type BirdState } from './flight';
-import { headHeight } from './people';
+import { bodyBehind, headHeight, SEAT_BEHIND } from './people';
 import { mapSolids, NEAR_REACH, type SolidsNear } from './solid-map';
 import type { Attack, Person, Player, StreetLife } from './street-life';
 
@@ -131,9 +131,9 @@ const view = {
   above: 0,
 };
 
-/** Looks at where the person will be after walking on for this long. */
+/** Looks at where the person's head will be after walking on for this long. */
 function look({ x, y, z, yaw }: BirdState, person: Person, seconds = 0): void {
-  const walk = person.speed * seconds;
+  const walk = person.speed * seconds - bodyBehind(person);
   const dx = person.x + Math.sin(person.yaw) * walk - x;
   const dz = person.z - Math.cos(person.yaw) * walk - z;
   const sine = Math.sin(yaw);
@@ -241,12 +241,14 @@ function chooseTarget(
 ): number {
   const isWalking = bird.mode === 'walking';
   if (!canAttack(bird) || (isWalking && bird.y > STREET_HEIGHT)) return -1;
-  const reach = isWalking ? WALK_REACH : SWOOP_RANGE;
+  // Measured to the feet; `ratingOf` measures exactly.
+  const reach = (isWalking ? WALK_REACH : SWOOP_RANGE) + SEAT_BEHIND;
   const ratingOf = (person: Person) => {
     look(bird, person);
     return rate(bird.mode);
   };
   const canReach = (person: Person, delay: number, solids = roomy) => {
+    // To the feet, because the body of somebody who sits is above the bench.
     if (isWalking) return isPathFree(bird.x, bird.y, bird.z, person.x, bird.y, person.z, 0, near(bird.x, bird.z));
     return wouldReach(bird, returnYaw, person, delay, solids);
   };

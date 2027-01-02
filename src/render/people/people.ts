@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { STRIDE_LENGTH } from '../../sim/people';
+import { SEAT_BEHIND, STRIDE_LENGTH } from '../../sim/people';
 import type { Person } from '../../sim/street-life';
 import { createFarPerson, createNearPerson } from './geometry';
 import { solidityOf } from './in-the-way';
 import { lookOf, without, type Look } from './looks';
 import { createPersonMaterials, type PersonMaterials } from './material';
-import { drawnHeadHeight, SEAT_BEHIND, seatedShare, sincePeck } from './seated';
+import { drawnHeadHeight, seatedShare, sincePeck } from './seated';
 
 export interface PeopleView {
   readonly object: THREE.Object3D;

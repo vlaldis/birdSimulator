@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { SEAT_BEHIND } from '../../sim/people';
 import { DIRTY_TIME, MAX_DROPS } from '../../sim/poop';
 import type { Drop, StreetLife } from '../../sim/street-life';
-import { drawnHeadHeight, SEAT_BEHIND, sincePeck } from '../people/seated';
+import { drawnHeadHeight, sincePeck } from '../people/seated';
 
 export interface Drops {
   readonly object: THREE.Object3D;

@@ -1,15 +1,13 @@
 import { MathUtils } from 'three';
 import { PECK_SAFE_TIME } from '../../sim/attack';
-import { OUTRAGE_DURATION, STARTLE_DURATION } from '../../sim/people';
+import { SEAT_HEIGHT } from '../../sim/furniture';
+import { OUTRAGE_DURATION, SEATED_BODY, STARTLE_DURATION } from '../../sim/people';
 import type { Person } from '../../sim/street-life';
 import { MODEL_HEIGHT } from './geometry';
 
-/** Top of the bench, and how far behind the feet the hips rest on it, in metres for everybody. */
-export const SEAT_HEIGHT = 0.45;
-export const SEAT_BEHIND = 0.33;
 /** Joint of the hips above the ground when standing, and above the bench when sitting, in metres of the model. */
 export const HIP_HEIGHT = 0.88;
-export const HIP_ON_SEAT = 0.095;
+export const HIP_ON_SEAT = SEATED_BODY * MODEL_HEIGHT - (MODEL_HEIGHT - HIP_HEIGHT);
 
 /** Everybody jumps up in this time, and sits down in the last part of the reaction. In seconds. */
 const STAND_UP_TIME = 0.18;
@@ -43,6 +41,6 @@ export function seatedShare(person: Person): number {
 
 /** Top of the head above the ground in the drawn pose, without hops. */
 export function drawnHeadHeight({ height }: Person, seated: number): number {
-  const sitting = SEAT_HEIGHT + (height * (HIP_ON_SEAT + MODEL_HEIGHT - HIP_HEIGHT)) / MODEL_HEIGHT;
+  const sitting = SEAT_HEIGHT + SEATED_BODY * height;
   return height + (sitting - height) * seated;
 }

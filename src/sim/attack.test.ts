@@ -16,6 +16,7 @@ import {
 import { stepBird } from './bird';
 import type { Building } from './city';
 import { STAND_HEIGHT, START, type BirdIntent, type BirdState } from './flight';
+import { SEAT_BEHIND } from './people';
 import { createScore } from './score';
 import type { Person, Player, StreetLife } from './street-life';
 
@@ -432,11 +433,12 @@ describe('somebody on a bench', () => {
         if (player.attack.target !== 0) problems.push(`not marked from ${y} m at ${yaw}`);
         press(current);
         finishSwoops(current);
-        const lowest = player.bird.y;
+        // The head is over the bench, and lower than that of somebody who stands.
+        const { x, y: height, z } = player.bird;
+        const toHead = Math.hypot(x + Math.sin(yaw) * (0.35 - SEAT_BEHIND), height - 1.51, z + 12 - Math.cos(yaw) * (0.35 - SEAT_BEHIND));
+        if (toHead > 0.71) problems.push(`pecked ${toHead} m from the head, from ${y} m at ${yaw}`);
         for (let i = 0; i < 90; i++) step(current);
         if (sitter.reaction !== 'startled' || player.bird.mode !== 'flying') problems.push(`${sitter.reaction}, ${player.bird.mode} from ${y} m at ${yaw}`);
-        // Down to the head of somebody who sits, which is at 1.2 m.
-        if (lowest > 1.95) problems.push(`only down to ${lowest} m from ${y} m`);
         reached++;
       }
     }
@@ -445,11 +447,14 @@ describe('somebody on a bench', () => {
   });
 
   it('is pecked by a bird that walks in front of them, or stands on the bench', () => {
-    const bench: Building = { x: 0, z: -0.95, width: 1.6, depth: 0.4, height: 0.45 };
+    const bench: Building = { x: 0, z: -0.85, width: 1.6, depth: 0.4, height: 0.45 };
     const sitter = { seat: 0, walkSpeed: 0, yaw: Math.PI };
-    expect(targetOf([personAt(0, 0.4, -0.6, sitter)], WALKING, [bench])).toBe(0);
-    const onBench = { ...WALKING, x: -0.3, y: 0.45 + STAND_HEIGHT, z: -0.85, yaw: Math.PI / 2 };
-    expect(targetOf([personAt(0, 0.4, -0.6, sitter)], onBench, [bench])).toBe(0);
+    expect(targetOf([personAt(0, 0.3, -0.5, sitter)], WALKING, [bench])).toBe(0);
+    // The feet are in reach, but not the body.
+    expect(targetOf([personAt(0, 0.3, -0.7, sitter)], WALKING)).toBe(-1);
+    expect(targetOf([personAt(0, 0.3, -0.7, { ...sitter, seat: -1 })], WALKING)).toBe(0);
+    const onBench = { ...WALKING, x: -0.3, y: 0.45 + STAND_HEIGHT, z: -0.8, yaw: Math.PI / 2 };
+    expect(targetOf([personAt(0, 0.3, -0.5, sitter)], onBench, [bench])).toBe(0);
   });
 });
 

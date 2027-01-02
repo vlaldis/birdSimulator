@@ -1,6 +1,6 @@
 import type { Building } from './city';
 import { isAirborne, velocity, type BirdState } from './flight';
-import { averageSpeed, headHeight, MAX_PERSON_HEIGHT } from './people';
+import { averageSpeed, bodyBehind, headHeight, MAX_PERSON_HEIGHT, SEAT_BEHIND } from './people';
 import { countHit, countMiss } from './score';
 import type { Drop, Landing, Person, Player, Score, StreetLife } from './street-life';
 import { STREET } from './streets';
@@ -158,8 +158,9 @@ function assist(drop: Drop, people: readonly Person[], solids: readonly Building
   for (let i = 0; i < people.length; i++) {
     const person = people[i]!;
     if (person.dirtyFor > 0) continue;
-    const walk = averageSpeed(person, seconds) * seconds;
-    if (Math.abs(person.x - x) > nearest + walk || Math.abs(person.z - z) > nearest + walk) continue;
+    const walk = averageSpeed(person, seconds) * seconds - bodyBehind(person, seconds);
+    const reach = nearest + Math.abs(walk);
+    if (Math.abs(person.x - x) > reach || Math.abs(person.z - z) > reach) continue;
     const thereX = person.x + Math.sin(person.yaw) * walk;
     const thereZ = person.z - Math.cos(person.yaw) * walk;
     const distance = Math.sqrt((thereX - x) ** 2 + (thereZ - z) ** 2);
@@ -175,10 +176,14 @@ function assist(drop: Drop, people: readonly Person[], solids: readonly Building
   drop.vz = vz;
 }
 
-/** Seconds until the drop hits someone who moves at this velocity, or Infinity. The height is that of the person. */
-function timeToPerson(drop: Drop, person: Person, vx: number, vz: number): number {
-  const x = drop.x - person.x;
-  const z = drop.z - person.z;
+/**
+ * Seconds until the drop hits someone who moves at this velocity, or Infinity. `later` is when it arrives, which tells
+ * whether somebody with a seat sits by then.
+ */
+function timeToPerson(drop: Drop, person: Person, vx: number, vz: number, later: number): number {
+  const behind = bodyBehind(person, later);
+  const x = drop.x - person.x + Math.sin(person.yaw) * behind;
+  const z = drop.z - person.z - Math.cos(person.yaw) * behind;
   const relativeX = drop.vx - vx;
   const relativeZ = drop.vz - vz;
   const a = relativeX * relativeX + relativeZ * relativeZ;
@@ -193,7 +198,7 @@ function timeToPerson(drop: Drop, person: Person, vx: number, vz: number): numbe
     enter = (-b - root) / a;
     leave = (-b + root) / a;
   } else if (c > 0) return Infinity;
-  const top = Math.min(headHeight(person), drop.y + drop.fallen - MIN_FALL);
+  const top = Math.min(headHeight(person, later), drop.y + drop.fallen - MIN_FALL);
   const seconds = Math.max(enter, drop.y <= top ? 0 : timeToHeight(drop, top), 0);
   return seconds <= leave ? seconds : Infinity;
 }
@@ -233,7 +238,7 @@ function stepDrop(life: StreetLife, drop: Drop, score: Score, solids: readonly B
     let soonest = limit;
     for (let i = 0; i < life.people.length; i++) {
       const person = life.people[i]!;
-      const seconds = timeToPerson(drop, person, 0, 0);
+      const seconds = timeToPerson(drop, person, 0, 0, 0);
       if (seconds > soonest || (victim && seconds === soonest)) continue;
       victim = person;
       soonest = seconds;
@@ -314,11 +319,11 @@ export function predictLanding(
   for (let i = 0; i < people.length && !out.willHit; i++) {
     const person = people[i]!;
     const speed = averageSpeed(person, seconds);
-    const reach = HIT_RADIUS + lowTime * flat + speed * seconds;
+    const reach = HIT_RADIUS + lowTime * flat + speed * seconds + SEAT_BEHIND;
     if (Math.abs(person.x - out.x) > reach || Math.abs(person.z - out.z) > reach) continue;
     const vx = Math.sin(person.yaw) * speed;
     const vz = -Math.cos(person.yaw) * speed;
-    out.willHit = timeToPerson(predicted, person, vx, vz) <= seconds;
+    out.willHit = timeToPerson(predicted, person, vx, vz, seconds) <= seconds;
   }
   return true;
 }

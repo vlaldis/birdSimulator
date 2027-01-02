@@ -23,12 +23,15 @@ export interface Seat {
   readonly yaw: number;
 }
 
+/** Top of a bench above the ground, in metres. */
+export const SEAT_HEIGHT = 0.45;
+
 /** `along` is the size along the street, `across` towards the road. */
 const SIZES: Readonly<Record<FurnitureKind, { along: number; across: number; height: number }>> = {
   // Foliage begins at 3.2 m, so that it hides the top of the trunk.
   tree: { along: 0.3, across: 0.3, height: 3.4 },
   lamp: { along: 0.24, across: 0.24, height: 3.6 },
-  bench: { along: 1.6, across: 0.4, height: 0.45 },
+  bench: { along: 1.6, across: 0.4, height: SEAT_HEIGHT },
   // A bird that skims 1 m above the pavement just clears it.
   bin: { along: 0.45, across: 0.45, height: 0.75 },
 };

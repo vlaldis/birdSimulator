@@ -3,7 +3,7 @@ import { createAttack } from './attack';
 import { stepBird } from './bird';
 import { CITY } from './city';
 import { START, STAND_HEIGHT, type BirdState } from './flight';
-import { createPeople, headHeight, isSeated, OUTRAGE_DURATION, SEATED_HEIGHT, STARTLE_DURATION, stepPeople } from './people';
+import { bodyBehind, createPeople, headHeight, isSeated, OUTRAGE_DURATION, SEAT_BEHIND, STARTLE_DURATION, stepPeople } from './people';
 import { createScore } from './score';
 import { FURNITURE, SEATS } from './solids';
 import type { Person, Player, StreetLife } from './street-life';
@@ -164,9 +164,13 @@ describe('people on benches', () => {
     const sitter = life.people[250]!;
     const before = { ...sitter };
     expect(isSeated(sitter)).toBe(true);
-    expect(headHeight(sitter)).toBeCloseTo(SEATED_HEIGHT * sitter.height, 9);
+    // The bench has the same height for everybody.
+    expect(headHeight({ ...sitter, height: 1.74 })).toBeCloseTo(1.43, 2);
+    expect(bodyBehind(sitter)).toBe(SEAT_BEHIND);
     Object.assign(sitter, { reaction, provokedBy: 0, dirtyFor: 45, peckSafeFor: 10 });
     expect(headHeight(sitter)).toBe(sitter.height);
+    expect(bodyBehind(sitter)).toBe(0);
+    expect([isSeated(sitter, duration - 0.01), isSeated(sitter, duration)]).toEqual([false, true]);
     const bird = { ...START, x: sitter.x + 20, z: sitter.z + 20 };
     walk(life, duration - 0.1, graph, bird);
     expect(isSeated(life.people[250]!)).toBe(false);

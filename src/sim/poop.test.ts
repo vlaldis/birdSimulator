@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CITY, type Building } from './city';
 import { STAND_HEIGHT, START, type BirdState } from './flight';
-import { averageSpeed, createPeople, stepPeople } from './people';
+import { averageSpeed, bodyBehind, createPeople, SEAT_BEHIND, stepPeople } from './people';
 import {
   COOLDOWN,
   DIRTY_TIME,
@@ -427,13 +427,27 @@ describe('a drop and somebody on a bench', () => {
   it('passes over them where it would hit somebody who stands', () => {
     const hitsWhen = (more: Partial<Person>) => {
       // Dirty, so that the drop is not bent to them.
-      const life = createLife([personAt(0, -6.97, { seat: 0, walkSpeed: 0, dirtyFor: 45, ...more })]);
-      drop(life, flying({ y: 3.2 }));
+      const person = personAt(0, -6.97, { seat: 0, walkSpeed: 0, dirtyFor: 45, ...more });
+      person.z -= bodyBehind(person);
+      const life = createLife([person]);
+      drop(life, flying({ y: 3.37 }));
       return life.people[0]!.reactionAge === 0 && life.people[0]!.provokedBy === 0;
     };
     expect(hitsWhen({})).toBe(false);
     expect(hitsWhen({ seat: -1 })).toBe(true);
     expect(hitsWhen({ reaction: 'startled', reactionAge: 1 })).toBe(true);
+  });
+
+  it('reaches as far around the body as around a walker, which is behind the feet', () => {
+    const hitsAt = (x: number, z: number, more: Partial<Person> = {}) => {
+      const life = createLife([sitter({ dirtyFor: 45, ...more })]);
+      drop(life, flying({ x, y: 6, z: z - 0.1, speed: 0 }), [bench]);
+      return life.splats.length === 0;
+    };
+    const body = -11.65 - SEAT_BEHIND;
+    expect([-0.69, 0.69].map((aside) => hitsAt(0.4, body + aside))).toEqual([true, true]);
+    expect([-0.71, 0.71].map((aside) => hitsAt(0.4, body + aside))).toEqual([false, false]);
+    expect(hitsAt(0.4, -11.65 + 0.69, { reaction: 'startled', reactionAge: 1 })).toBe(true);
   });
 
   it('is bent to them and hits as the marker says, also while they are startled', () => {

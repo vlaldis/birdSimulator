@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { BirdState } from '../../sim/flight';
+import { SEAT_BEHIND } from '../../sim/people';
 import type { Attack, Person } from '../../sim/street-life';
-import { drawnHeadHeight, SEAT_BEHIND, seatedShare } from '../people/seated';
+import { drawnHeadHeight, seatedShare } from '../people/seated';
 
 export interface TargetMarker {
   readonly object: THREE.Object3D;

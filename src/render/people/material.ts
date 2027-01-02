@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { JUMP_DURATION, OUTRAGE_DURATION, STARTLE_DURATION, STRIDE_LENGTH } from '../../sim/people';
+import { SEAT_HEIGHT } from '../../sim/furniture';
+import { JUMP_DURATION, OUTRAGE_DURATION, SEAT_BEHIND, STARTLE_DURATION, STRIDE_LENGTH } from '../../sim/people';
 import { DISSOLVE } from '../dissolve';
 import { MODEL_HEIGHT, PAINT, READING, SHOUT, SPLAT } from './geometry';
 import { OPTION } from './looks';
-import { HIP_HEIGHT, HIP_ON_SEAT, SEAT_BEHIND, SEAT_HEIGHT } from './seated';
+import { HIP_HEIGHT, HIP_ON_SEAT } from './seated';
 
 /**
  * How far towards the sun people look for shadows, in metres: past themselves, because the shadow map is too coarse
