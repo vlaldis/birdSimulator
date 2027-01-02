@@ -111,6 +111,16 @@ describe('createPlayerInput', () => {
     expect(input.read(STEP).turn).toBe(1);
   });
 
+  it('does not count a key held since the menu though the window lost the focus meanwhile', () => {
+    const { input, send } = setUp();
+    input.setActive(false);
+    send('keydown', { code: 'KeyD' });
+    send('blur');
+    input.setActive(true);
+    send('keydown', { code: 'KeyD', repeat: true });
+    expect(input.read(STEP).turn).toBe(0);
+  });
+
   it('goes on with a held key when the window gets the focus back, also after a menu', () => {
     const { input, send } = setUp();
     input.setActive(false);

@@ -45,7 +45,8 @@ export function createKeyboard(target: Window, isActive = () => true): () => Pla
     if (isActive()) fresh?.add(event.code);
   });
   target.addEventListener('blur', () => {
-    fresh = null;
+    // A key held in a menu still does not count, though the window lost the focus meanwhile.
+    if (isActive()) fresh = null;
     held.clear();
     pressed.clear();
   });

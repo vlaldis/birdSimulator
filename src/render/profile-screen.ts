@@ -176,7 +176,7 @@ export const chooseProfile: ChooseProfile = (container, options) =>
       const footer: HTMLElement[] = [];
       if (current) {
         const resume = () => close(current);
-        footer.push(createButton('Back to the game', resume));
+        footer.push(createButton('Back to the game', resume, 'resume'));
         goBack ??= resume;
       }
       if (!durable) footer.push(create('p', 'problem', memoryOnlyText(desktop)));
@@ -215,7 +215,14 @@ export const chooseProfile: ChooseProfile = (container, options) =>
     }
 
     function showList(selected: ProfileKey | null, text = '') {
-      if (!entries.length) return showNameField(text);
+      // Not in the list when there is no room to store them. Then nothing else may take a quick Enter.
+      const isUnlisted = current !== null && !find(current.key);
+      const focusResume = () => card.querySelector<HTMLElement>('.resume')?.focus();
+      if (!entries.length) {
+        showNameField(text);
+        if (isUnlisted) focusResume();
+        return;
+      }
       goBack = null;
       const problem = createProblem(text);
       const list = create('ul');
@@ -225,6 +232,7 @@ export const chooseProfile: ChooseProfile = (container, options) =>
       side.append(createButton('New player', () => showNameField()), ...createFooter());
       card.className = 'card wide';
       card.replaceChildren(problem.element, list, side);
+      if (isUnlisted && selected === current.key) return focusResume();
       const buttons = [...list.querySelectorAll<HTMLElement>('.player')];
       (buttons.find((button) => button.dataset['key'] === selected) ?? buttons[0])!.focus();
     }
