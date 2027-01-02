@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createEnvironment } from '../../src/render/city/environment';
+import { hasOption, lookOf } from '../../src/render/people/looks';
 import { createPeopleView } from '../../src/render/people/people';
 import { PECK_SAFE_TIME } from '../../src/sim/attack';
 import { DIRTY_TIME } from '../../src/sim/poop';
@@ -15,6 +16,8 @@ interface Shot {
   size?: number;
   /** Beyond 25 m the simple version is drawn. */
   distance?: number;
+  /** Clock of the people on the benches. */
+  seconds?: number;
 }
 
 const COLUMNS = 4;
@@ -41,7 +44,38 @@ const paces = (speed: number): Partial<Person>[] =>
   row(5, () => ({}), 1.1).map(({ x }, i) => ({ x: 0, z: x!, look: 12, speed, stride: (i / 5) * 2 * Math.PI }));
 const reaction = (ages: number[]) => row(ages.length, (i) => hit(ages[i]!, i + 2), 1);
 
+/** Strides that give each pastime on a bench: watching, swinging feet, a phone, a newspaper. */
+const PASTIMES = [0.1, 0.27, 0.4, 0.53];
+/** People on benches, two on each, with the changes that `vary` returns. */
+const sitters = (count: number, vary: (i: number) => Partial<Person>) =>
+  row(count, (i) => ({ x: Math.floor(i / 2) * 2 + (i % 2) * 0.8 - (count - 1) * 0.5 + 0.1, seat: i, stride: PASTIMES[i % 4]!, ...vary(i) }));
+/** One person on a bench after another, along the line of sight from the side. */
+const sitterFromSide = (changes: Partial<Person>, label: string, from = SIDE): Shot => ({
+  label, people: [{ seat: 0, stride: PASTIMES[0]!, look: 5, x: 0, ...changes }], from, size: 2.3,
+});
+const HIGH = [0.5, 1.2, 1] as [number, number, number];
+const BEHIND = [0.3, 0.3, 1] as [number, number, number];
+const up = [0, 0.06, 0.12, 0.2, 0.35];
+const down = [2.4, 2.55, 2.7, 2.85, 2.99];
+
 const shots: Shot[] = [
+  ...[0, 1, 2].map((t): Shot => ({ label: `Sitting, clock ${t * 3}`, people: sitters(4, (i) => ({ look: i + 2 })), seconds: t * 3 })),
+  { label: 'Sitting, other people', people: sitters(4, (i) => ({ look: i + 24, stride: PASTIMES[(i + 1) % 4]!, height: 1.5 + 0.15 * i })) },
+  { label: 'Sitting from behind', people: sitters(4, (i) => ({ look: i + 30 })), from: BEHIND },
+  { label: 'Sitting from above', people: sitters(4, (i) => ({ look: i + 30 })), from: HIGH },
+  { label: 'Sitting from above in front', people: sitters(4, (i) => ({ look: i + 8 })), from: [0.3, 1.2, -1] },
+  { label: 'Sitting, far away', people: sitters(4, (i) => ({ look: i + 2 })), distance: 30 },
+  ...[1.5, 1.74, 1.95].map((height) => sitterFromSide({ height }, `Height ${height}`)),
+  sitterFromSide({ stride: PASTIMES[3]!, look: 12 }, 'Newspaper from the side'),
+  ...[0, 1, 2, 3].map((i) => sitterFromSide({ look: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].filter((look) => hasOption(lookOf(look), 'skirt'))[i]!, stride: PASTIMES[i]! }, 'Skirt', i % 2 ? SIDE : [0.6, 0.3, -1])),
+  ...up.map((age) => sitterFromSide(hit(age, 5), `Hit ${age}`)),
+  ...up.map((age) => sitterFromSide(pecked(age, 5), `Pecked ${age}`)),
+  ...down.map((age) => sitterFromSide(hit(age, 5), `Sits down after the fist ${age}`)),
+  ...down.map((age) => sitterFromSide(pecked(age, 5), `Sits down after the fright ${age}`)),
+  { label: 'Jumping up from behind', people: sitters(4, (i) => hit(up[i]!, i + 2)), from: BEHIND },
+  { label: 'Sitting down from behind', people: sitters(4, (i) => hit(down[i + 1]!, i + 2)), from: BEHIND },
+  { label: 'Jumping up from above', people: sitters(4, (i) => pecked(up[i]!, i + 2)), from: HIGH },
+  { label: 'Sitting down from above', people: sitters(4, (i) => pecked(down[i + 1]!, i + 2)), from: HIGH },
   { label: 'Walk from the side', people: paces(1.4), from: SIDE },
   { label: 'Hurry from the side', people: paces(2.4), from: SIDE },
   { label: 'Standing', people: row(5, () => ({ speed: 0 })) },
@@ -118,16 +152,28 @@ function drawSheet(): Preview {
   scene.add(ground);
   const view = createPeopleView();
   scene.add(view.object);
+  // Two stand-ins for the real benches, each with two seats.
+  const benches = new THREE.InstancedMesh(new THREE.BoxGeometry(1.6, 0.45, 0.4), new THREE.MeshLambertMaterial({ color: 0x9a6a42 }), 8);
+  benches.castShadow = benches.receiveShadow = true;
+  benches.frustumCulled = false;
+  scene.add(benches);
+  const place = new THREE.Matrix4();
 
   const camera = new THREE.PerspectiveCamera(20, CELL.width / CELL.height, 0.1, 200);
   const middle = new THREE.Vector3(0, 0.95, 0);
-  shots.forEach(({ label, people, from = [0.25, 0.15, -1], size = 2.9, distance = 8 }, i) => {
+  shots.forEach(({ label, people, from = [0.25, 0.15, -1], size = 2.9, distance = 8, seconds = 0 }, i) => {
     camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(size / 2 / distance));
     camera.updateProjectionMatrix();
     camera.position.set(...from).setLength(distance).add(middle);
     camera.position.y = Math.max(camera.position.y, 0.15);
     camera.lookAt(middle);
-    view.update(people.map(person), camera, 1);
+    const drawn = people.map(person);
+    benches.count = 0;
+    for (const { seat, x, z } of drawn) {
+      if (seat >= 0 && seat % 2 === 0) benches.setMatrixAt(benches.count++, place.makeTranslation(x + 0.4, 0.225, z + 0.35));
+    }
+    benches.instanceMatrix.needsUpdate = true;
+    view.update(drawn, camera, 1, undefined, seconds);
     renderer.render(scene, camera);
     const x = (i % COLUMNS) * CELL.width;
     const y = Math.floor(i / COLUMNS) * CELL.height;

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { JUMP_DURATION, OUTRAGE_DURATION, STARTLE_DURATION, STRIDE_LENGTH } from '../../sim/people';
 import { DISSOLVE } from '../dissolve';
-import { MODEL_HEIGHT, PAINT, SHOUT, SPLAT } from './geometry';
+import { MODEL_HEIGHT, PAINT, READING, SHOUT, SPLAT } from './geometry';
 import { OPTION } from './looks';
+import { HIP_HEIGHT, HIP_ON_SEAT, SEAT_BEHIND, SEAT_HEIGHT } from './seated';
 
 /**
  * How far towards the sun people look for shadows, in metres: past themselves, because the shadow map is too coarse
@@ -17,11 +18,12 @@ const POSE = /* glsl */ `
   attribute vec4 part; // joint, option, paint, brightness
   attribute vec3 pivot;
   attribute vec4 placement; // x, z, yaw, height in metres
-  attribute vec4 motion; // stride in radians, speed, seconds since the outrage began or -1, dirt from 0 to 1
+  attribute vec4 motion; // stride in radians, which never changes for those who sit, speed, seconds since the outrage began or -1, dirt from 0 to 1
   attribute vec4 form; // build, shape, options, solidity
-  attribute float sincePeck; // seconds, or -1
+  attribute vec2 moment; // seconds since a peck or -1, share of sitting
+  uniform float clock; // seconds
 
-  const float HIP = 0.88;
+  const float HIP = ${float(HIP_HEIGHT)};
   const float ANKLE = 0.08;
   /** Slightly too large, as in a comic. */
   const float HEAD_SIZE = 1.16;
@@ -30,6 +32,21 @@ const POSE = /* glsl */ `
   const float OUTRAGE_END = ${float(OUTRAGE_DURATION)};
   const float STARTLE_END = ${float(STARTLE_DURATION)};
   const float TURN = 2.0 * PI;
+
+  // What people do on a bench.
+  const int WATCHES = 0;
+  const int SWINGS_FEET = 1;
+  const int HOLDS_PHONE = 2;
+  const int HOLDS_PAPER = 3;
+
+  /** A number from 0 to 1 of somebody who sits. */
+  float habit() {
+    return fract(motion.x * 1.7);
+  }
+  int pastime() {
+    float h = habit();
+    return h < 0.35 ? WATCHES : h < 0.55 ? SWINGS_FEET : h < 0.78 ? HOLDS_PHONE : HOLDS_PAPER;
+  }
 
   bool hasOption(int option) {
     return ((int(form.z + 0.5) >> option) & 1) == 1;
@@ -92,6 +109,11 @@ const POSE = /* glsl */ `
     float walk = clamp(motion.y / 0.4, 0.0, 1.0);
     float hurry = smoothstep(1.6, 2.5, motion.y);
 
+    float sincePeck = moment.x;
+    float sits = moment.y;
+    int doing = pastime();
+    bool reads = doing == HOLDS_PHONE || doing == HOLDS_PAPER;
+
     // First hands on head and two hops, then a shaking fist.
     float age = motion.z;
     float upset = step(0.0, age);
@@ -113,6 +135,7 @@ const POSE = /* glsl */ `
     float shown = 1.0;
     if (option == ${SPLAT}) shown = motion.w;
     else if (option == ${SHOUT}) shown = max(max(despair, fist * (0.7 + 0.3 * sin(age * 23.0))), startled * (0.35 + 0.3 * fling));
+    else if (option == ${READING}) shown = reads ? sits : 0.0;
     else if (option > 0) shown = hasOption(option) ? 1.0 : 0.0;
     if (option == ${SPLAT} && joint == 1) {
       float hat = hasOption(${OPTION.crown}) || hasOption(${OPTION.headscarf}) ? 1.0 : 0.0;
@@ -128,7 +151,10 @@ const POSE = /* glsl */ `
     float girth = mix(1.0, build, 0.7);
     float shoulders = mix(1.0, build, 0.75) * (1.0 + 0.1 * form.y);
     float hips = build * (1.0 - 0.1 * form.y);
+    // The bench is equally high for everybody. Those who shrink in the distance count as small people.
+    float metre = ${float(MODEL_HEIGHT)} / max(placement.w, 1.5);
     vec3 hip = vec3(0.0, HIP - 0.02 * walk - 0.022 * walk * cos(2.0 * TURN * phase) + hop - crouch, 0.0);
+    hip = mix(hip, vec3(0.0, ${float(SEAT_HEIGHT)} * metre + ${float(HIP_ON_SEAT)}, ${float(SEAT_BEHIND)} * metre), sits);
 
     vec3 result;
     if (joint >= 6) {
@@ -137,6 +163,15 @@ const POSE = /* glsl */ `
       float side = right ? 1.0 : -1.0;
       float pitch;
       vec2 pace = ankleAt(fract(phase + (right ? 0.5 : 0.0)), walk, pitch);
+      // One foot a little ahead of the other, or both swinging above the ground.
+      float ahead = -0.05 - 0.07 * (habit() * 20.0 - floor(habit() * 20.0)) * side;
+      if (doing == SWINGS_FEET) {
+        float swing = sin(clock * 4.0 + habit() * 60.0 + side * 1.3);
+        pace.x += 0.06 * sits;
+        ahead = -0.06 + 0.08 * swing;
+        pitch += 0.25 * swing * sits;
+      }
+      pace.y = mix(pace.y, ahead, sits);
       // Toes point down in the air.
       pitch -= 0.7 * airborne;
       float apart = max(max(despair, fist), startled);
@@ -154,8 +189,15 @@ const POSE = /* glsl */ `
       }
     } else {
       float lean = -walk * (0.03 + 0.14 * hurry) + 0.1 * fist - 0.05 * despair - 0.08 * ducked;
+      // Leans forward on the way up and down.
+      lean += sits * (reads ? -0.02 : 0.06) - 1.4 * sits * (1.0 - sits);
       float twist = -0.09 * walk * cos(TURN * phase) + 0.25 * glance;
-      if (joint == 0) {
+      // Looks from one side to the other and rests there; those who read only look up from time to time.
+      float gaze = 0.7 * clamp(1.8 * sin(clock * 0.6 + habit() * 50.0), -1.0, 1.0);
+      float absorbed = reads ? 1.0 - smoothstep(0.55, 0.8, sin(clock * 0.45 + habit() * 90.0)) : 0.0;
+      if (option == ${READING}) {
+        if (doing == HOLDS_PHONE) v = pivot + (v - pivot) * vec3(0.19, 0.5, 0.5);
+      } else if (joint == 0) {
         float chest = smoothstep(0.85, 1.3, v.y);
         float belly = max(build - 1.0, 0.0) * 1.3 * (1.0 - smoothstep(0.1, 0.4, abs(v.y - 1.08)));
         v.x *= mix(hips, shoulders, chest);
@@ -164,10 +206,17 @@ const POSE = /* glsl */ `
           float hem = max(0.0, 0.9 - v.y) * walk;
           v.z += hem * 0.14 * sin(2.0 * TURN * phase);
           v.x += hem * 0.1 * cos(TURN * phase);
+          // Lies on the thighs.
+          float hangs = sits * smoothstep(0.9, 0.8, v.y);
+          vec3 laid = vec3(v.x, HIP, 0.0) + turnX(vec3(0.0, v.y - HIP, v.z * 0.45), 1.36);
+          v = mix(v, laid, hangs);
+          n = normalize(mix(n, turnX(n, 1.36), hangs));
         }
+        // Stands on the bench.
+        if (option == ${OPTION.handbag}) v.y += 0.08 * sits;
       } else if (joint == 1) {
-        float pitch = 0.42 * max(despair, fist) - 0.1 * hurry + startled * 0.2 * fling;
-        float shake = 0.35 * despair * sin(age * 19.0) + 0.95 * glance - twist;
+        float pitch = 0.42 * max(despair, fist) - 0.1 * hurry + startled * 0.2 * fling - sits * absorbed * (doing == HOLDS_PHONE ? 0.42 : 0.28);
+        float shake = 0.35 * despair * sin(age * 19.0) + 0.95 * glance - twist + sits * gaze * (1.0 - absorbed);
         v = turnY(turnX(v * HEAD_SIZE, pitch), shake) + vec3(0.0, 1.42, 0.0);
         n = turnY(turnX(n, pitch), shake);
       } else {
@@ -180,6 +229,11 @@ const POSE = /* glsl */ `
         vec3 hand = from + vec3(side * (0.045 + 0.05 * (girth - 1.0)), -cos(swing) * armLength, -sin(swing) * armLength - 0.03 - 0.1 * hurry);
         // Away from the elbow.
         vec3 front = vec3(-side * 0.25, 0.0, -1.0);
+        // On the knees, beside the hips or around what they read.
+        vec3 resting = doing == WATCHES ? vec3(side * 0.13, 1.0, -0.27) : doing == SWINGS_FEET ? vec3(side * 0.26 * hips, 0.85, -0.03)
+          : vec3(side * (doing == HOLDS_PHONE ? 0.065 : 0.21), 1.1, -0.3);
+        hand = mix(hand, resting, sits);
+        front = mix(front, vec3(-side * 0.5, 0.2, -1.0), sits);
         vec3 onHead = vec3(side * 0.145, 1.75, -0.02);
         vec3 elbowIn = vec3(-side, -0.35, 0.25);
         hand = mix(hand, mix(onHead, vec3(side * 0.56, 1.68, -0.08), fling), startled);
@@ -210,7 +264,8 @@ const COLOR = /* glsl */ `
 
   vec3 paintPerson() {
     int paint = int(part.z + 0.5);
-    if (paint == ${PAINT.forearm}) paint = hasOption(${OPTION.shortSleeves}) ? ${PAINT.skin} : ${PAINT.top};
+    if (paint == ${PAINT.paper}) paint = pastime() == HOLDS_PHONE ? ${PAINT.dark} : ${PAINT.white};
+    else if (paint == ${PAINT.forearm}) paint = hasOption(${OPTION.shortSleeves}) ? ${PAINT.skin} : ${PAINT.top};
     else if (paint == ${PAINT.shin}) paint = hasOption(${OPTION.bareLegs}) ? ${PAINT.skin} : ${PAINT.bottom};
     else if (paint == ${PAINT.chest}) paint = hasOption(${OPTION.openJacket}) ? ${PAINT.white} : ${PAINT.top};
     else if (paint == ${PAINT.headTop}) {
@@ -253,8 +308,8 @@ export interface PersonMaterials {
   readonly depthMaterial: THREE.Material;
 }
 
-/** `bird` is what people in front of the camera make way for, and may change. Their shadows stay. */
-export function createPersonMaterials(bird: THREE.Vector3): PersonMaterials {
+/** `bird` is what people in front of the camera make way for, and may change, like the `clock`. Their shadows stay. */
+export function createPersonMaterials(bird: THREE.Vector3, clock: THREE.IUniform<number>): PersonMaterials {
   // Hair, hats and skirts are open from below, where a walking bird looks.
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   patch(material, 'person', {
@@ -270,6 +325,7 @@ export function createPersonMaterials(bird: THREE.Vector3): PersonMaterials {
         vDirectionalShadowCoord[0].z -= ${float(SHADOW_REACH)} * length(vec3(toShadow[0][2], toShadow[1][2], toShadow[2][2]));
       #endif`,
   }, (shader) => {
+    shader.uniforms['clock'] = clock;
     shader.uniforms['bird'] = { value: bird };
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nuniform vec3 bird;\nvarying float solidity;\n${DISSOLVE}`)
@@ -284,6 +340,8 @@ export function createPersonMaterials(bird: THREE.Vector3): PersonMaterials {
   patch(depthMaterial, 'person shadow', {
     common: `#include <common>\n${POSE}`,
     begin_vertex: 'vec3 unused = vec3(0.0, 1.0, 0.0);\nvec3 transformed = posePerson(position, unused);',
+  }, (shader) => {
+    shader.uniforms['clock'] = clock;
   });
   return { material, depthMaterial };
 }

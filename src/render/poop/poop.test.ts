@@ -10,7 +10,7 @@ import { createGlide } from './glide';
 import { createMarker } from './marker';
 import { SHOW_TIME } from './close-up';
 import { chooseAngle, slideAt } from './splat-cam';
-import { splatSize } from './splats';
+import { splatScale, splatSize } from './splats';
 import { layOnSurface } from './surface';
 
 const axis = (x: number, y: number, z: number, turn: THREE.Quaternion) => new THREE.Vector3(x, y, z).applyQuaternion(turn);
@@ -41,7 +41,7 @@ describe('drops', () => {
     nextId: 0,
     ...changes,
   });
-  const person = (dirtyFor: number) => ({ id: 0, x: 0, z: 0, height: 1.7, dirtyFor }) as Person;
+  const person = (dirtyFor: number) => ({ id: 0, x: 0, z: 0, yaw: 0, seat: -1, height: 1.7, dirtyFor }) as Person;
   const drops = createDrops();
   const count = (changes: Partial<StreetLife>) => {
     drops.update(life(changes), 0);
@@ -84,6 +84,17 @@ describe('splatSize', () => {
     expect(splatSize(1)).toBeCloseTo(1);
     expect(splatSize(60)).toBeCloseTo(1);
     expect(splatSize(SPLAT_LIFETIME)).toBe(0);
+  });
+});
+
+describe('splatScale', () => {
+  it('fits on a bench or a bin, and depends only on the splat on a street', () => {
+    for (let id = 0; id < 20; id++) {
+      // The furthest point of a splat is 0.56 m from its middle.
+      expect(2 * 0.56 * splatScale(id, 0.4)).toBeLessThan(0.4);
+      expect(splatScale(id, 14)).toBeGreaterThanOrEqual(0.85);
+      expect(splatScale(id, 14)).toBe(splatScale(id, 30));
+    }
   });
 });
 

@@ -8,7 +8,8 @@ import { createWalkGraph } from '../../sim/streets';
 import { createPlayer } from '../../sim/world';
 import { createFarPerson, createNearPerson, JOINT } from './geometry';
 import { solidityOf } from './in-the-way';
-import { createPeopleView, FADE_END, FADE_START, NEAR_DISTANCE, sincePeck, sizeAt, strideAt } from './people';
+import { createPeopleView, FADE_END, FADE_START, NEAR_DISTANCE, sizeAt, strideAt } from './people';
+import { drawnHeadHeight, seatedShare, sincePeck } from './seated';
 
 const graph = createWalkGraph(CITY);
 
@@ -154,6 +155,50 @@ describe('sincePeck', () => {
     expect(sincePeckOf({})).toBe(-1);
     expect(sincePeckOf({ reaction: 'outraged' })).toBe(-1);
     expect(sincePeckOf({ peckSafeFor: 9 })).toBe(-1);
+  });
+});
+
+describe('somebody on a bench', () => {
+  const sitter = (changes: Partial<Person> = {}): Person => ({ ...placed(0, 0), seat: 3, height: 1.8, ...changes });
+  const share = (changes: Partial<Person>) => seatedShare(sitter(changes));
+
+  it('sits until something happens, unlike a walker', () => {
+    expect(share({})).toBe(1);
+    expect(seatedShare(placed(0, 0))).toBe(0);
+  });
+
+  it('jumps up at once and sits down again without a jump in the picture', () => {
+    for (const reaction of ['outraged', 'startled'] as const) {
+      let previous = 1;
+      let lowest = 1;
+      for (let reactionAge = 0; reactionAge < 3; reactionAge += 1 / 60) {
+        const now = share({ reaction, reactionAge });
+        expect(Math.abs(now - previous)).toBeLessThan(0.15);
+        previous = now;
+        lowest = Math.min(lowest, now);
+      }
+      expect(share({ reaction, reactionAge: 0.2 })).toBe(0);
+      expect(lowest).toBe(0);
+      expect(previous).toBeCloseTo(1, 1);
+    }
+  });
+
+  it('stays on their feet when a drop hits them while they are startled', () => {
+    for (const fright of [0.5, 1.5, 2.7]) {
+      let previous = share({ reaction: 'startled', reactionAge: fright });
+      for (let reactionAge = 0; reactionAge < 1; reactionAge += 1 / 60) {
+        const now = share({ reaction: 'outraged', reactionAge, peckSafeFor: PECK_SAFE_TIME - fright - reactionAge });
+        expect(now - previous).toBeLessThan(0.1);
+        expect(previous - now).toBeLessThan(0.15);
+        previous = now;
+      }
+      expect(previous).toBe(0);
+    }
+  });
+
+  it('is lower than on their feet', () => {
+    expect(drawnHeadHeight(sitter(), 0)).toBe(1.8);
+    expect(drawnHeadHeight(sitter(), 1)).toBeCloseTo(1.465);
   });
 });
 

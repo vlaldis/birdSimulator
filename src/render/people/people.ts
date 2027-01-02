@@ -1,20 +1,20 @@
 import * as THREE from 'three';
-import { PECK_SAFE_TIME } from '../../sim/attack';
-import { STARTLE_DURATION, STRIDE_LENGTH } from '../../sim/people';
+import { STRIDE_LENGTH } from '../../sim/people';
 import type { Person } from '../../sim/street-life';
 import { createFarPerson, createNearPerson } from './geometry';
 import { solidityOf } from './in-the-way';
-import { lookOf, type Look } from './looks';
+import { lookOf, without, type Look } from './looks';
 import { createPersonMaterials, type PersonMaterials } from './material';
+import { drawnHeadHeight, SEAT_BEHIND, seatedShare, sincePeck } from './seated';
 
 export interface PeopleView {
   readonly object: THREE.Object3D;
   /**
    * Prepares the people for this camera; `alpha` is the share of a step since the last one. Call it before every
    * render, also before a second one in the same frame. People who hide the `bird` from this camera dissolve; without
-   * it everybody is solid.
+   * it everybody is solid. `seconds` is the clock by which people on the benches move.
    */
-  update(people: readonly Person[], camera: THREE.Camera, alpha: number, bird?: Readonly<THREE.Vector3>): void;
+  update(people: readonly Person[], camera: THREE.Camera, alpha: number, bird?: Readonly<THREE.Vector3>, seconds?: number): void;
 }
 
 /** People closer than this are drawn in full detail. */
@@ -41,9 +41,9 @@ const ATTRIBUTES = [
   ['paintsA', 3],
   ['paintsB', 3],
   ['form', 4],
-  ['sincePeck', 1],
+  ['moment', 2],
 ] as const;
-const VALUES = 19;
+const VALUES = 20;
 
 /** Share of the full size at a distance from the camera. */
 export const sizeAt = (distance: number) => 1 - THREE.MathUtils.clamp((distance - FADE_START) / (FADE_END - FADE_START), 0, 1);
@@ -52,16 +52,6 @@ export const sizeAt = (distance: number) => 1 - THREE.MathUtils.clamp((distance 
 export function strideAt({ x, z, previousX, previousZ, stride, height }: Person, alpha: number): number {
   const pending = (1 - alpha) * Math.sqrt((x - previousX) ** 2 + (z - previousZ) ** 2);
   return stride - (2 * Math.PI * pending) / (STRIDE_LENGTH * height);
-}
-
-/**
- * Seconds since the peck that startled the person, or -1. Somebody who is hit by a drop meanwhile becomes outraged, but
- * the fright has to fade out of the pose.
- */
-export function sincePeck({ reaction, reactionAge, peckSafeFor }: Person): number {
-  if (reaction === 'startled') return reactionAge;
-  const age = PECK_SAFE_TIME - peckSafeFor;
-  return reaction === 'outraged' && age < STARTLE_DURATION ? age : -1;
 }
 
 /** People drawn with one geometry. */
@@ -103,11 +93,13 @@ class Crowd {
   add(person: Person, look: Look, alpha: number, size: number, camera: THREE.Vector3, bird?: Readonly<THREE.Vector3>): void {
     const { data } = this;
     let i = this.count++ * VALUES;
+    const seated = seatedShare(person);
     const x = person.previousX + (person.x - person.previousX) * alpha;
     const z = person.previousZ + (person.z - person.previousZ) * alpha;
+    const yaw = person.previousYaw + (person.yaw - person.previousYaw) * alpha;
     data[i++] = x;
     data[i++] = z;
-    data[i++] = person.previousYaw + (person.yaw - person.previousYaw) * alpha;
+    data[i++] = yaw;
     data[i++] = person.height * size;
     data[i++] = strideAt(person, alpha);
     data[i++] = person.speed;
@@ -122,8 +114,10 @@ class Crowd {
     data[i++] = look.build;
     data[i++] = look.shape;
     data[i++] = look.options;
-    data[i++] = bird ? solidityOf(x, z, person.height, camera, bird) : 1;
-    data[i] = sincePeck(person);
+    const behind = seated * SEAT_BEHIND;
+    data[i++] = bird ? solidityOf(x - Math.sin(yaw) * behind, z + Math.cos(yaw) * behind, drawnHeadHeight(person, seated), camera, bird) : 1;
+    data[i++] = sincePeck(person);
+    data[i] = seated;
   }
 
   upload(): void {
@@ -138,7 +132,8 @@ class Crowd {
 /** Everyone in the streets, in two draw calls and two more for their shadows. */
 export function createPeopleView(): PeopleView {
   const cleared = new THREE.Vector3();
-  const materials = createPersonMaterials(cleared);
+  const clock = { value: 0 };
+  const materials = createPersonMaterials(cleared, clock);
   const near = new Crowd(createNearPerson(), MAX_NEAR, materials);
   const far = new Crowd(createFarPerson(), MAX_FAR, materials);
   const object = new THREE.Group();
@@ -153,7 +148,8 @@ export function createPeopleView(): PeopleView {
 
   return {
     object,
-    update(people, camera, alpha, bird) {
+    update(people, camera, alpha, bird, seconds = performance.now() / 1000) {
+      clock.value = seconds;
       camera.updateMatrixWorld();
       eye.setFromMatrixPosition(camera.matrixWorld);
       cleared.copy(bird ?? eye);
@@ -167,7 +163,7 @@ export function createPeopleView(): PeopleView {
           const distance = sphere.center.distanceTo(eye);
           if (distance >= (pass === 0 ? FADE_END : SHADOW_DISTANCE) || frustum.intersectsSphere(sphere) !== (pass === 0)) continue;
           let known = looks[i];
-          if (known?.from !== person.look) known = looks[i] = { from: person.look, look: lookOf(person.look) };
+          if (known?.from !== person.look) known = looks[i] = { from: person.look, look: person.seat < 0 ? lookOf(person.look) : without(lookOf(person.look), 'backpack') };
           const crowd = distance < NEAR_DISTANCE && near.count < near.limit ? near : far;
           if (crowd.count < crowd.limit) crowd.add(person, known.look, alpha, sizeAt(distance), eye, bird);
         }

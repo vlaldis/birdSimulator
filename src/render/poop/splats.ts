@@ -24,6 +24,10 @@ const SPECKS = [
   [0.5, 4.3, 0.055],
   [0.43, 5.5, 0.035],
 ] as const;
+/** From the middle to the furthest speck. */
+const EXTENT = 0.56;
+/** It reaches at most this far on a small face, as a share of its smaller side, to stay on a bench unless it lands at the edge. */
+const SHARE_OF_ROOM = 0.42;
 /** Above the surface in metres. The offset in the material does the rest in the distance. */
 const LIFT = 0.012;
 const SPREAD_TIME = 0.12;
@@ -35,6 +39,10 @@ export function splatSize(age: number): number {
   const overshoot = 0.35 * Math.sin(spread * Math.PI);
   return (0.3 + 0.7 * spread + overshoot) * THREE.MathUtils.clamp((SPLAT_LIFETIME - age) / DRYING_TIME, 0, 1);
 }
+
+/** Scale of a whole splat on a face with this much room. No two neighbours are alike. */
+export const splatScale = (id: number, room: number): number =>
+  Math.min(0.85 + 0.3 * ((id * 0.618) % 1), (room * SHARE_OF_ROOM) / EXTENT);
 
 /** Lies on y = 0. */
 function createSplatGeometry(): THREE.BufferGeometry {
@@ -105,7 +113,7 @@ export function createSplats(): Splats {
       object.count = Math.min(splats.length, MAX_SPLATS);
       for (let i = 0; i < object.count; i++) {
         const splat = splats[i]!;
-        const size = splatSize(splat.age) * (0.85 + 0.3 * ((splat.id * 0.618) % 1));
+        const size = splatSize(splat.age) * splatScale(splat.id, splat.room);
         position.set(splat.x + splat.nx * LIFT, splat.y + splat.ny * LIFT, splat.z + splat.nz * LIFT);
         layOnSurface(splat, splat.id * 2.4, turn);
         object.setMatrixAt(i, matrix.compose(position, turn, scale.setScalar(Math.max(size, 0.001))));
