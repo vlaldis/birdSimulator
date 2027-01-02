@@ -71,6 +71,57 @@ describe('createPlayerInput', () => {
     expect(input.readLook(0.1).active).toBe(true);
   });
 
+  it('ignores every device while it is not active, and what was held before', () => {
+    const { input, pad, send, pressMouse } = setUp();
+    send('keydown', { code: 'KeyW' });
+    send('keydown', { code: 'KeyE' });
+    send('mousemove', { movementX: 100, movementY: 0 });
+    input.setActive(false);
+    send('keydown', { code: 'KeyD' });
+    send('keydown', { code: 'Space' });
+    pressMouse(0);
+    pressMouse(2);
+    // The button that closes the menu is still held when the game goes on.
+    pad.buttons = [{ pressed: true }, { pressed: true }];
+    input.setActive(true);
+    expect(input.read(STEP)).toEqual({ turn: 0, climb: 0, takeOff: false, drop: false, attack: false });
+    expect(input.readLook(STEP).active).toBe(false);
+
+    pad.buttons = [{ pressed: false }, { pressed: false }];
+    input.read(STEP);
+    pad.buttons = [{ pressed: true }, { pressed: false }];
+    send('keydown', { code: 'KeyW' });
+    expect(input.read(STEP)).toMatchObject({ climb: 1, takeOff: true });
+  });
+
+  it('does not count a key held since the menu until it is pressed again', () => {
+    const { input, send } = setUp();
+    input.setActive(false);
+    send('keydown', { code: 'KeyD' });
+    input.setActive(true);
+    const repeat = () => send('keydown', { code: 'KeyD', repeat: true });
+    repeat();
+    expect(input.read(STEP).turn).toBe(0);
+    // Another key does not change that.
+    send('keydown', { code: 'KeyW' });
+    repeat();
+    expect(input.read(STEP)).toMatchObject({ turn: 0, climb: 1 });
+    send('keyup', { code: 'KeyD' });
+    send('keydown', { code: 'KeyD' });
+    expect(input.read(STEP).turn).toBe(1);
+  });
+
+  it('goes on with a held key when the window gets the focus back, also after a menu', () => {
+    const { input, send } = setUp();
+    input.setActive(false);
+    input.setActive(true);
+    send('keydown', { code: 'KeyD' });
+    send('blur');
+    expect(input.read(STEP).turn).toBe(0);
+    send('keydown', { code: 'KeyD', repeat: true });
+    expect(input.read(STEP).turn).toBe(1);
+  });
+
   it('takes off once per press of Space, however long it is held', () => {
     const { input, send } = setUp();
     expect(input.read(STEP).takeOff).toBe(false);

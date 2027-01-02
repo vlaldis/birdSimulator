@@ -37,7 +37,7 @@ describe('centreStick', () => {
 });
 
 /** Just enough of a browser: an exit is granted at once, a request when `grant` allows it. */
-function setUp(grant = true) {
+function setUp(grant = true, isActive?: () => boolean) {
   const surface = Object.assign(new EventTarget(), {
     requestPointerLock: vi.fn(async () => {
       if (!grant) throw new Error('refused');
@@ -54,16 +54,17 @@ function setUp(grant = true) {
     document.dispatchEvent(new Event('pointerlockchange'));
   };
   const target = Object.assign(new EventTarget(), { document });
-  const mouse = createMouse(target as unknown as Window, surface as unknown as HTMLElement);
+  const mouse = createMouse(target as unknown as Window, surface as unknown as HTMLElement, isActive);
   return {
     mouse,
     surface,
-    click: (button = 0) => surface.dispatchEvent(Object.assign(new Event('click'), { button })),
+    click: (button = 0, detail = 1) => surface.dispatchEvent(Object.assign(new Event('click'), { button, detail })),
     announceLock: () => document.dispatchEvent(new Event('pointerlockchange')),
     move: (movementX: number, movementY: number, buttons = 0) =>
       target.dispatchEvent(Object.assign(new Event('mousemove'), { movementX, movementY, buttons })),
     press: (button = 2) => surface.dispatchEvent(Object.assign(new Event('mousedown'), { button })),
     release: (button = 2) => target.dispatchEvent(Object.assign(new Event('mouseup'), { button })),
+    setLock,
     losePointer: () => setLock(null),
     openMenu: () => {
       const event = new Event('contextmenu', { cancelable: true });
@@ -111,6 +112,49 @@ describe('createMouse', () => {
     click();
     click();
     expect(surface.requestPointerLock).toHaveBeenCalledTimes(1);
+  });
+
+  it('cannot be captured while it is not active, also when the capture was asked for before', () => {
+    let active = false;
+    const { mouse, surface, click, setLock } = setUp(true, () => active);
+    click();
+    expect(surface.requestPointerLock).not.toHaveBeenCalled();
+    setLock(surface);
+    expect(mouse.captured).toBe(false);
+    active = true;
+    click();
+    expect(mouse.captured).toBe(true);
+    mouse.release();
+    expect(mouse.captured).toBe(false);
+  });
+
+  it('ignores the rest of a double click that closed a menu, and nothing later', () => {
+    const now = vi.spyOn(performance, 'now');
+    const { mouse, surface, click } = setUp();
+    const at = (time: number) => now.mockReturnValue(time);
+    at(-10_000);
+    mouse.ignoreDoubleClick();
+    // Slower than most, but still of the same series.
+    click(0, 2);
+    expect(mouse.captured).toBe(false);
+    at(1e9);
+    mouse.ignoreDoubleClick();
+    click();
+    expect(surface.requestPointerLock).not.toHaveBeenCalled();
+    at(-10_000);
+    mouse.ignoreDoubleClick();
+    click();
+    expect(mouse.captured).toBe(true);
+    now.mockRestore();
+  });
+
+  it('takes a quick second click when a browser refused the first', async () => {
+    const { mouse, surface, click } = setUp(false);
+    click(0, 1);
+    click(0, 2);
+    expect(surface.requestPointerLock).toHaveBeenCalledTimes(2);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(mouse.captured).toBe(false);
   });
 
   it('survives a refused capture', async () => {

@@ -66,6 +66,9 @@ Chosen by agents, not by the owner. Change them when the owner says otherwise.
 - Species differ in speed, agility, energy use and capacity. Conures: nanday first, then green-cheeked and sun.
 - Districts: old town, park, harbour, housing estate, business centre.
 - Progress is saved locally.
+- The desktop version uses the same player choice and the same kind of storage as the web version.
+- A name is not protection: anyone using the same browser or computer can open or delete any player. The game says so.
+- So far only the best result and the last time of playing are stored with a player. Names and results never leave the device.
 - The web version is for computers with a keyboard or a gamepad. There is no touch control. It is the same game as the desktop version.
 
 ## Suggested order

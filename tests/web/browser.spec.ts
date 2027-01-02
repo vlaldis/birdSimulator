@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { birdState } from '../e2e/game';
+import { birdState, playAs } from '../e2e/game';
 
 const NARROW = { width: 360, height: 640 };
 const WIDE = { width: 1280, height: 720 };
@@ -7,12 +7,13 @@ const WIDE = { width: 1280, height: 720 };
 const note = (page: Page) => page.getByTestId('note');
 const message = (page: Page) => page.getByTestId('message');
 
-/** Opens the game and waits for its first picture. */
+/** Opens the game and plays as a new player. */
 async function openGame(page: Page): Promise<void> {
   await page.goto('');
   await page.waitForFunction(() => window.birdSimulator?.getCamera());
   // Skips the fade of the title.
   await page.addStyleTag({ content: '#title.leaving { display: none; }' });
+  await playAs(page, 'Tester');
 }
 
 async function takePictures(page: Page, name: string): Promise<void> {

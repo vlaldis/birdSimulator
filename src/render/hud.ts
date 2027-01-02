@@ -4,7 +4,7 @@ import type { Score } from '../sim/street-life';
 const SHORTEST_STREAK = 2;
 
 const PANEL_STYLE = `
-  position: fixed; left: 20px; top: 20px; display: flex; align-items: center; gap: 12px;
+  position: fixed; left: 20px; top: var(--hud-top, 20px); display: flex; align-items: center; gap: 12px;
   padding: 8px 20px 8px 12px; border-radius: 18px;
   background: rgb(24 38 52 / 78%); color: #fff; font: 900 40px/1 system-ui, sans-serif;
   font-variant-numeric: tabular-nums; pointer-events: none; user-select: none;
