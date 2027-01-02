@@ -58,7 +58,8 @@ export function createPlayerInput(target: Window, surface: HTMLElement): PlayerI
     },
     setActive(now) {
       active = now;
-      if (!active) mouse.release();
+      if (active) mouse.ignoreDoubleClick();
+      else mouse.release();
       input.read(0);
       input.readLook(0);
     },

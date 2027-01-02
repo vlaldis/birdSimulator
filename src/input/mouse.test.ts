@@ -58,7 +58,7 @@ function setUp(grant = true, isActive?: () => boolean) {
   return {
     mouse,
     surface,
-    click: (button = 0) => surface.dispatchEvent(Object.assign(new Event('click'), { button })),
+    click: (button = 0, detail = 1) => surface.dispatchEvent(Object.assign(new Event('click'), { button, detail })),
     announceLock: () => document.dispatchEvent(new Event('pointerlockchange')),
     move: (movementX: number, movementY: number, buttons = 0) =>
       target.dispatchEvent(Object.assign(new Event('mousemove'), { movementX, movementY, buttons })),
@@ -125,6 +125,35 @@ describe('createMouse', () => {
     click();
     expect(mouse.captured).toBe(true);
     mouse.release();
+    expect(mouse.captured).toBe(false);
+  });
+
+  it('ignores the rest of a double click that closed a menu, and nothing later', () => {
+    const now = vi.spyOn(performance, 'now');
+    const { mouse, surface, click } = setUp();
+    const at = (time: number) => now.mockReturnValue(time);
+    at(-10_000);
+    mouse.ignoreDoubleClick();
+    // Slower than most, but still of the same series.
+    click(0, 2);
+    expect(mouse.captured).toBe(false);
+    at(1e9);
+    mouse.ignoreDoubleClick();
+    click();
+    expect(surface.requestPointerLock).not.toHaveBeenCalled();
+    at(-10_000);
+    mouse.ignoreDoubleClick();
+    click();
+    expect(mouse.captured).toBe(true);
+    now.mockRestore();
+  });
+
+  it('takes a quick second click when a browser refused the first', async () => {
+    const { mouse, surface, click } = setUp(false);
+    click(0, 1);
+    click(0, 2);
+    expect(surface.requestPointerLock).toHaveBeenCalledTimes(2);
+    await new Promise((resolve) => setTimeout(resolve));
     expect(mouse.captured).toBe(false);
   });
 
