@@ -14,7 +14,7 @@ const CARD_STYLE = `
 `;
 /** Below the score. Narrow enough to leave the bird in the middle free; the title covers it at the start. */
 const NOTES_STYLE = `
-  position: fixed; left: 20px; top: calc(var(--hud-top, 20px) + 72px); width: min(270px, 100vw - 40px); pointer-events: none;
+  position: fixed; left: 20px; top: calc(var(--hud-top, 20px) + var(--hud-height, 54px) + 18px); width: min(270px, 100vw - 40px); pointer-events: none;
 `;
 const NOTE_STYLE = `
   box-sizing: border-box; padding: 12px 14px 14px; border-radius: 14px; justify-items: start; gap: 10px; background: rgb(24 38 52 / 88%); color: #fff;

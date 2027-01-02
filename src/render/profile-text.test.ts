@@ -30,9 +30,12 @@ describe('lastPlayedText', () => {
 
 describe('bestText', () => {
   it('leaves out what is not worth telling', () => {
-    expect(bestText({ hits: 0, streak: 0 })).toBe('No hits yet');
-    expect(bestText({ hits: 1, streak: 1 })).toBe('Best: 1 hit');
-    expect(bestText({ hits: 12, streak: 5 })).toBe('Best: 12 hits, 5 in a row');
+    expect(bestText({ hits: 0, streak: 0, pecks: 0 })).toBe('No hits yet');
+    expect(bestText({ hits: 1, streak: 1, pecks: 0 })).toBe('Best: 1 hit');
+    expect(bestText({ hits: 12, streak: 5, pecks: 0 })).toBe('Best: 12 hits, 5 in a row');
+    expect(bestText({ hits: 34, streak: 9, pecks: 12 })).toBe('Best: 34 hits, 9 in a row, 12 pecks');
+    expect(bestText({ hits: 1, streak: 1, pecks: 1 })).toBe('Best: 1 hit, 1 peck');
+    expect(bestText({ hits: 0, streak: 0, pecks: 2 })).toBe('Best: 2 pecks');
   });
 });
 

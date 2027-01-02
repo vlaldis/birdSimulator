@@ -12,7 +12,7 @@ describe('score', () => {
     const score = createScore();
     countHit(score, person(4));
     countHit(score, person(0));
-    expect(score).toEqual({ hits: 2, streak: 2, bestStreak: 2, lastHitPerson: 0, lastHitAge: 0 });
+    expect(score).toEqual({ hits: 2, streak: 2, bestStreak: 2, pecks: 0, lastHitPerson: 0, lastHitAge: 0 });
   });
 
   it('ends the streak on a miss but keeps the hits and the best streak', () => {

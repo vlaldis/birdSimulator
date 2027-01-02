@@ -1,5 +1,5 @@
 import { lockProfile } from './lock';
-import { checkName, createProfile, improveBest, isPossibleKey, type ProfileEntry, type ProfileKey } from './profile';
+import { checkName, createProfile, improveBest, isPossibleKey, type GameResult, type ProfileEntry, type ProfileKey } from './profile';
 import {
   alreadyPlaying,
   IMPOSSIBLE_NAME,
@@ -19,7 +19,7 @@ export interface Session {
   /** What the player should know from the start, such as results that could not be read. */
   readonly notes: readonly string[];
   /** Stores the result if it is a new best one. `failed` is called once, when it cannot be stored. */
-  saveBest(score: { hits: number; bestStreak: number }, failed: (note: string) => void): void;
+  saveBest(score: GameResult, failed: (note: string) => void): void;
 }
 
 export interface Players {
@@ -90,7 +90,7 @@ export async function openSession(
       }
       if (stored?.state === 'ok') {
         const { best, lastPlayed } = stored.profile;
-        profile.best = improveBest(profile.best, { hits: best.hits, bestStreak: best.streak });
+        profile.best = improveBest(profile.best, { ...best, bestStreak: best.streak });
         if (lastPlayed !== null && Date.parse(lastPlayed) > Date.parse(profile.lastPlayed)) profile.lastPlayed = lastPlayed;
       }
       await store.save(key, profile);

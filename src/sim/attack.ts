@@ -2,6 +2,7 @@ import { stepBird } from './bird';
 import type { Building } from './city';
 import { isPathFree } from './collision';
 import { clamp, isAirborne, MAX_PITCH, MAX_TURN_RATE, type BirdIntent, type BirdState } from './flight';
+import { countPeck } from './score';
 import type { Attack, Person, Player, StreetLife } from './street-life';
 
 /** Least time between the starts of two attacks. */
@@ -84,12 +85,12 @@ function enter(attack: Attack, phase: Attack['phase'], target: number): void {
   attack.target = target;
 }
 
-/** A peck gives no point and leaves the series alone. */
-function peck(attack: Attack, person: Person, owner: number): void {
+function peck({ attack, score }: Player, person: Person, owner: number): void {
   person.reaction = 'startled';
   person.reactionAge = 0;
   person.peckSafeFor = PECK_SAFE_TIME;
   person.provokedBy = owner;
+  countPeck(score);
   enter(attack, 'peck', person.id);
 }
 
@@ -262,12 +263,13 @@ function chooseTarget(
  * beak only snaps. A press during an attack, soon after the last one, in a fall or in a take-off is lost.
  */
 export function startAttack(life: StreetLife, players: readonly Player[], owner: number): void {
-  const { attack, bird } = players[owner]!;
+  const player = players[owner]!;
+  const { attack, bird } = player;
   if (attack.phase !== 'idle' || attack.cooldown > 0 || !canAttack(bird)) return;
   attack.cooldown = ATTACK_COOLDOWN;
   const person = findTarget(life, attack);
   if (!person) enter(attack, 'peck', -1);
-  else if (bird.mode === 'walking') peck(attack, person, owner);
+  else if (bird.mode === 'walking') peck(player, person, owner);
   else {
     enter(attack, 'swoop', person.id);
     // A bird still on its way back keeps the heading from before the last swoop.
@@ -330,7 +332,7 @@ function stepSwoop(life: StreetLife, player: Player, owner: number): void {
   const person = findTarget(life, attack);
   if (person) {
     look(bird, person);
-    if (Math.hypot(view.ahead, view.aside, view.above) <= PECK_REACH) peck(attack, person, owner);
+    if (Math.hypot(view.ahead, view.aside, view.above) <= PECK_REACH) peck(player, person, owner);
     else if (view.ahead > 0 && attack.age < SWOOP_TIME) return;
   }
   if (attack.phase === 'swoop') enter(attack, 'peck', -1);

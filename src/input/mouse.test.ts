@@ -128,23 +128,18 @@ describe('createMouse', () => {
     expect(mouse.captured).toBe(false);
   });
 
-  it('ignores the rest of a double click that closed a menu, and nothing later', () => {
-    const now = vi.spyOn(performance, 'now');
-    const { mouse, surface, click } = setUp();
-    const at = (time: number) => now.mockReturnValue(time);
-    at(-10_000);
+  it.each([
+    ['a click at once', 1, 400, false],
+    ['a click a little later', 1, 600, true],
+    ['the slow second half of a double click', 2, 900, false],
+    ['impatient clicking', 5, 1100, true],
+  ])('after a menu takes %s: detail %i after %i ms, captures: %s', (_, detail, after, captures) => {
+    // The event gets the time of now, so the menu was closed before.
+    const now = vi.spyOn(performance, 'now').mockReturnValue(new Event('click').timeStamp - after);
+    const { mouse, click } = setUp();
     mouse.ignoreDoubleClick();
-    // Slower than most, but still of the same series.
-    click(0, 2);
-    expect(mouse.captured).toBe(false);
-    at(1e9);
-    mouse.ignoreDoubleClick();
-    click();
-    expect(surface.requestPointerLock).not.toHaveBeenCalled();
-    at(-10_000);
-    mouse.ignoreDoubleClick();
-    click();
-    expect(mouse.captured).toBe(true);
+    click(0, detail);
+    expect(mouse.captured).toBe(captures);
     now.mockRestore();
   });
 
