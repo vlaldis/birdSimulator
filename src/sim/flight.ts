@@ -1,5 +1,5 @@
 import type { Building } from './city';
-import { resolveCollision, supportHeight, type Contact } from './collision';
+import { groundHeight, resolveCollision, supportHeight, type Contact } from './collision';
 
 /** What the player wants, independent of the device. Every axis is in [-1, 1]. */
 export interface FlightIntent {
@@ -85,7 +85,7 @@ const SWOOP_TURN_RESPONSE = 10;
 const SWOOP_PITCH_RESPONSE = 10;
 export const SPEED_RESPONSE = 1;
 
-/** Lowest flight above the street or a roof. */
+/** Lowest flight above the street, a roof or water. */
 const MIN_CLEARANCE = 1;
 const MAX_HEIGHT = 150;
 /** Within this distance of the lowest flight or the ceiling the bird gradually levels out. */
@@ -139,7 +139,7 @@ export const ease = (value: number, target: number, rate: number, dt: number) =>
 /** Steepest pitch allowed at this distance from the lowest flight or the ceiling. */
 const pitchLimit = (distance: number) => MAX_PITCH * clamp(distance / FLARE_DISTANCE, 0, 1);
 
-/** Height of the street, the roof or the bench right below the bird, which it may fly along or land on. */
+/** Height of the street, the roof, the bench or the water right below the bird, which it may fly along or land on. */
 export const surfaceBelow = ({ x, y, z }: BirdState, buildings: readonly Building[]) =>
   supportHeight(x, z, y - STAND_HEIGHT, buildings, false);
 
@@ -152,7 +152,9 @@ function flarePitch(bird: BirdState, wanted: number, swoops: boolean, buildings:
   const { vx, vz } = velocity(bird);
   for (const time of LOOK_AHEAD_TIMES) {
     const ahead = { ...bird, x: bird.x + vx * time, z: bird.z + vz * time };
-    surface = Math.max(surface, surfaceBelow(ahead, buildings));
+    const there = surfaceBelow(ahead, buildings);
+    // The bank beside a bird that flies low over a river is a wall ahead and no surface to level out above.
+    if (there <= bird.y) surface = Math.max(surface, there);
   }
   return Math.max(wanted, -pitchLimit(bird.y - MIN_CLEARANCE - surface));
 }
@@ -206,15 +208,20 @@ export function steer(
 /** Shorter moves than the radius keep the centre of the bird out of buildings, so it always stops at the side it hits. */
 export const movesPerStep = (speed: number, dt: number) => Math.floor((speed * dt) / BIRD_RADIUS) + 1;
 
-/** Moves the bird along its heading for a part of a step. Flying into a building starts a fall, a soft touch of a roof a landing. */
+/**
+ * Moves the bird along its heading for a part of a step. Flying into a building, also from below, starts a fall, a soft
+ * touch of a roof a landing.
+ */
 function move(bird: BirdState, dt: number, buildings: readonly Building[]): BirdState {
   const { vx, vy, vz } = velocity(bird);
+  const x = bird.x + vx * dt;
+  const z = bird.z + vz * dt;
   let moved: BirdState = {
     ...bird,
-    x: bird.x + vx * dt,
+    x,
     // The flare already holds the limits; the clamp only guards against very long steps.
-    y: clamp(bird.y + vy * dt, BIRD_RADIUS, MAX_HEIGHT),
-    z: bird.z + vz * dt,
+    y: clamp(bird.y + vy * dt, groundHeight(x, z, buildings) + BIRD_RADIUS, MAX_HEIGHT),
+    z,
   };
   // Twice, because the bird can leave one building while it hits another, such as a chimney on a roof.
   for (let i = 0; i < 2; i++) {
@@ -223,7 +230,7 @@ function move(bird: BirdState, dt: number, buildings: readonly Building[]): Bird
     moved = { ...moved, x: contact.x, y: contact.y, z: contact.z };
     const towards = vx * contact.nx + vy * contact.ny + vz * contact.nz;
     if (towards >= 0) continue;
-    const onTop = contact.nx === 0 && contact.nz === 0;
+    const onTop = contact.ny > 0 && contact.nx === 0 && contact.nz === 0;
     if (onTop && towards > -HARD_TOUCH) return { ...moved, mode: 'landing' };
     return startFall(moved, contact, towards);
   }

@@ -1,5 +1,5 @@
 import type { Building } from './city';
-import { resolveCollision, resolveWalls, supportHeight } from './collision';
+import { BODY_HEIGHT, resolveCollision, resolveWalls, supportHeight } from './collision';
 import {
   BIRD_RADIUS,
   CRUISE_SPEED,
@@ -57,7 +57,10 @@ function canFly(bird: BirdState, height: number, buildings: readonly Building[])
   if (resolveCollision(bird.x, bird.y, bird.z, BIRD_RADIUS, buildings)) return false;
   if (height <= LAND_HEIGHT) return height >= FLIGHT_ROOM && velocity(bird).vy >= -FLIGHT_SINK;
   // Slightly less than the radius, which the walls beside the bird keep free.
-  const edge = resolveWalls(bird.x, bird.z, bird.y - STAND_HEIGHT - EDGE_ROOM, BIRD_RADIUS - ROUNDING, buildings);
+  const radius = BIRD_RADIUS - ROUNDING;
+  const low = bird.y - STAND_HEIGHT - EDGE_ROOM;
+  // Up to the top of the body, so that it does not miss a thin bridge between the two.
+  const edge = resolveWalls(bird.x, bird.z, low, radius, buildings, EDGE_ROOM + BODY_HEIGHT);
   return !edge && bird.pitch >= STEEPEST_FLIGHT;
 }
 
