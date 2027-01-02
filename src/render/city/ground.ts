@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import type { Building } from '../../sim/city';
+import type { River } from '../../sim/river';
 import { PAVEMENT, STREET, ZEBRA_LENGTH, ZEBRA_START } from '../../sim/streets';
+import { addBridges, addEmbankments, COPING_WIDTH } from './embankments';
+import { Flat, Tiles } from './flat';
+import { contains, grownOutline, outlinesOf, rectangle, withoutArea, type Area, type Outline } from './outline';
 import { noise } from './style';
 
 const CORNER_RADIUS = 2;
-const CORNER_SEGMENTS = 4;
 const KERB = 0.2;
-
-const TILE_SIZE = 150;
 
 const MEADOW_SIZE = 1600;
 const MEADOW_CELL = 25;
@@ -23,112 +24,6 @@ const IRON = 0x5d5f66;
 const STOP_LINE = 9.2;
 const STRIPE = 0.5;
 const DASH = 1.8;
-
-/** An outline on the ground: x and z, counter-clockwise seen from above. */
-type Outline = readonly (readonly [x: number, z: number])[];
-
-/** Collects flat coloured shapes on y = 0 into one mesh. */
-class Flat {
-  private readonly positions: number[] = [];
-  private readonly colors: number[] = [];
-
-  triangle(a: Outline[number], b: Outline[number], c: Outline[number], color: THREE.Color): void {
-    for (const [x, z] of [a, b, c]) {
-      this.positions.push(x, 0, z);
-      this.colors.push(color.r, color.g, color.b);
-    }
-  }
-
-  /** A convex shape. */
-  fill(outline: Outline, color: THREE.Color): void {
-    for (let i = 2; i < outline.length; i++) this.triangle(outline[0]!, outline[i - 1]!, outline[i]!, color);
-  }
-
-  rect(x: number, z: number, width: number, depth: number, color: THREE.Color): void {
-    this.fill(rectangle(x, z, width, depth), color);
-  }
-
-  /** The strip between two outlines with the same number of points. */
-  strip(outer: Outline, inner: Outline, color: THREE.Color): void {
-    outer.forEach((point, i) => {
-      const next = (i + 1) % outer.length;
-      this.triangle(point, outer[next]!, inner[next]!, color);
-      this.triangle(point, inner[next]!, inner[i]!, color);
-    });
-  }
-
-  /** `layer` orders coplanar meshes: a higher one covers a lower one. Texture coordinates are metres. */
-  mesh(layer: number, map: THREE.Texture | null): THREE.Mesh {
-    const count = this.positions.length / 3;
-    const normals = new Float32Array(count * 3);
-    const uvs = new Float32Array(count * 2);
-    for (let i = 0; i < count; i++) {
-      normals[i * 3 + 1] = 1;
-      uvs[i * 2] = this.positions[i * 3]!;
-      uvs[i * 2 + 1] = this.positions[i * 3 + 2]!;
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
-    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
-    const material = new THREE.MeshLambertMaterial({
-      vertexColors: true,
-      map,
-      // The layers lie in the same plane; a real gap would flicker in the distance.
-      polygonOffset: true,
-      polygonOffsetFactor: -layer,
-      polygonOffsetUnits: -layer * 4,
-    });
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.receiveShadow = true;
-    // After the buildings, which hide much of the ground.
-    mesh.renderOrder = 1 + layer;
-    return mesh;
-  }
-}
-
-/** Splits small shapes by place, so that those behind the camera are not drawn. */
-class Tiles {
-  private readonly tiles = new Map<string, Flat>();
-
-  at(x: number, z: number): Flat {
-    const key = `${Math.floor(x / TILE_SIZE)},${Math.floor(z / TILE_SIZE)}`;
-    let tile = this.tiles.get(key);
-    if (!tile) this.tiles.set(key, (tile = new Flat()));
-    return tile;
-  }
-
-  meshes(layer: number): THREE.Mesh[] {
-    return [...this.tiles.values()].map((tile) => tile.mesh(layer, null));
-  }
-}
-
-const rectangle = (x: number, z: number, width: number, depth: number): Outline => [
-  [x - width / 2, z - depth / 2],
-  [x - width / 2, z + depth / 2],
-  [x + width / 2, z + depth / 2],
-  [x + width / 2, z - depth / 2],
-];
-
-function roundedRectangle(x: number, z: number, width: number, depth: number, radius: number): Outline {
-  const corners = [
-    [-1, -1],
-    [-1, 1],
-    [1, 1],
-    [1, -1],
-  ] as const;
-  return corners.flatMap(([sideX, sideZ], corner) =>
-    Array.from({ length: CORNER_SEGMENTS + 1 }, (_, i): [number, number] => {
-      const angle = ((corner + i / CORNER_SEGMENTS) * Math.PI) / 2;
-      // Starts towards -Z and turns through -X, +Z and +X.
-      return [
-        x + sideX * (width / 2 - radius) - Math.sin(angle) * radius,
-        z + sideZ * (depth / 2 - radius) - Math.cos(angle) * radius,
-      ];
-    }),
-  );
-}
 
 /** A grey tile that multiplies the colour of the mesh. `shade` gets pixels and returns brightness in [0, 1]. */
 function createTexture(pixels: number, metres: number, shade: (x: number, y: number) => number): THREE.Texture {
@@ -162,71 +57,147 @@ function createAsphaltTexture(): THREE.Texture {
 }
 
 /** Middles of the streets along one axis, including those around the edge of the grid. */
-function streetsBetween(blocks: readonly (readonly [centre: number, size: number])[], street: number): number[] {
+function streetsBetween(blocks: readonly (readonly [centre: number, size: number])[]): number[] {
   const edges = [...new Map(blocks)].sort(([a], [b]) => a - b);
   const [first, size] = edges[0]!;
-  return [first - (size + street) / 2, ...edges.map(([centre, length]) => centre + (length + street) / 2)];
+  return [first - (size + STREET) / 2, ...edges.map(([centre, length]) => centre + (length + STREET) / 2)];
 }
 
-/** Meadow, streets and pavements under a regular grid of buildings. Everything lies flush at y = 0. */
-export function createGround(buildings: readonly Building[], street = STREET): THREE.Object3D {
-  const streetsX = streetsBetween(buildings.map(({ x, width }) => [x, width] as const), street);
-  const streetsZ = streetsBetween(buildings.map(({ z, depth }) => [z, depth] as const), street);
-  const road = street - 2 * PAVEMENT;
+/**
+ * Meadow, streets and pavements under a regular grid of buildings, all flush at y = 0. With a river, which takes the
+ * place of some blocks, also its embankments and bridges.
+ */
+export function createGround(buildings: readonly Building[], river?: River): THREE.Object3D {
+  const blocks: readonly Area[] = [...buildings, ...(river?.cells ?? [])];
+  const streetsX = streetsBetween(blocks.map(({ x, width }) => [x, width] as const));
+  const streetsZ = streetsBetween(blocks.map(({ z, depth }) => [z, depth] as const));
+  const road = STREET - 2 * PAVEMENT;
   const [west, east] = [streetsX[0]!, streetsX.at(-1)!];
   const [north, south] = [streetsZ[0]!, streetsZ.at(-1)!];
-  const [middleX, middleZ] = [(west + east) / 2, (north + south) / 2];
-  /** Outline around the whole city, at a distance from the middle of the outer streets. */
-  const around = (distance: number) =>
-    rectangle(middleX, middleZ, east - west + 2 * distance, south - north + 2 * distance);
+  /** The whole city, up to a distance from the middle of the outer streets. */
+  const city = (distance: number): Area => ({
+    x: (west + east) / 2,
+    z: (north + south) / 2,
+    width: east - west + 2 * distance,
+    depth: south - north + 2 * distance,
+  });
+  const around = (distance: number) => rectangle(city(distance));
+
+  /** Where the ground is open. The bay lies outside the city. */
+  const [inCity, outside]: [Area[], Area[]] = [[], []];
+  for (const area of river?.water ?? []) (contains(city(STREET / 2), area.x, area.z) ? inCity : outside).push(area);
+  const openings = outlinesOf(inCity, river?.bridges.map(({ deck }) => deck));
 
   const asphalt = new Flat();
-  asphalt.fill(around(street / 2), new THREE.Color(ASPHALT));
+  asphalt.fillAround(around(STREET / 2), openings, new THREE.Color(ASPHALT));
 
   const paving = new Flat();
   const details = new Tiles();
   const pavingColor = new THREE.Color(PAVING);
   const kerbColor = new THREE.Color(KERB_COLOR);
   const gutterColor = new THREE.Color(GUTTER);
-  for (const { x, z, width, depth } of buildings) {
-    const grown = (by: number) =>
-      roundedRectangle(x, z, width + 2 * (PAVEMENT + by), depth + 2 * (PAVEMENT + by), CORNER_RADIUS + by);
+  /** The kerb around a pavement, whose outline is given at a distance from its edge. */
+  const addKerb = (outline: (by: number) => Outline) => {
+    const [outer, edge, inner] = [outline(KERB), outline(0), outline(-KERB)];
+    edge.forEach(([x, z], i) => {
+      const next = (i + 1) % edge.length;
+      const between = (from: Outline, to: Outline) => [from[i]!, from[next]!, to[next]!, to[i]!];
+      const tile = details.at((x + edge[next]![0]) / 2, (z + edge[next]![1]) / 2);
+      tile.fill(between(edge, inner), kerbColor);
+      tile.fill(between(outer, edge), gutterColor);
+    });
+  };
+  for (const building of buildings) {
+    const grown = (by: number) => grownOutline(rectangle(building), PAVEMENT + by, CORNER_RADIUS + by);
     paving.fill(grown(-KERB), pavingColor);
-    const tile = details.at(x, z);
-    tile.strip(grown(0), grown(-KERB), kerbColor);
-    tile.strip(grown(KERB), grown(0), gutterColor);
+    addKerb(grown);
   }
-  paving.strip(around(street / 2), around(road / 2 + KERB), pavingColor);
-  const edge = new Flat();
-  edge.strip(around(road / 2 + KERB), around(road / 2), kerbColor);
-  edge.strip(around(road / 2), around(road / 2 - KERB), gutterColor);
+  for (const opening of openings) {
+    const grown = (by: number) => grownOutline(opening, PAVEMENT + by, CORNER_RADIUS + by, CORNER_RADIUS - by);
+    paving.fillAround(grown(-KERB), [opening], pavingColor);
+    addKerb(grown);
+  }
+  paving.strip(around(STREET / 2), around(road / 2 + KERB), pavingColor);
+  addCityEdge(details, city, road / 2, { x: streetsX, z: streetsZ }, kerbColor, gutterColor);
 
-  addRoadMarkings(details, streetsX, streetsZ, road);
+  const isOpen = (x: number, z: number) =>
+    inCity.some((area) => contains(area, x, z)) && !river?.bridges.some(({ deck }) => contains(deck, x, z));
+  addRoadMarkings(details, streetsX, streetsZ, road, isOpen);
+
+  // The asphalt hides where it ends. It is not there under the water, and not where the coping around the bay lies.
+  const shores = outside.map((area) => ({ ...area, width: area.width + 2 * COPING_WIDTH, depth: area.depth + 2 * COPING_WIDTH }));
+  const meadow = createMeadow([...(river ? [city(STREET / 2 - 1)] : []), ...shores]);
+  if (river) {
+    const isInCity = (x: number, z: number) => contains(city(STREET / 2 + 0.01), x, z);
+    addEmbankments(river, (x, z) => (isInCity(x, z) ? details.at(x, z) : meadow));
+    addBridges(river, details);
+  }
 
   const ground = new THREE.Group();
   ground.add(
-    createMeadow().mesh(0, null),
+    meadow.mesh(0, null),
     asphalt.mesh(1, createAsphaltTexture()),
     paving.mesh(2, createPavingTexture()),
-    edge.mesh(3, null),
     ...details.meshes(3),
   );
   return ground;
 }
 
-function addRoadMarkings(tiles: Tiles, streetsX: readonly number[], streetsZ: readonly number[], road: number): void {
+/** The kerb on the outer side of the streets around the city, in one piece per block so that each belongs to a tile. */
+function addCityEdge(
+  tiles: Tiles,
+  city: (distance: number) => Area,
+  halfRoad: number,
+  streets: { readonly x: readonly number[]; readonly z: readonly number[] },
+  kerb: THREE.Color,
+  gutter: THREE.Color,
+): void {
+  const middle = city(0);
+  for (const axis of ['x', 'z'] as const) {
+    const stops = streets[axis];
+    for (const side of [-1, 1]) {
+      for (let i = 1; i < stops.length; i++) {
+        /** The corners of the city are cut diagonally. */
+        const at = (stop: number, distance: number): Outline[number] => {
+          const along = stops[stop]! + (stop === 0 ? -distance : stop === stops.length - 1 ? distance : 0);
+          return axis === 'x'
+            ? [along, middle.z + side * (middle.depth / 2 + distance)]
+            : [middle.x + side * (middle.width / 2 + distance), along];
+        };
+        const strip = (inner: number, outer: number): Outline => {
+          const piece = [at(i - 1, inner), at(i - 1, outer), at(i, outer), at(i, inner)];
+          return (axis === 'x') === side > 0 ? piece : piece.reverse();
+        };
+        const [x, z] = at(i, 0);
+        const tile = axis === 'x' ? tiles.at(x - 1, z) : tiles.at(x, z - 1);
+        tile.fill(strip(halfRoad, halfRoad + KERB), kerb);
+        tile.fill(strip(halfRoad - KERB, halfRoad), gutter);
+      }
+    }
+  }
+}
+
+/** `isOpen` tells where a street is interrupted by water. */
+function addRoadMarkings(
+  tiles: Tiles,
+  streetsX: readonly number[],
+  streetsZ: readonly number[],
+  road: number,
+  isOpen: (x: number, z: number) => boolean,
+): void {
   const paint = new THREE.Color(PAINT);
   const iron = new THREE.Color(IRON);
   const markStreet = (along: 'x' | 'z', across: number, stops: readonly number[], index: number) => {
     /** A rectangle given along and across the street. */
     const mark = (at: number, offset: number, length: number, width: number, color: THREE.Color) =>
       along === 'x'
-        ? tiles.at(at, across).rect(at, across + offset, length, width, color)
-        : tiles.at(across, at).rect(across + offset, at, width, length, color);
+        ? tiles.at(at, across).fill(rectangle({ x: at, z: across + offset, width: length, depth: width }), color)
+        : tiles.at(across, at).fill(rectangle({ x: across + offset, z: at, width, depth: length }), color);
 
     for (let i = 1; i < stops.length; i++) {
       const from = stops[i - 1]!;
       const to = stops[i]!;
+      if (along === 'x' ? isOpen((from + to) / 2, across) : isOpen(across, (from + to) / 2)) continue;
       const ends = [
         [from, 1, i - 1],
         [to, -1, i],
@@ -249,15 +220,15 @@ function addRoadMarkings(tiles: Tiles, streetsX: readonly number[], streetsZ: re
 
       const cover = (from + to) / 2 + (noise(i, index) - 0.5) * free * 0.7;
       const [x, z] = along === 'x' ? [cover, across + road / 4] : [across + road / 4, cover];
-      tiles.at(x, z).fill(roundedRectangle(x, z, 0.7, 0.7, 0.35), iron);
+      tiles.at(x, z).fill(grownOutline(rectangle({ x, z, width: 0.7, depth: 0.7 }), 0, 0.35), iron);
     }
   };
   streetsZ.forEach((z, i) => markStreet('x', z, streetsX, i));
   streetsX.forEach((x, i) => markStreet('z', x, streetsZ, i));
 }
 
-/** Irregular triangles in several greens. */
-function createMeadow(): Flat {
+/** Irregular triangles in several greens, with gaps in them. */
+function createMeadow(gaps: readonly Area[]): Flat {
   const flat = new Flat();
   const colors = MEADOW_COLORS.map((color) => new THREE.Color(color));
   const cells = MEADOW_SIZE / MEADOW_CELL;
@@ -269,8 +240,11 @@ function createMeadow(): Flat {
     for (let column = 0; column < cells; column++) {
       const [a, b, c, d] = [point(column, row), point(column, row + 1), point(column + 1, row + 1), point(column + 1, row)];
       const color = (half: number) => colors[Math.floor(noise(column * 2 + half, row + 900) * colors.length)]!;
-      flat.triangle(a, b, c, color(0));
-      flat.triangle(a, c, d, color(1));
+      [[a, b, c], [a, c, d]].forEach((triangle, half) => {
+        let parts: Outline[] = [triangle];
+        for (const gap of gaps) parts = parts.flatMap((part) => withoutArea(part, gap));
+        for (const part of parts) flat.fill(part, color(half));
+      });
     }
   }
   return flat;

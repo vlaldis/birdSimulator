@@ -138,7 +138,12 @@ const shopAt = (seed: number, side: number, index: number) => ({
   ...SHOPS[(Math.floor(noise(seed, side, 1) * 100) + index * 5) % SHOPS.length]!,
 });
 
-export function createBuildings(designs: readonly BuildingDesign[], nearDistance = NEAR_DISTANCE): CityBuildings {
+/** `casters` are solid boxes, drawn elsewhere, that cast a shadow together with the buildings. */
+export function createBuildings(
+  designs: readonly BuildingDesign[],
+  nearDistance = NEAR_DISTANCE,
+  casters: readonly Building[] = [],
+): CityBuildings {
   const chunks = new Map<string, BuildingDesign[]>();
   for (const design of designs) {
     const key = `${Math.floor(design.building.x / CHUNK_SIZE)},${Math.floor(design.building.z / CHUNK_SIZE)}`;
@@ -147,8 +152,8 @@ export function createBuildings(designs: readonly BuildingDesign[], nearDistance
 
   const factory = createFactory();
   const object = new THREE.Group();
-  const casters = createShadowCasters(designs);
-  object.add(casters);
+  const shadows = createShadowCasters(designs, casters);
+  object.add(shadows);
   const levels = [...chunks.values()].map((chunk) => {
     const bounds = new THREE.Box3();
     for (const { building, roof } of chunk) {
@@ -168,7 +173,7 @@ export function createBuildings(designs: readonly BuildingDesign[], nearDistance
     object,
     update(camera, bird = camera, detail = 'full') {
       const isFull = detail === 'full';
-      casters.visible = isFull;
+      shadows.visible = isFull;
       if (isFull) factory.birdPosition.copy(bird);
       for (const level of levels) {
         const { bounds, near, far } = level;
@@ -554,9 +559,15 @@ function createLayeredMaterial(): THREE.Material {
   return material;
 }
 
-/** Plain boxes just inside the walls and roof units, for the whole city. They also close hairline gaps in facades. */
-function createShadowCasters(designs: readonly BuildingDesign[]): THREE.Object3D {
-  const boxes = designs.flatMap(({ building, roof }) => [
+/** How far the shadow of another box stays inside it, or a quarter of a thin one. More than the recesses in its faces. */
+const OTHER_INSET = 0.15;
+
+/**
+ * Plain boxes just inside the walls and roof units, for the whole city, and inside the `others`. They also close
+ * hairline gaps in facades.
+ */
+function createShadowCasters(designs: readonly BuildingDesign[], others: readonly Building[]): THREE.Object3D {
+  const ofBuildings = designs.flatMap(({ building, roof }) => [
     {
       ...building,
       width: building.width - 2 * CASTER_INSET,
@@ -575,6 +586,18 @@ function createShadowCasters(designs: readonly BuildingDesign[]): THREE.Object3D
       };
     }),
   ]);
+  const ofOthers = others.map(({ x, z, width, depth, height, base = 0 }) => {
+    const inset = (size: number) => Math.min(OTHER_INSET, size / 4);
+    return {
+      x,
+      z,
+      width: width - 2 * inset(width),
+      depth: depth - 2 * inset(depth),
+      height: height - inset(height - base),
+      bottom: base + inset(height - base),
+    };
+  });
+  const boxes = [...ofBuildings, ...ofOthers];
   // Back faces, the default, would leave a line of light along the shaded walls.
   const material = new THREE.MeshLambertMaterial({ color: 0x8a7664, shadowSide: THREE.FrontSide });
   const box = new MeshBuilder();
