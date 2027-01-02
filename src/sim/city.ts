@@ -1,3 +1,5 @@
+import { RIVER } from './river';
+
 /** An axis-aligned box. It stands on the ground, unless it has a `base`. Metres; x and z are the centre. */
 export interface Building {
   readonly x: number;
@@ -31,11 +33,13 @@ const HEIGHT_VARIANTS = 23;
 /** Half a block off centre leaves a street along the start direction. */
 const blockCentre = (index: number) => (index - BLOCKS_PER_SIDE / 2 + 0.5) * BLOCK;
 
-/** Placeholder city: a regular grid of blocks with varied heights. */
+const isWater = (x: number, z: number) => RIVER.cells.some((cell) => cell.x === x && cell.z === z);
+
+/** Placeholder city: a regular grid of blocks with varied heights, except where the river is. */
 export const CITY: readonly Building[] = Array.from({ length: BLOCKS_PER_SIDE ** 2 }, (_, i) => ({
   x: blockCentre(i % BLOCKS_PER_SIDE),
   z: blockCentre(Math.floor(i / BLOCKS_PER_SIDE)),
   width: FOOTPRINT,
   depth: FOOTPRINT,
   height: LOWEST + ((i * 37) % HEIGHT_VARIANTS),
-}));
+})).filter(({ x, z }) => !isWater(x, z));

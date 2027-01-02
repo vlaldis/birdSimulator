@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { stepBird } from './bird';
 import type { Building } from './city';
 import { BIRD_RADIUS, LAND_HEIGHT, STAND_HEIGHT, START, type BirdMode, type BirdState, type BirdIntent } from './flight';
+import { groundHeight } from './collision';
 import { SOLIDS } from './solids';
 
 const STEP = 1 / 60;
@@ -242,10 +243,10 @@ describe('landing', () => {
 /** Distance from the centre of the bird to the nearest building; 0 inside. */
 function gapAround({ x, y, z }: BirdState): number {
   let least = Infinity;
-  for (const { x: atX, z: atZ, width, depth, height } of SOLIDS) {
+  for (const { x: atX, z: atZ, width, depth, height, base = -Infinity } of SOLIDS) {
     const sideX = Math.max(Math.abs(x - atX) - width / 2, 0);
     const sideZ = Math.max(Math.abs(z - atZ) - depth / 2, 0);
-    const above = Math.max(y - height, 0);
+    const above = Math.max(y - height, base - y, 0);
     least = Math.min(least, sideX * sideX + above * above + sideZ * sideZ);
   }
   return Math.sqrt(least);
@@ -269,7 +270,7 @@ describe('random landings in the city', () => {
         pitch: -random() * 0.75,
         speed: 5 + random() * 17,
       });
-      if (gapAround(bird) < BIRD_RADIUS) continue;
+      if (gapAround(bird) < BIRD_RADIUS || bird.y < groundHeight(bird.x, bird.z, SOLIDS) + BIRD_RADIUS) continue;
       // Most players hold down to the end, the others change their mind.
       const steady = random() < 0.6;
       let intent: BirdIntent = { ...DOWN, turn: random() < 0.5 ? 0 : random() * 2 - 1 };

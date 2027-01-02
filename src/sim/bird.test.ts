@@ -421,7 +421,7 @@ describe('long play', () => {
         for (const building of buildings) {
           // More than a metre away.
           if (Math.abs(bird.x - building.x) > building.width / 2 + 1 || Math.abs(bird.z - building.z) > building.depth / 2 + 1) continue;
-          const over = Math.max(bird.y - building.height, 0);
+          const over = Math.max(bird.y - building.height, (building.base ?? -Infinity) - bird.y, 0);
           const gap = Math.hypot(gapTo(building, bird), over);
           const enough = bird.mode === 'flying' ? gap >= BIRD_RADIUS - 1e-9 : gap > 0;
           if (!enough) expect.fail(`seed ${seed}, step ${step}, ${bird.mode}: ${gap} m from a building`);

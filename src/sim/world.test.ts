@@ -20,7 +20,7 @@ function worldWith(bird: Partial<BirdState>, seed = 1): World {
 }
 
 /** On the flat part of a roof, and on the road in the middle of a crossing. */
-const house = SOLIDS[90]!;
+const house = SOLIDS.find(({ x, z }) => x === -15 && z === 15)!;
 const ON_ROOF: Partial<BirdState> = { mode: 'walking', x: house.x, y: house.height + STAND_HEIGHT, z: house.z, speed: 0 };
 const ON_STREET: Partial<BirdState> = { mode: 'walking', x: 0, y: STAND_HEIGHT, z: 0, speed: 0 };
 

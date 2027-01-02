@@ -4,7 +4,9 @@ import { MAX_SIDE } from './people';
 import { RIVER } from './river';
 import { createWalkGraph, PAVEMENT, STREET, WALK_LINE, ZEBRA_LENGTH, ZEBRA_START } from './streets';
 
-const graph = createWalkGraph(CITY);
+/** As if the city had no river: a house in every block. */
+const GRID = [...CITY, ...RIVER.cells.map(({ x, z, width, depth }) => ({ x, z, width, depth, height: 10 }))];
+const graph = createWalkGraph(GRID);
 const BLOCK = 30;
 const HALF_CITY = 7 * BLOCK;
 const links = graph.flatMap((from, index) => from.links.map(({ to, crossing }) => ({ index, from, to: graph[to]!, crossing })));
@@ -44,7 +46,7 @@ describe('createWalkGraph', () => {
 
   it('never leads through a building', () => {
     for (const { from, to } of links) {
-      const blocked = CITY.some(
+      const blocked = GRID.some(
         ({ x, z, width, depth }) =>
           Math.min(from.x, to.x) < x + width / 2 + 1 &&
           Math.max(from.x, to.x) > x - width / 2 - 1 &&
@@ -83,15 +85,14 @@ describe('createWalkGraph', () => {
 
 describe('createWalkGraph along a river', () => {
   const { cells, water, bridges } = RIVER;
-  const houses = CITY.filter(({ x, z }) => !cells.some((cell) => cell.x === x && cell.z === z));
-  const river = createWalkGraph(houses, cells);
+  const river = createWalkGraph(CITY, cells);
   const riverLinks = river.flatMap((from, index) =>
     from.links.map(({ to, crossing }) => ({ index, from, toIndex: to, to: river[to]!, crossing })),
   );
   const nodeAt = (x: number, z: number) => river.findIndex((node) => Math.hypot(node.x - x, node.z - z) < 1e-6);
   const areLinked = (a: number, b: number) => a >= 0 && b >= 0 && river[a]!.links.some(({ to }) => to === b);
 
-  it('changes nothing without water', () => expect(createWalkGraph(CITY, [])).toEqual(graph));
+  it('changes nothing without water', () => expect(createWalkGraph(GRID, [])).toEqual(graph));
 
   it('is one piece, both ways, with a way on from every node', () => {
     const reached = new Set([0]);
@@ -113,7 +114,7 @@ describe('createWalkGraph along a river', () => {
   it('runs along the axes and never through a house', () => {
     for (const { from, to } of riverLinks) {
       expect(Math.min(Math.abs(from.x - to.x), Math.abs(from.z - to.z))).toBeCloseTo(0, 9);
-      for (const { x, z, width, depth } of houses) {
+      for (const { x, z, width, depth } of CITY) {
         const gapX = Math.max(Math.min(from.x, to.x) - x, x - Math.max(from.x, to.x)) - width / 2;
         const gapZ = Math.max(Math.min(from.z, to.z) - z, z - Math.max(from.z, to.z)) - depth / 2;
         if (gapX < 1.5 && gapZ < 1.5) expect.unreachable(`${from.x}, ${from.z} to ${to.x}, ${to.z}`);

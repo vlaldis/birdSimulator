@@ -12,7 +12,6 @@ const isIn = ({ x, z, width, depth }: Building, px: number, pz: number) =>
 const isWet = (x: number, z: number) => water.some((box) => isIn(box, x, z));
 const overlap = (a: Building, b: Building) =>
   Math.min((a.width + b.width) / 2 - Math.abs(a.x - b.x), (a.depth + b.depth) / 2 - Math.abs(a.z - b.z));
-const isCell = (x: number, z: number) => cells.some((cell) => cell.x === x && cell.z === z);
 
 /** Points all along the sides of the water boxes, this far outside them, and where they are diagonally off the corners. */
 function* around(distance: number): Generator<[x: number, z: number]> {
@@ -28,8 +27,8 @@ describe('the course', () => {
   it('takes 22 blocks of the city', () => {
     expect(cells).toHaveLength(22);
     for (const { x, z, width, depth } of cells) {
-      const house = CITY.find((building) => building.x === x && building.z === z) ?? { width, depth };
-      expect([house.width, house.depth]).toEqual([width, depth]);
+      expect(CITY.some((house) => house.x === x && house.z === z)).toBe(false);
+      expect([CITY[0]!.width, CITY[0]!.depth]).toEqual([width, depth]);
     }
   });
 
@@ -103,9 +102,8 @@ describe('the banks', () => {
     }
   });
 
-  it('leave all remaining houses alone', () => {
+  it('leave all houses alone', () => {
     for (const house of CITY) {
-      if (isCell(house.x, house.z)) continue;
       for (const box of RIVER_SOLIDS) expect(overlap(house, box)).toBeLessThan(0);
     }
   });

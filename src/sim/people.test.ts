@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createAttack } from './attack';
 import { stepBird } from './bird';
-import { CITY } from './city';
+import { CITY, type Building } from './city';
 import { START, STAND_HEIGHT, type BirdState } from './flight';
 import { bodyBehind, createPeople, headHeight, isSeated, OUTRAGE_DURATION, SEAT_BEHIND, STARTLE_DURATION, stepPeople } from './people';
+import { RIVER } from './river';
 import { createScore } from './score';
 import { FURNITURE, SEATS } from './solids';
 import type { Person, Player, StreetLife } from './street-life';
@@ -13,12 +14,13 @@ const DT = 1 / 60;
 const CLEARANCE = 0.45;
 /** From the middle of a person to the furniture. */
 const FURNITURE_CLEARANCE = 0.25;
-const graph = createWalkGraph(CITY);
-/** Four by four blocks, for a dense crowd. */
-const quarter = CITY.filter(({ x, z }) => Math.abs(x) < 60 && Math.abs(z) < 60);
+const graph = createWalkGraph(CITY, RIVER.cells);
+/** Four by four blocks of houses, for a dense crowd. */
+const isInQuarter = ({ x, z }: { x: number; z: number }) => Math.abs(x) < 60 && z > 0 && z < 120;
+const quarter = CITY.filter(isInQuarter);
 const quarterGraph = createWalkGraph(quarter);
 /** Everything around these blocks, and nothing of it elsewhere. */
-const quarterFurniture = FURNITURE.filter(({ box }) => Math.abs(box.x) < 60 && Math.abs(box.z) < 60).map(({ box }) => box);
+const quarterFurniture = FURNITURE.map(({ box }) => box).filter(isInQuarter);
 
 function createLife(count: number, seed = 1, nodes = graph): StreetLife {
   const random = { seed };
@@ -90,12 +92,28 @@ function misplaced({ x, z }: Person): string | null {
   return (crossX + crossZ) % 2 === 0 && (isInZebra(streetX, streetZ) || isInZebra(streetZ, streetX)) ? null : 'road';
 }
 
-const touchesFurniture = ({ x, z }: Person) =>
-  quarterFurniture.some((box) => {
-    const gapX = Math.max(Math.abs(x - box.x) - box.width / 2, 0);
-    const gapZ = Math.max(Math.abs(z - box.z) - box.depth / 2, 0);
-    return Math.hypot(gapX, gapZ) < FURNITURE_CLEARANCE;
-  });
+/** Horizontal distance to a box; 0 inside. */
+const gapTo = ({ x, z }: Person, box: Building) =>
+  Math.hypot(Math.max(Math.abs(x - box.x) - box.width / 2, 0), Math.max(Math.abs(z - box.z) - box.depth / 2, 0));
+
+const touches = (person: Person, furniture: readonly Building[]) =>
+  furniture.some((box) => gapTo(person, box) < FURNITURE_CLEARANCE);
+
+/** The same as `misplaced` in streets along the river, where quays pass the ends of streets and people cross on bridges. */
+function misplacedAtRiver(person: Person): string | null {
+  const toWater = Math.min(...RIVER.water.map((box) => gapTo(person, box)));
+  // Also right before its end, where the street leads onto it.
+  const bridge = RIVER.bridges.find(({ deck }) => gapTo(person, deck) < CLEARANCE);
+  if (!bridge && toWater < CLEARANCE) return 'water';
+  let fromEdge = toWater;
+  if (bridge) {
+    const { along, deck } = bridge;
+    fromEdge = STREET / 2 - (along === 'x' ? Math.abs(person.z - deck.z) : Math.abs(person.x - deck.x));
+    if (fromEdge < CLEARANCE) return 'edge of a bridge';
+  }
+  const problem = misplaced(person);
+  return problem === 'road' && fromEdge <= PAVEMENT - CLEARANCE + 1e-6 ? null : problem;
+}
 
 describe('createPeople', () => {
   const { people } = createLife(1200);
@@ -111,7 +129,7 @@ describe('createPeople', () => {
       expect(person.side).toBeGreaterThanOrEqual(0.3);
       expect(person.side).toBeLessThanOrEqual(1);
       expect(Number.isInteger(person.look) && person.look >= 0).toBe(true);
-      expect(misplaced(person)).toBeNull();
+      expect(misplacedAtRiver(person)).toBeNull();
     });
   });
 
@@ -218,7 +236,7 @@ describe('stepPeople', () => {
         if (Math.abs(person.yaw - person.previousYaw) > 4 * DT + 1e-9) problems.add('spin');
       }
       if (steps % 30) return;
-      if (life.people.some(touchesFurniture)) problems.add('furniture');
+      if (life.people.some((person) => touches(person, quarterFurniture))) problems.add('furniture');
       life.people.forEach((a, i) => {
         for (let j = i + 1; j < life.people.length; j++) if (distance(a, life.people[j]!) < 0.35) overlaps++;
       });
@@ -229,6 +247,39 @@ describe('stepPeople', () => {
     const travelled = life.people.map((person, i) => distance(person, before[i]!));
     expect(travelled.filter((metres) => metres > 10).length).toBeGreaterThan(150);
     // The work itself is long: 1.4 million steps of a person.
+  }, 30_000);
+
+  it.each([
+    // Blocks around a part of the river, from whose edge no quay leads on.
+    ['the bends and bridges in the west', { west: -120, east: 60, north: -120, south: 30 }, 4],
+    ['the harbour and its bridges', { west: 60, east: 210, north: -60, south: 150 }, 4],
+  ])('keeps a dense crowd on the quays and bridges: %s', (_, { west, east, north, south }, bridgesThere) => {
+    const isThere = ({ x, z }: { x: number; z: number }) => x > west && x < east && z > north && z < south;
+    const nodes = createWalkGraph(CITY.filter(isThere), RIVER.cells.filter(isThere));
+    const furniture = FURNITURE.map(({ box }) => box).filter(isThere);
+    const solidsOnBridges = RIVER.bridges.flatMap(({ solids }) => solids).filter(({ height }) => height > 0);
+    const life = createLife(320, 7, nodes);
+    const problems = new Set<string>();
+    const crossed = new Set<Building>();
+    let steps = 0;
+    walk(life, 60, nodes, START, () => {
+      steps++;
+      for (const person of life.people) {
+        const problem = misplacedAtRiver(person);
+        if (problem) problems.add(`${problem} ${person.x.toFixed(2)} ${person.z.toFixed(2)}`);
+        const moved = Math.hypot(person.x - person.previousX, person.z - person.previousZ);
+        if (moved > 1.25 * (1.7 + 1) * DT) problems.add(`jump ${moved.toFixed(3)}`);
+      }
+      if (steps % 30) return;
+      for (const person of life.people) {
+        if (touches(person, furniture)) problems.add('furniture');
+        if (solidsOnBridges.some((box) => gapTo(person, box) < FURNITURE_CLEARANCE)) problems.add('parapet');
+        for (const { deck } of RIVER.bridges) if (gapTo(person, deck) === 0) crossed.add(deck);
+      }
+    });
+    expect([...problems]).toEqual([]);
+    expect(crossed.size).toBeGreaterThanOrEqual(bridgesThere);
+    // The work itself is long: 1.1 million steps of a person.
   }, 30_000);
 
   it('uses the zebras', () => {

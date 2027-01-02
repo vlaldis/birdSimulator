@@ -5,6 +5,7 @@ import { START, type BirdState, type PlayerIntent } from './flight';
 import { createPeople, stepPeople } from './people';
 import { predictLanding, releaseDrop, stepPoop } from './poop';
 import { rippleUnderBird, stepRipples } from './ripples';
+import { RIVER } from './river';
 import { createScore } from './score';
 import { ATTACK_SOLIDS, BROAD_SOLIDS, SEATS, solidsNear } from './solids';
 import type { Landing, Player, StreetLife } from './street-life';
@@ -23,8 +24,8 @@ const POPULATION = 1200;
 /** How many of them sit on benches. */
 const SITTERS = 100;
 
-/** Around the buildings only; a chimney has no pavement. */
-const WALK_GRAPH = createWalkGraph(CITY);
+/** Around the buildings and along the river; a chimney has no pavement. */
+const WALK_GRAPH = createWalkGraph(CITY, RIVER.cells);
 
 /** People all over the city, before the first drop. The same seed always gives the same people. */
 export function createStreetLife(seed: number): StreetLife {

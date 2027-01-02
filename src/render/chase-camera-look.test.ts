@@ -222,7 +222,7 @@ describe('looking around with the chase camera', () => {
 
   it('cuts to a clear place when the camera got stuck behind a house', () => {
     // Found among 1700 trips: without the cut, a house hides the bird for too long in each of these.
-    const shifts = [275, 714, 969, 1010, 1276].map((seed) => {
+    const shifts = [275, 714, 969, 1010, 1036].map((seed) => {
       const trip = travel(seed);
       expect(trip.problem, `seed ${seed}`).toBeNull();
       return trip.furthestShift;

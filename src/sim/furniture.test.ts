@@ -14,9 +14,12 @@ const EPSILON = 1e-9;
 const KINDS: readonly FurnitureKind[] = ['tree', 'lamp', 'bench', 'bin'];
 const HEADINGS = Array.from({ length: 16 }, (_, i) => (i * Math.PI) / 8);
 
-/** The building that a piece stands in front of, and where: metres from its wall, and from the middle of that side. */
+/** Houses, and water with a quay around it. */
+const BLOCKS = [...CITY, ...RIVER.cells];
+
+/** The house or the block of water that a piece stands in front of, and where: metres from its wall, and from the middle of that side. */
 function placeOf({ box }: Pick<Furniture, 'box'>) {
-  const building = CITY.find(({ x, z }) => Math.abs(x - box.x) < 15 && Math.abs(z - box.z) < 15)!;
+  const building = BLOCKS.find(({ x, z }) => Math.abs(x - box.x) < 15 && Math.abs(z - box.z) < 15)!;
   const dx = Math.abs(box.x - building.x);
   const dz = Math.abs(box.z - building.z);
   const [out, along, across, length] = dx > dz ? [dx, dz, box.width, box.depth] : [dz, dx, box.depth, box.width];
@@ -50,13 +53,14 @@ function play(from: BirdState, seconds: number, intent: BirdIntent, untilStandin
 }
 
 describe('furnishStreets', () => {
-  it('gives the same furniture every time', () => expect(furnishStreets(CITY)).toEqual(FURNITURE));
+  it('gives the same furniture every time', () => expect(furnishStreets(CITY, RIVER.cells)).toEqual(FURNITURE));
 
-  it('puts a lamp on every side of a block, a tree on most, and fewer benches and bins', () => {
+  it('puts a lamp on every side of a block that has a pavement, a tree on most, and fewer benches and bins', () => {
+    const sides = 4 * CITY.length + RIVER.cells.flatMap((cell) => cell.sides).filter((side) => side === 'bank').length;
     const count = (kind: FurnitureKind) => FURNITURE.filter((piece) => piece.kind === kind).length;
-    expect(count('lamp')).toBe(4 * CITY.length);
-    expect(count('tree')).toBeGreaterThan(2 * CITY.length);
-    expect(count('tree')).toBeLessThanOrEqual(4 * CITY.length);
+    expect(count('lamp')).toBe(sides);
+    expect(count('tree')).toBeGreaterThan(sides / 2);
+    expect(count('tree')).toBeLessThanOrEqual(sides);
     for (const kind of ['bench', 'bin'] as const) expect(Math.abs(count(kind) - 210)).toBeLessThan(40);
   });
 
@@ -206,15 +210,12 @@ describe('the bird and the furniture', () => {
 
 describe('furnishStreets along a river', () => {
   const { cells, water, bridges } = RIVER;
-  const houses = CITY.filter(({ x, z }) => !cells.some((cell) => cell.x === x && cell.z === z));
-  const all = furnishStreets(houses, cells);
-  const quays = all.slice(furnishStreets(houses).length);
+  const houses = furnishStreets(CITY);
+  const quays = FURNITURE.slice(houses.length);
 
   it('changes nothing for the houses', () => {
-    expect(furnishStreets(CITY, [])).toEqual(FURNITURE);
-    expect(all.slice(0, all.length - quays.length)).toEqual(
-      FURNITURE.filter((piece) => houses.some(({ x, z }) => Math.abs(x - piece.box.x) < 15 && Math.abs(z - piece.box.z) < 15)),
-    );
+    expect(furnishStreets(CITY, [])).toEqual(houses);
+    expect(FURNITURE.slice(0, houses.length)).toEqual(houses);
   });
 
   it('puts a lamp on every quay, and some of everything', () => {
@@ -224,7 +225,7 @@ describe('furnishStreets along a river', () => {
   });
 
   it('keeps away from the water and off the bridges', () => {
-    for (const { box } of all) {
+    for (const { box } of FURNITURE) {
       for (const surface of water) expect(gapBetween(box, surface)).toBeGreaterThanOrEqual(0.5);
       for (const { deck } of bridges) expect(gapBetween(box, deck)).toBeGreaterThanOrEqual(0.5);
       for (const solid of RIVER_SOLIDS) expect(gapBetween(box, solid)).toBeGreaterThan(0);
@@ -233,7 +234,7 @@ describe('furnishStreets along a river', () => {
 
   it('leaves room between any two pieces, and stays in the strip of the quay', () => {
     for (const { box } of quays) {
-      for (const other of all) if (other.box !== box) expect(gapBetween(box, other.box)).toBeGreaterThanOrEqual(0.6);
+      for (const other of FURNITURE) if (other.box !== box) expect(gapBetween(box, other.box)).toBeGreaterThanOrEqual(0.6);
       const cell = cells.find(({ x, z }) => Math.abs(x - box.x) < 15 && Math.abs(z - box.z) < 15)!;
       const near = gapBetween(box, { ...cell, height: 0 });
       expect(near).toBeGreaterThanOrEqual(FURNITURE_STRIP.min - EPSILON);
