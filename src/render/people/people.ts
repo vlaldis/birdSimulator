@@ -12,9 +12,9 @@ export interface PeopleView {
   /**
    * Prepares the people for this camera; `alpha` is the share of a step since the last one. Call it before every
    * render, also before a second one in the same frame. People who hide the `bird` from this camera dissolve; without
-   * it everybody is solid. `seconds` is the clock by which people on the benches move.
+   * it everybody is solid. `dt` moves people on the benches, in seconds since the last picture; 0 for a second render.
    */
-  update(people: readonly Person[], camera: THREE.Camera, alpha: number, bird?: Readonly<THREE.Vector3>, seconds?: number): void;
+  update(people: readonly Person[], camera: THREE.Camera, alpha: number, dt: number, bird?: Readonly<THREE.Vector3>): void;
 }
 
 /** People closer than this are drawn in full detail. */
@@ -148,8 +148,8 @@ export function createPeopleView(): PeopleView {
 
   return {
     object,
-    update(people, camera, alpha, bird, seconds = performance.now() / 1000) {
-      clock.value = seconds;
+    update(people, camera, alpha, dt, bird) {
+      clock.value += dt;
       camera.updateMatrixWorld();
       eye.setFromMatrixPosition(camera.matrixWorld);
       cleared.copy(bird ?? eye);

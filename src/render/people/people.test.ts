@@ -29,7 +29,7 @@ function drawn(people: Person[]): { near: number; far: number; shadows: number }
   const view = createPeopleView();
   const camera = new THREE.PerspectiveCamera(65, 16 / 9, 0.03, 600);
   camera.position.y = 1;
-  view.update(people, camera, 1);
+  view.update(people, camera, 1, 0);
   const meshes = view.object.children as THREE.Mesh<THREE.InstancedBufferGeometry>[];
   const count = () => meshes.map(({ geometry }) => geometry.instanceCount) as [number, number];
   const [near, far] = count();
@@ -67,7 +67,7 @@ describe('people in front of the bird', () => {
   /** As the shader gets it. */
   function solidity(x: number, z: number, clear?: THREE.Vector3): number {
     const view = createPeopleView();
-    view.update([placed(x, z)], camera, 1, clear);
+    view.update([placed(x, z)], camera, 1, 0, clear);
     const near = (view.object.children[0] as THREE.Mesh).geometry as THREE.InstancedBufferGeometry;
     expect(near.instanceCount).toBe(1);
     return near.getAttribute('form').getW(0);
@@ -139,6 +139,28 @@ describe('view of people', () => {
     expect(sizeAt(FADE_START)).toBe(1);
     expect(sizeAt((FADE_START + FADE_END) / 2)).toBeCloseTo(0.5);
     expect(sizeAt(FADE_END)).toBe(0);
+  });
+});
+
+describe('clock of people on benches', () => {
+  it('only runs by the time of the pictures, so that they go on after a pause where they stopped', () => {
+    const view = createPeopleView();
+    const camera = new THREE.PerspectiveCamera();
+    const clocks = (view.object.children as THREE.Mesh[]).flatMap(({ material, customDepthMaterial }) =>
+      [material as THREE.Material, customDepthMaterial!].map((each) => {
+        const shader = { ...(each.type === 'MeshDepthMaterial' ? THREE.ShaderLib.depth : THREE.ShaderLib.lambert), uniforms: {} };
+        each.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null!);
+        return (shader.uniforms as Record<string, THREE.IUniform<number>>)['clock']!;
+      }),
+    );
+    const after = (dt: number) => {
+      view.update([], camera, 1, dt);
+      return clocks.map(({ value }) => value);
+    };
+    expect(after(0)).toEqual([0, 0, 0, 0]);
+    expect(after(0.5)).toEqual([0.5, 0.5, 0.5, 0.5]);
+    expect(after(0)).toEqual([0.5, 0.5, 0.5, 0.5]);
+    expect(after(0.25)).toEqual([0.75, 0.75, 0.75, 0.75]);
   });
 });
 

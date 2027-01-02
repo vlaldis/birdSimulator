@@ -161,6 +161,7 @@ function drawSheet(): Preview {
 
   const camera = new THREE.PerspectiveCamera(20, CELL.width / CELL.height, 0.1, 200);
   const middle = new THREE.Vector3(0, 0.95, 0);
+  let clock = 0;
   shots.forEach(({ label, people, from = [0.25, 0.15, -1], size = 2.9, distance = 8, seconds = 0 }, i) => {
     camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(size / 2 / distance));
     camera.updateProjectionMatrix();
@@ -173,7 +174,8 @@ function drawSheet(): Preview {
       if (seat >= 0 && seat % 2 === 0) benches.setMatrixAt(benches.count++, place.makeTranslation(x + 0.4, 0.225, z + 0.35));
     }
     benches.instanceMatrix.needsUpdate = true;
-    view.update(drawn, camera, 1, undefined, seconds);
+    view.update(drawn, camera, 1, seconds - clock);
+    clock = seconds;
     renderer.render(scene, camera);
     const x = (i % COLUMNS) * CELL.width;
     const y = Math.floor(i / COLUMNS) * CELL.height;

@@ -214,7 +214,7 @@ function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[])
     solids: SOLIDS,
     hidden: [...backdrop, bird, poop.marker, marker.object],
     prepare(camera) {
-      people.update(life.people, camera, 1);
+      people.update(life.people, camera, 1, 0);
       furniture.update(camera, camera.position, 0);
       buildings.update(camera.position, undefined, 'simple');
     },
@@ -225,7 +225,7 @@ function showStreetLife(scene: THREE.Scene, backdrop: readonly THREE.Object3D[])
     update(camera: THREE.Camera) {
       furniture.update(camera, camera.position, 0);
       model.object.position.copy(camera.position).add(camera.getWorldDirection(new THREE.Vector3()));
-      people.update(life.people, camera, 1);
+      people.update(life.people, camera, 1, 0);
       poop.update(life, landing, 0);
       // Somebody in the picture is marked, so that the marker is drawn.
       const ahead = camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(8).add(camera.position);

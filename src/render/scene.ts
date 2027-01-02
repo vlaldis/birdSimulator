@@ -104,7 +104,7 @@ export function createView(
     solids,
     hidden: [...environment.backdrop, bird.object, feathers.object, spot.object, poop.marker, targetMarker.object],
     prepare(closeUp) {
-      people.update(shown.life.people, closeUp, shown.alpha);
+      people.update(shown.life.people, closeUp, shown.alpha, 0);
       city.update(closeUp.position, undefined, 'simple');
       street.update(closeUp, closeUp.position, 0);
     },
@@ -131,7 +131,7 @@ export function createView(
     city.update(camera.position, bird.object.position);
     // Shadows are needed where the player looks, which is not always ahead of the bird.
     environment.update(state.x, state.z, state.yaw + angles.yaw);
-    people.update(life.people, camera, alpha, bird.object.position);
+    people.update(life.people, camera, alpha, frameSeconds, bird.object.position);
     poop.update(life, landing, frameSeconds, alpha, bird.heightBehind(TAIL));
     camera.updateMatrixWorld();
     targetMarker.update(attack, state, life.people, camera, alpha, frameSeconds);
